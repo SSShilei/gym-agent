@@ -7,6 +7,10 @@ import java.util.List;
 public final class State {
     public String dataset = Models.id();
     public long version;
+    public transient long protection;
+    public transient int conversationCount;
+    public transient boolean legacyBackup;
+    public transient List<String> startedDays = new ArrayList<>();
     public List<Exercise> exercises = new ArrayList<>(); // custom only
     public List<Profile> profiles = new ArrayList<>(); // zero or one
     public List<Plan> plans = new ArrayList<>();

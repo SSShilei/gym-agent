@@ -43,6 +43,12 @@ public interface GymDao {
     List<Conversation.ThreadRow> threads(String dataset);
     @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id AND sequence<:before ORDER BY sequence DESC LIMIT :count")
     List<Conversation.MessageRow> page(String dataset, String id, long before, int count);
+    @Query("SELECT COUNT(*) FROM coach_sessions WHERE dataset=:dataset")
+    int conversationCount(String dataset);
+    @Query("INSERT OR IGNORE INTO records(kind,id,json) VALUES ('protection','local','0')")
+    void ensureProtection();
+    @Query("UPDATE records SET json=CAST(json AS INTEGER)+1 WHERE kind='protection' AND id='local'")
+    void bumpProtection();
     @Insert void addFact(WorkFact fact);
     @Query("SELECT * FROM work WHERE exerciseId=:exercise AND sessionId IN " +
            "(SELECT sessionId FROM work WHERE exerciseId=:exercise AND endedAt>=:since " +
