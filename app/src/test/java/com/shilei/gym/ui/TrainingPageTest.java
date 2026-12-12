@@ -61,6 +61,13 @@ public class TrainingPageTest {
         assertTrue(name,view.performClick());
         draw();
     }
+    private void record() {
+        View record=root.findViewById(com.shilei.gym.R.id.record_set);
+        assertNotNull(record);
+        assertTrue(record.isShown());
+        assertTrue(record.performClick());
+        draw();
+    }
     @Test public void workoutSurvivesMinimizeAndSavesHistory() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();
@@ -78,25 +85,26 @@ public class TrainingPageTest {
             });
             waitFor(() -> gym.state().getValue().plan(day)!=null && find(root,"开始训练") != null);
             click("开始训练");
-            waitFor(() -> find(root,"最小化") != null);
-            click("完成");
+            waitFor(() -> find(root,"收起训练") != null);
+            record();
             waitFor(() -> gym.state().getValue().active().rest != null);
             String session = gym.state().getValue().active().id;
             android.widget.EditText weight = root.findViewById(com.shilei.gym.R.id.weight);
             assertNotNull(weight);
             weight.setText("42.5");
             long version = gym.state().getValue().version;
-            click("加 15 秒");
+            click("＋15 秒");
             waitFor(() -> gym.state().getValue().version > version);
             android.widget.EditText rebound = root.findViewById(com.shilei.gym.R.id.weight);
             assertEquals("42.5", rebound.getText().toString());
-            click("最小化");
+            click("收起训练");
             click("继续训练");
             assertEquals(session,gym.state().getValue().active().id);
-            click("结束");
+            assertEquals("42.5", ((android.widget.EditText)root.findViewById(com.shilei.gym.R.id.weight)).getText().toString());
+            click("结束本场");
             Dialog dialog = ShadowDialog.getLatestDialog();
             assertTrue(dialog.isShowing());
-            assertTrue(find(dialog.getWindow().getDecorView(),"完成并保存").performClick());
+            assertTrue(find(dialog.getWindow().getDecorView(),"保存 1 组并结束").performClick());
             waitFor(() -> find(root,"查看本次训练") != null);
             assertNotNull(find(root,"训练报告"));
             assertEquals(1,Training.history(gym.state().getValue()).size());
@@ -127,7 +135,7 @@ public class TrainingPageTest {
             draw();
             click("开始训练");
             waitFor(() -> find(root,"调整本场") != null);
-            click("完成");
+            record();
             waitFor(() -> gym.state().getValue().active().rest != null);
             Session before = gym.state().getValue().active();
             click("调整本场");
@@ -179,26 +187,25 @@ public class TrainingPageTest {
             click("其他");
             click("下一步 · 1 项");
             click("开始训练");
-            waitFor(() -> gym.state().getValue().active()!=null && find(root,"完成")!=null);
+            waitFor(() -> gym.state().getValue().active()!=null && root.findViewById(com.shilei.gym.R.id.record_set)!=null);
             assertTrue(gym.state().getValue().plans.isEmpty());
             assertEquals("自由训练",gym.state().getValue().active().snapshot.title);
-            click("完成");
+            record();
             waitFor(() -> gym.state().getValue().active().lastSetId!=null);
-            click("撤销此项");
-            sheetClick("撤销上一组");
+            click("撤销记录");
             waitFor(() -> gym.state().getValue().active().lastSetId==null);
             assertNull(gym.state().getValue().active().rest);
             click("全表");
-            click("专注");
-            click("完成");
+            click("返回专注");
+            record();
             waitFor(() -> gym.state().getValue().active().lastSetId!=null);
-            click("撤销此项");
-            sheetClick("撤下此项剩余组");
-            waitFor(() -> find(root,"恢复撤下的组")!=null);
-            click("恢复撤下的组");
-            waitFor(() -> find(root,"完成")!=null);
-            click("提前完成");
-            sheetClick("完成并保存");
+            click("跳过本动作剩余 2 组");
+            sheetClick("跳过 2 组");
+            waitFor(() -> find(root,"恢复 2 组")!=null);
+            click("恢复 2 组");
+            waitFor(() -> root.findViewById(com.shilei.gym.R.id.record_set)!=null);
+            click("结束本场");
+            sheetClick("保存 1 组并结束");
             waitFor(() -> find(root,"训练报告")!=null);
             Session w=Training.history(gym.state().getValue()).get(0);
             assertEquals(Status.DONE,w.entries.get(0).sets.get(0).status);

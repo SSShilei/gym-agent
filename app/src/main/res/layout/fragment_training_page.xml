@@ -10,6 +10,11 @@
             android:layout_weight="1" android:paddingStart="6dp" android:paddingEnd="4dp"
             android:textColor="@color/ink" android:textSize="26sp" android:textStyle="bold" />
     </LinearLayout>
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/workout_progress"
+        android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
+        app:trackThickness="5dp" app:trackCornerRadius="2dp" app:indicatorColor="@color/outline"
+        app:trackColor="@color/card_surface" android:visibility="gone" />
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/list"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingBottom="16dp" android:clipToPadding="false" />
@@ -18,15 +23,17 @@
         android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone" />
     <LinearLayout android:id="@+id/rest" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingStart="12dp" android:paddingEnd="12dp" android:minHeight="56dp"
-        android:background="@color/blue_panel" android:gravity="center_vertical" android:visibility="gone">
-        <TextView android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="@color/ink" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"
+        android:background="@color/card_surface" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/clock" android:layout_width="0dp" android:layout_weight="1.6" android:layout_height="wrap_content"
+            android:textColor="@color/ink" android:textSize="16sp" android:textStyle="bold"
             android:paddingEnd="4dp" android:paddingStart="4dp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/minus"
             style="@style/RestAction" android:text="@string/training_rest_minus" />
         <com.google.android.material.button.MaterialButton android:id="@+id/plus"
             style="@style/RestAction" android:text="@string/training_rest_plus" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/skip_rest"
-            style="@style/RestAction" android:text="@string/training_rest_skip" />
     </LinearLayout>
+    <LinearLayout android:id="@+id/workout_primary" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"
+        android:background="@color/card_surface" android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="6dp" android:paddingBottom="10dp" />
 </LinearLayout>

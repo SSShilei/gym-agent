@@ -127,7 +127,7 @@ public class DeviceUiTest {
             ((EditText) a.findViewById(R.id.weight)).setText("32.5");
             ((EditText) a.findViewById(R.id.count)).setText("8");
         });
-        click("完成");
+        click("记录第 1 组    32.5 kg × 8 次");
         await("rest started", a -> state(a).active() != null && state(a).active().rest != null);
         var session = repo.read().active();
         var first = session.entries.get(0).sets.get(0);
@@ -135,7 +135,7 @@ public class DeviceUiTest {
         assertEquals(8, (int) first.actualCount);
         scenario.recreate();
         destination(R.id.workout);
-        click("最小化");
+        click("收起训练");
         destination(R.id.today);
         click("继续训练");
         destination(R.id.workout);
