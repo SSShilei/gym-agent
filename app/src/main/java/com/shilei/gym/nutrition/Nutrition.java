@@ -30,23 +30,24 @@ public final class Nutrition {
     public static List<Food> foods(State state) {
         List<Food> list = new ArrayList<>();
         for (Food f : state.foods) list.add(copy(f));
-        // USDA FoodData Central SR Legacy. Numbers and preparation states from design v0.9 §2.4.
-        list.add(reference("168878", "白米饭", "长粒白米，煮熟", 130));
-        list.add(reference("173905", "燕麦粥", "水煮", 71));
-        list.add(reference("174924", "白面包", "普通市售", 266));
-        list.add(reference("168483", "红薯", "烤熟，可食部分", 90));
-        list.add(reference("173424", "水煮鸡蛋", "熟全蛋，去壳", 155));
-        list.add(reference("171477", "鸡胸肉", "烤熟，仅肉", 165));
-        list.add(reference("172475", "硬豆腐", "生，硫酸钙凝固", 144));
-        list.add(reference("171265", "全脂牛奶", "乳脂约 3.25%，按重量", 61));
-        list.add(reference("171688", "苹果", "生，带皮", 52));
-        list.add(reference("173944", "香蕉", "生，去皮", 89));
-        list.add(reference("170379", "西兰花", "生重", 34));
-        list.add(reference("171413", "橄榄油", "实际摄入重量", 884));
+        // USDA FoodData Central SR Legacy 2018-04 CSV. Per 100 g, IDs 1008, 1003, 1005, 1004.
+        list.add(reference("168878", "白米饭", "长粒白米，煮熟", 130, "2.69", "28.17", "0.28"));
+        list.add(reference("173905", "燕麦粥", "水煮", 71, "2.54", "12", "1.52"));
+        list.add(reference("174924", "白面包", "普通市售", 266, "8.85", "49.42", "3.33"));
+        list.add(reference("168483", "红薯", "烤熟，可食部分", 90, "2.01", "20.71", "0.15"));
+        list.add(reference("173424", "水煮鸡蛋", "熟全蛋，去壳", 155, "12.58", "1.12", "10.61"));
+        list.add(reference("171477", "鸡胸肉", "烤熟，仅肉", 165, "31.02", "0", "3.57"));
+        list.add(reference("172475", "硬豆腐", "生，硫酸钙凝固", 144, "17.27", "2.78", "8.72"));
+        list.add(reference("171265", "全脂牛奶", "乳脂约 3.25%，按重量", 61, "3.15", "4.8", "3.25"));
+        list.add(reference("171688", "苹果", "生，带皮", 52, "0.26", "13.81", "0.17"));
+        list.add(reference("173944", "香蕉", "生，去皮", 89, "1.09", "22.84", "0.33"));
+        list.add(reference("170379", "西兰花", "生重", 34, "2.82", "6.64", "0.37"));
+        list.add(reference("171413", "橄榄油", "实际摄入重量", 884, "0", "0", "100"));
         return list;
     }
 
-    private static Food reference(String fdcId, String name, String state, int kcal) {
+    private static Food reference(String fdcId, String name, String state, int kcal,
+                                  String protein, String carbs, String fat) {
         Food f = new Food();
         f.id = "fdc-" + fdcId;
         f.fdcId = fdcId;
@@ -54,6 +55,9 @@ public final class Nutrition {
         f.state = state;
         f.basis = BigDecimal.valueOf(100);
         f.energy = BigDecimal.valueOf(kcal);
+        f.protein = new BigDecimal(protein);
+        f.carbs = new BigDecimal(carbs);
+        f.fat = new BigDecimal(fat);
         f.source = "USDA FDC SR Legacy 2018";
         return f;
     }
@@ -86,6 +90,7 @@ public final class Nutrition {
         Food old = State.require(state.foods, id);
         checkRevision(old.revision, revision);
         state.foods.remove(old);
+        state.barcodes.removeIf(b -> id.equals(b.foodId));
     }
 
     public static Portion portion(Food food, BigDecimal amount, String unit, boolean estimated) {
@@ -101,10 +106,20 @@ public final class Nutrition {
 
     /** Null denotes missing evidence. Keep full precision until the final display. */
     public static BigDecimal kcal(Portion portion) {
+        return value(portion, Nutrients.Metric.ENERGY);
+    }
+
+    static BigDecimal value(Portion portion, Nutrients.Metric metric) {
         checkPortion(portion);
         Food f = portion.food;
-        if (portion.amount == null || f.energy == null || f.basis == null) return null;
-        BigDecimal numerator = f.energy.multiply(portion.amount);
+        BigDecimal basisValue = switch (metric) {
+            case ENERGY -> f.energy;
+            case PROTEIN -> f.protein;
+            case CARBS -> f.carbs;
+            case FAT -> f.fat;
+        };
+        if (portion.amount == null || basisValue == null || f.basis == null) return null;
+        BigDecimal numerator = basisValue.multiply(portion.amount);
         BigDecimal denominator = f.basis;
         if (!f.unit.equals(portion.unit)) {
             BigDecimal actual = gramsPer(f, portion.unit);
@@ -113,7 +128,7 @@ public final class Nutrition {
             numerator = numerator.multiply(actual);
             denominator = denominator.multiply(reference);
         }
-        if ("kJ".equals(f.energyUnit)) denominator = denominator.multiply(KJ_PER_KCAL);
+        if (metric == Nutrients.Metric.ENERGY && "kJ".equals(f.energyUnit)) denominator = denominator.multiply(KJ_PER_KCAL);
         return numerator.divide(denominator, MathContext.DECIMAL128).stripTrailingZeros();
     }
 
@@ -265,6 +280,11 @@ public final class Nutrition {
         result.fdcId = f.fdcId;
         result.basis = f.basis;
         result.energy = f.energy;
+        result.protein = f.protein;
+        result.carbs = f.carbs;
+        result.fat = f.fat;
+        result.recipeId = f.recipeId;
+        result.recipeRevision = f.recipeRevision;
         result.gramsPerServing = f.gramsPerServing;
         result.gramsPerMl = f.gramsPerMl;
         return result;
@@ -289,6 +309,8 @@ public final class Nutrition {
     }
 
     public static void validateBackup(State state) {
+        Nutrients.validateBackup(state);
+        Kitchen.validateBackup(state);
         if (state.foods == null || state.meals == null) throw new IllegalArgumentException("饮食数据不完整");
         Set<String> foodIds = new HashSet<>(), mealIds = new HashSet<>(), portions = new HashSet<>();
         for (Food f : state.foods) {
@@ -340,7 +362,7 @@ public final class Nutrition {
         }
     }
 
-    private static void checkPortion(Portion p) {
+    static void checkPortion(Portion p) {
         checkItem(p);
         checkFood(p.food, false);
         if (!UNITS.contains(p.unit) || !("manual".equals(p.method) || "photo".equals(p.method)
@@ -361,11 +383,19 @@ public final class Nutrition {
         if (f.fdcId != null && (!f.fdcId.matches("[0-9]{1,12}") || !f.id.equals("fdc-" + f.fdcId))) {
             throw new IllegalArgumentException("食物来源编号无效");
         }
+        if ((f.recipeId == null) != (f.recipeRevision == null) || f.recipeId != null &&
+                (custom || f.fdcId != null || !f.recipeId.matches("[A-Za-z0-9_-]{1,100}")
+                || f.recipeRevision < 1 || f.recipeRevision == Long.MAX_VALUE))
+            throw new IllegalArgumentException("食谱来源无效");
         checkNumber(f.energy, true);
+        checkNumber(f.protein, true);
+        checkNumber(f.carbs, true);
+        checkNumber(f.fat, true);
         checkNumber(f.basis, false);
         checkNumber(f.gramsPerServing, false);
         checkNumber(f.gramsPerMl, false);
-        if (f.energy != null && f.basis == null) throw new IllegalArgumentException("请填写热量对应的基准量");
+        if ((f.energy != null || f.protein != null || f.carbs != null || f.fat != null) && f.basis == null)
+            throw new IllegalArgumentException("请填写营养值对应的基准量");
     }
 
     private static boolean text(String s, int max) {
