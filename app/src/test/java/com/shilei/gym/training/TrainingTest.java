@@ -256,6 +256,8 @@ public class TrainingTest {
         assertEquals(Integer.valueOf(30000), actual.sets.get(2).grams);
         assertSame(work, actual.sets.get(3));
         assertEquals(Integer.valueOf(30000), w.snapshot.entries.get(0).sets.get(2).grams);
+        fails(() -> finish(state, w.id, true, AFTER));
+        complete(state, w.id, work.id, 40000, 8, AFTER);
         finish(state, w.id, true, AFTER);
         validateBackup(state);
     }
