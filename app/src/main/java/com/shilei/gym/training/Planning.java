@@ -132,7 +132,7 @@ public final class Planning {
         p.title = t.name;
         p.templateId = t.id;
         p.venueId = t.venueId;
-        Profile profile = Training.profile(s);
+        Profile profile = Equipment.reachable(s);
         for (Entry source : t.entries) {
             Entry e = targets(source, false);
             if (percent != 100) for (SetRow r : e.sets) {
