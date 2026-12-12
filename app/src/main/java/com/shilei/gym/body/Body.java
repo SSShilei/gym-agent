@@ -109,6 +109,32 @@ public final class Body {
         return new ArrayList<>(days.values());
     }
 
+    public record Average(BigDecimal kg, int days) {
+        public String label() {
+            return days == 0 ? "近 7 日没有体重记录" : "7 日均重 " + kg.toPlainString() + " kg · 覆盖 " + days + "/7 天";
+        }
+    }
+
+    public static Average average(State state, String day) {
+        String first = LocalDate.parse(day).minusDays(6).toString();
+        int count = 0, grams = 0;
+        for (Measurement m : trend(state, "体重")) {
+            if (m.day.compareTo(first) < 0 || m.day.compareTo(day) > 0) continue;
+            count++;
+            grams += m.value;
+        }
+        return new Average(count == 0 ? null : BigDecimal.valueOf(grams, 3)
+                .divide(BigDecimal.valueOf(count), 3, java.math.RoundingMode.HALF_UP).stripTrailingZeros(), count);
+    }
+
+    public static Measurement on(State state, String metric, String day) {
+        unit(metric);
+        Measurement last = null;
+        for (Measurement m : state.measurements)
+            if (day.equals(m.day) && metric.equals(m.metric) && (last == null || ORDER.compare(m, last) > 0)) last = m;
+        return last == null ? null : copy(last);
+    }
+
     public static void validateBackup(State state) {
         if (state.measurements == null) throw new IllegalArgumentException("缺少测量记录");
         Set<String> ids = new HashSet<>();
