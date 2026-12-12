@@ -1,0 +1,623 @@
+package com.shilei.gym.assistant;
+
+import static com.shilei.gym.agent.WeekSurvey.Key.*;
+import static com.shilei.gym.assistant.CoachTask.JSON;
+import static com.shilei.gym.assistant.WeekPlanner.check;
+import static com.shilei.gym.data.Models.*;
+import android.app.DatePickerDialog;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.*;
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.shilei.gym.R;
+import com.shilei.gym.agent.WeekSurvey.*;
+import com.shilei.gym.assistant.WeekPlanner.Draft;
+import com.shilei.gym.coach.WeekProtocol;
+import com.shilei.gym.common.ToolsFragment;
+import com.shilei.gym.data.State;
+import com.shilei.gym.training.Training;
+import java.math.BigDecimal;
+import java.time.*;
+import java.time.temporal.TemporalAdjusters;
+import java.util.*;
+import java.util.function.Consumer;
+
+/** Fixed questions are local. No navigation, recreation or text change sends a request. */
+public final class WeekFragment extends ToolsFragment {
+    private static final String[] DAYS = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+    private static final String[] MUSCLES = {"胸部", "背部", "肩部", "腿部", "臀部", "手臂", "核心"};
+    private WeekViewModel vm;
+    private State seen;
+    private WeekSessions.View session;
+    private WeekViewModel.Screen screen;
+    private Key editing;
+    private boolean details;
+    private DatePickerDialog datePicker;
+
+    public WeekFragment() { super(R.string.weekly); }
+
+    @Override public void onViewCreated(@NonNull View view, Bundle saved) {
+        vm = new ViewModelProvider(this).get(WeekViewModel.class);
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
+                new OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() { back(); }
+                });
+        gym.state().observe(getViewLifecycleOwner(), s -> { seen = s; vm.attach(s); });
+        vm.screen.observe(getViewLifecycleOwner(), value -> {
+            screen = value;
+            session = value.current();
+            vm.remember(session);
+            details = false;
+            editing = null;
+            if (value.applied()) gym.refresh();
+            render();
+        });
+    }
+    @Override public void onResume() {
+        super.onResume();
+        if (session != null && !screen.busy()) vm.open(session.id());
+    }
+    @Override protected void back() {
+        if (session == null) { super.back(); return; }
+        if (screen.busy()) { vm.cancel(); return; }
+        if (details || editing != null) { details = false; editing = null; render(); }
+        else vm.open(null);
+    }
+    @Override public void onDestroyView() {
+        if (datePicker != null) datePicker.dismiss();
+        datePicker = null;
+        session = null;
+        screen = null;
+        seen = null;
+        super.onDestroyView();
+    }
+    private void info(String message) {
+        TextView t = text(message);
+        t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        android.graphics.drawable.GradientDrawable card = new android.graphics.drawable.GradientDrawable();
+        card.setColor(com.google.android.material.color.MaterialColors.getColor(t,
+                com.google.android.material.R.attr.colorSecondaryContainer));
+        card.setCornerRadius(dp(16));
+        t.setBackground(card);
+        t.setTextColor(com.google.android.material.color.MaterialColors.getColor(t,
+                com.google.android.material.R.attr.colorOnSecondaryContainer));
+    }
+    private void safely(Runnable action) {
+        try { action.run(); }
+        catch (RuntimeException error) {
+            String message = error.getMessage();
+            toast(message != null && message.matches("[\\p{IsHan}0-9].{0,100}") ? message : "请检查输入和日期");
+        }
+    }
+    private void render() {
+        if (binding == null || screen == null || seen == null) return;
+        binding.content.removeAllViews();
+        ((View) binding.content.getParent()).scrollTo(0, 0);
+        binding.bar.setTitle(session == null ? "教练会话" : session.header().title);
+        if (!screen.message().isEmpty()) info(screen.message());
+        if (screen.busy()) {
+            heading("正在生成七日草案");
+            text("不会自动重试。取消后不采用迟到的结果。");
+            button("取消本次请求", false, vm::cancel);
+            return;
+        }
+        if (session == null) { listSessions(); return; }
+        if (!session.dataset().equals(seen.dataset)) { vm.open(null); return; }
+        WeekSessions.Header h = session.header();
+        if (details || h.archived) { conditions(); return; }
+        button("查看条件与会话记录", false, () -> { details = true; render(); });
+        Key current = editing == null ? session.survey().next(!conflicts().isEmpty()) : editing;
+        if (current != null) question(current);
+        else if (session.draft() == null) review();
+        else preview(session.draft());
+        button("稍后继续 · 返回会话列表", false, () -> vm.open(null));
+    }
+    private void listSessions() {
+        heading("安排一周");
+        text("逐题保存在本机，确认发送前不会联网。也可以全程手动排课。");
+        button("新建会话", true, vm::create);
+        button("今日计划与训练复盘", false, () -> NavHostFragment.findNavController(this).navigate(R.id.coach));
+        if (!vm.vault.enabled()) button("配置云端功能", false, () ->
+                NavHostFragment.findNavController(this).navigate(R.id.cloud));
+        heading("历史会话 · " + screen.list().size());
+        if (screen.list().isEmpty()) text("还没有会话。删除会话不会删除已保存的训练计划。");
+        for (WeekSessions.Summary entry : screen.list()) {
+            WeekSessions.Header h = entry.header();
+            button((h.archived ? "已归档 · " : "") + h.title + " · " + h.status
+                    + "\n" + (h.monday == null ? "尚未选周" : h.monday + " 起")
+                    + "  ·  " + Instant.ofEpochMilli(h.updated).atZone(ZoneId.systemDefault()).toLocalDate(),
+                    false, () -> vm.open(entry.id()));
+        }
+        if (!screen.list().isEmpty()) {
+            List<WeekSessions.Summary> entries = screen.list();
+            button("清空本机会话", false, () -> confirm("删除全部 " + entries.size() + " 个会话？",
+                    "删除答案、消息、运行和草案。已确认的计划与偏好保留。", "全部删除", () -> vm.deleteAll(entries)));
+        }
+    }
+    private Set<Integer> conflicts() {
+        return WeekPlanner.conflicts(seen, session.survey(), LocalDate.now());
+    }
+    private WeekPlanner planner() {
+        return new WeekPlanner(seen, session.survey(), Clock.systemDefaultZone());
+    }
+    private String day(int i) { return DAYS[i] + " · " + session.survey().date(i); }
+    private void edit(Key key) { details = false; editing = key; render(); }
+
+    private void conditions() {
+        WeekSessions.Header h = session.header();
+        heading((h.archived ? "已归档 · " : "") + h.status);
+        if (!h.archived) button("返回会话", true, this::back);
+        for (Key key : Key.values()) {
+            Answer a = session.survey().get(key);
+            if (a == null) continue;
+            text(key.prompt);
+            if (h.archived) info(summary(a));
+            else button("修改 · " + summary(a), false, () -> edit(key));
+        }
+        heading("最近消息");
+        for (WeekSessions.Message entry : session.messages()) text(entry.role() + "  ·  " + entry.text());
+        for (Draft d : session.versions()) button("预览 " + d.preview + (d.applied ? " · 已应用" :
+                d.id.equals(h.current) ? " · 当前" : " · 已替代"), false, () -> {
+            StringBuilder body = new StringBuilder();
+            for (int i = 0; i < 7; i++) body.append(DAYS[i]).append("  ").append(d.selected.contains(i)
+                    ? describe(d.plans[i]) : "保留原安排").append("\n");
+            showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle(d.monday + " · 只读")
+                    .setMessage(body.toString()).setPositiveButton("关闭", null));
+        });
+        if (!h.archived) {
+            EditText title = field("会话名称", h.title, InputType.TYPE_CLASS_TEXT);
+            button("保存名称", false, () -> vm.rename(session, title.getText().toString()));
+        }
+        button(h.archived ? "恢复会话" : "归档为只读", false, () -> vm.archive(session));
+        button("删除此会话", false, () -> confirm("删除此会话和 " + session.versions().size() + " 份草案？",
+                "将清除本会话答案与消息，保留已确认的计划和偏好。", "删除", () -> vm.delete(session)));
+        button("返回会话列表", false, () -> vm.open(null));
+    }
+    private static String names(Collection<Integer> days) {
+        StringJoiner out = new StringJoiner("、");
+        for (int i : days) out.add(DAYS[i]);
+        return out.toString();
+    }
+    private String summary(Answer a) {
+        String value = switch (a.key) {
+            case WEEK -> a.value + " 至 " + LocalDate.parse(a.value).plusDays(6);
+            case AVAILABILITY -> a.value + " 天 · " + names(a.days)
+                    + (a.required.isEmpty() ? "" : " · 必练 " + names(a.required));
+            case DURATION -> a.value + " 分钟";
+            case EQUIPMENT -> String.join("、", a.items);
+            case EXCLUSIONS -> {
+                Map<String,String> labels = new HashMap<>();
+                for (Exercise e : Training.exercises(new State())) labels.put(e.id, e.name);
+                StringJoiner list = new StringJoiner("、");
+                for (String item : a.items) list.add(labels.getOrDefault(item, item));
+                yield a.items.isEmpty() ? "不排除" : "排除 " + list;
+            }
+            case EXISTING -> a.days.isEmpty() ? "全部保留" : "允许调整 " + names(a.days);
+            default -> a.value;
+        };
+        for (Map.Entry<Integer,String> override : a.overrides.entrySet()) {
+            String detail = override.getValue();
+            if (a.key == EXISTING) detail = "移至" + DAYS[Integer.parseInt(detail)];
+            value += "\n" + DAYS[override.getKey()] + " · " + detail;
+        }
+        return value;
+    }
+    private void submit(Answer answer) { vm.answer(session, answer, summary(answer)); }
+
+    private void question(Key key) {
+        int total = conflicts().isEmpty() ? 8 : 9;
+        text("问题 " + (key.ordinal() + 1) + " / " + total + "  ·  仅保存在本机");
+        heading(key.prompt);
+        Answer old = session.survey().get(key);
+        if (old != null) info("原答案  " + summary(old));
+        switch (key) {
+            case WEEK -> {
+                LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                text("按周一至周日排课 · " + ZoneId.systemDefault().getId());
+                button("下周 · " + monday.plusDays(7) + " 至 " + monday.plusDays(13), true,
+                        () -> submit(new Answer(key, monday.plusWeeks(1).toString())));
+                button("本周剩余 · 至 " + monday.plusDays(6), false, () -> submit(new Answer(key, monday.toString())));
+                button("选择未来周", false, () -> {
+                    datePicker = new DatePickerDialog(requireContext(), (v, y, m, day) ->
+                            submit(new Answer(key, LocalDate.of(y, m + 1, day)
+                                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString())),
+                            monday.getYear(), monday.getMonthValue()-1, monday.getDayOfMonth());
+                    datePicker.getDatePicker().setMinDate(System.currentTimeMillis());
+                    datePicker.show();
+                });
+            }
+            case AVAILABILITY -> {
+                EditText target = field("目标天数 · 1–7", old == null ? "4" : old.value, InputType.TYPE_CLASS_NUMBER);
+                text("保留及已完成的训练日计入目标，必练日也需勾选可用。");
+                List<CheckBox> days = new ArrayList<>(), must = new ArrayList<>();
+                for (int i = 0; i < 7; i++) {
+                    boolean locked = WeekPlanner.locked(seen, session.survey().date(i).toString(), LocalDate.now());
+                    LinearLayout row = add(new LinearLayout(requireContext()));
+                    CheckBox day = checkbox(day(i) + (locked ? " 已锁定" : ""), !locked && (old == null || old.days.contains(i)));
+                    CheckBox required = checkbox("必练", !locked && old != null && old.required.contains(i));
+                    day.setEnabled(!locked);
+                    required.setEnabled(!locked);
+                    row.addView(day, new LinearLayout.LayoutParams(0, -2, 1));
+                    row.addView(required);
+                    days.add(day);
+                    must.add(required);
+                }
+                button("保存日期", true, () -> {
+                    Answer a = new Answer(key, target.getText().toString());
+                    for (int i = 0; i < 7; i++) {
+                        if (days.get(i).isChecked()) a.days.add(i);
+                        if (must.get(i).isChecked()) a.required.add(i);
+                    }
+                    submit(a);
+                });
+            }
+            case DURATION -> {
+                EditText minutes = field("分钟 · 1–300", old == null ? "45" : old.value, InputType.TYPE_CLASS_NUMBER);
+                for (int n : new int[] {30, 45, 60, 90})
+                    button(n + " 分钟", false, () -> minutes.setText(String.valueOf(n)));
+                text("逐日上限可留空，长期偏好更严格时按较短时长计算。");
+                Map<Integer,EditText> inputs = new TreeMap<>();
+                for (int i : session.survey().get(AVAILABILITY).days)
+                    inputs.put(i, field(day(i), old == null ? "" : old.overrides.getOrDefault(i, ""), InputType.TYPE_CLASS_NUMBER));
+                button("保存时长", true, () -> {
+                    Answer a = new Answer(key, minutes.getText().toString());
+                    inputs.forEach((day, view) -> { if (view.length() > 0) a.overrides.put(day, view.getText().toString()); });
+                    submit(a);
+                });
+            }
+            case EQUIPMENT, EXCLUSIONS -> equipment(key, old);
+            case STYLE -> {
+                for (String s : key.choices) {
+                    if ("自定义安排".equals(s) || "沿用模板".equals(s)) continue;
+                    button(s, false, () -> submit(new Answer(key, s)));
+                }
+                if (Integer.parseInt(session.survey().value(AVAILABILITY)) < 4)
+                    info("选择四分化时，本周不足四天，部分部位可能无法安排。");
+                for (Template t : seen.templates) button("只选用模板动作 · " + t.name, false, () -> {
+                    Answer a = new Answer(STYLE, "沿用模板");
+                    a.items.add(t.id);
+                    submit(a);
+                });
+                heading("自定义安排");
+                text("选定部位的日期会作为必练日。");
+                Map<Integer,Spinner> fields = new TreeMap<>();
+                for (int i : session.survey().get(AVAILABILITY).days) {
+                    text(day(i));
+                    List<String> options = new ArrayList<>();
+                    options.add("不指定");
+                    options.addAll(Arrays.asList(MUSCLES));
+                    fields.put(i, spinner(options, old == null ? "" : old.overrides.get(i)));
+                }
+                button("使用自定义安排", true, () -> {
+                    Answer a = new Answer(STYLE, "自定义安排");
+                    fields.forEach((i, item) -> {
+                        if (item.getSelectedItemPosition() > 0) a.overrides.put(i, item.getSelectedItem().toString());
+                    });
+                    submit(a);
+                });
+            }
+            case EXISTING -> existing(old);
+            default -> { for (String choice : key.choices) button(choice, false, () -> submit(new Answer(key, choice))); }
+        }
+    }
+
+    private CheckBox checkbox(String label, boolean checked) {
+        MaterialCheckBox box = new MaterialCheckBox(requireContext());
+        box.setText(label);
+        box.setChecked(checked);
+        box.setMinHeight(dp(48));
+        return box;
+    }
+    private Spinner spinner(List<String> list, String current) {
+        Spinner s = add(new Spinner(requireContext()));
+        s.setMinimumHeight(dp(48));
+        s.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, list));
+        s.setSelection(Math.max(0, list.indexOf(current)));
+        return s;
+    }
+    private void equipment(Key key, Answer old) {
+        boolean gear = key == EQUIPMENT;
+        Map<String,CheckBox> boxes = new LinkedHashMap<>();
+        Set<String> available = new LinkedHashSet<>();
+        for (Exercise x : Training.search(seen, "", "", ""))
+            if (seen.exercises.stream().noneMatch(e -> e.id.equals(x.id))) available.add(x.equipment);
+        for (String name : available)
+            boxes.put(name, add(checkbox(name, old == null ? gear : old.items.contains(name))));
+        Answer a = new Answer(key);
+        if (gear) {
+            text("按当前场地可用器械筛选。居家日只用徒手。");
+            for (int i : session.survey().get(AVAILABILITY).days) {
+                CheckBox home = add(checkbox(day(i) + " · 居家徒手", old != null && old.overrides.containsKey(i)));
+                if (home.isChecked()) a.overrides.put(i, "徒手");
+                home.setOnCheckedChangeListener((button, checked) -> {
+                    if (checked) a.overrides.put(i, "徒手"); else a.overrides.remove(i);
+                });
+            }
+        } else {
+            List<Exercise> all = Training.exercises(new State());
+            boolean[] selected = new boolean[all.size()];
+            String[] labels = new String[all.size()];
+            for (int i = 0; i < all.size(); i++) {
+                Exercise x = all.get(i);
+                labels[i] = x.name;
+                if (old != null && old.items.contains(x.id)) { selected[i] = true; a.items.add(x.id); }
+            }
+            button("勾选要排除的动作", false, () -> {
+                boolean[] temp = selected.clone();
+                showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("不安排这些动作")
+                        .setMultiChoiceItems(labels, temp, (d, i, checked) -> temp[i] = checked)
+                        .setPositiveButton("保存", (d, i) -> {
+                            a.items.clear();
+                            for (int j = 0; j < temp.length; j++) if (selected[j] = temp[j]) a.items.add(all.get(j).id);
+                            toast("已排除 " + a.items.size() + " 个动作");
+                        }).setNegativeButton("取消", null));
+            });
+            button("没有排除项", false, () -> submit(new Answer(EXCLUSIONS)));
+        }
+        button(gear ? "保存器械" : "保存排除项", true, () -> {
+            boxes.forEach((id, box) -> { if (box.isChecked()) a.items.add(id); else a.items.remove(id); });
+            submit(a);
+        });
+    }
+
+    private void existing(Answer old) {
+        text("默认保留。过去、已开练及进行中的日期不可改写。换日会同时移动两端。");
+        Answer a = new Answer(EXISTING);
+        Map<Integer,Spinner> fields = new TreeMap<>();
+        Map<String,Integer> destinations = new LinkedHashMap<>();
+        for (int i : session.survey().get(AVAILABILITY).days)
+            if (!conflicts().contains(i) && !WeekPlanner.locked(seen, session.survey().date(i).toString(), LocalDate.now()))
+                destinations.put("移至" + day(i), i);
+        for (int i : conflicts()) {
+            Plan plan = seen.plan(session.survey().date(i).toString());
+            info(day(i) + "\n" + describe(plan));
+            List<String> options = new ArrayList<>(Arrays.asList("保留", "允许替换"));
+            if (plan != null) options.addAll(destinations.keySet());
+            fields.put(i, spinner(options, "保留"));
+        }
+        button("保存已有安排的处理方式", true, () -> {
+            fields.forEach((i, spinner) -> {
+                if (spinner.getSelectedItemPosition() > 0) a.days.add(i);
+                if (spinner.getSelectedItemPosition() > 1)
+                    a.overrides.put(i, String.valueOf(destinations.get(spinner.getSelectedItem().toString())));
+            });
+            submit(a);
+        });
+    }
+
+    private void review() {
+        heading("发送前核对");
+        for (Answer answer : session.survey().all())
+            button(summary(answer), false, () -> edit(answer.key));
+        text("问卷、手改、预览与确认均在本地。模型只提出候选，不会写入计划。");
+        safely(() -> {
+            WeekPlanner p = planner();
+            Draft d = p.blank(session.header().answers, session.header().zone);
+            for (int i : p.editable)
+                text(day(i) + " · 最多 " + p.limits[i] + " 分钟（含长期偏好限制）");
+            if (p.planned(d) == d.target) {
+                button("保留的训练已足够 · 直接预览", true,
+                        () -> vm.save(session, p, d, "本地预览，未发起请求"));
+                return;
+            }
+            CheckBox history = add(checkbox("仅本次允许发送近四周训练汇总", false));
+            if (vm.vault.enabled()) button("生成七日草案", true, () -> safely(() ->
+                    authorize(p, d, null, history.isChecked(), "按核对的条件生成七日草案")));
+            else info(vm.vault.hasKey() ? "云端功能已关闭，可手动排课。" : "未配置密钥，可手动排课。");
+            button("手动排这一周", false, () -> vm.save(session, p, d, "手动草案，请添加动作后确认"));
+        });
+    }
+
+    private void authorize(WeekPlanner p, Draft d, Integer only, boolean history, String question) {
+        String summary = history ? CoachTask.historySummary(seen, LocalDate.now()) : null;
+        WeekProtocol.Input input = p.input(d, only, summary);
+        StringBuilder out = new StringBuilder(question + "\n" + input.goal() + " · " + input.experience()
+                + " · " + input.style() + "\n还需安排 " + input.remaining() + " 天。");
+        if (!input.required().isEmpty()) out.append("必练 ").append(names(input.required()));
+        input.editable().forEach((index, day) -> out.append("\n").append(DAYS[index]).append(" · ")
+                .append(day.minutes()).append(" 分钟 · ").append(String.join("、", day.gear()))
+                .append(day.focus() == null ? "" : " · " + day.focus()));
+        out.append("\n仅发送以上条件、热身组数和 ").append(input.choices().size())
+                .append(" 个可选内置动作（名称、器械、部位、单位、短编号）。");
+        if (history) out.append("\n").append(summary);
+        out.append("\n不发送个人备注、其他会话、体重、饮食、照片或私有场地名。\n")
+                .append(vm.vault.model()).append(" · 单次请求，最多 45 秒，服务商可能收费。");
+        long consent = vm.vault.version();
+        WeekSessions.View before = session;
+        confirm("确认发送到 DeepSeek？", out.toString(), "确认发送", () -> {
+            if (before == session && seen == p.state) vm.send(before, p, d, only, input, consent, question);
+            else toast("内容已变化，请重新核对");
+        });
+    }
+    private static String describe(Plan plan) {
+        if (plan == null) return "休息";
+        StringJoiner out = new StringJoiner("\n");
+        for (Entry e : plan.entries) {
+            int count = 0;
+            SetRow first = null;
+            for (SetRow r : e.sets) if (!r.warmup) { count++; if (first == null) first = r; }
+            if (first == null) continue;
+            String range = first.maxCount != null && !first.maxCount.equals(first.count)
+                    ? first.count + "–" + first.maxCount : String.valueOf(first.count);
+            String weight = e.load == Load.BODY ? "" : first.grams == null ? " · 开练前填重"
+                    : " · " + BigDecimal.valueOf(first.grams, 3).stripTrailingZeros().toPlainString() + " kg";
+            out.add(e.name + " · " + e.equipment + " · " + count + " 组 × " + range + (e.timed ? " 秒" : " 次")
+                    + weight + " · 休 " + first.restSeconds + " 秒");
+        }
+        return out.toString();
+    }
+    private void preview(Draft draft) {
+        heading((draft.applied ? "已应用" : "七日草案") + " · 版本 " + draft.preview);
+        if (draft.applied) {
+            text("本次写入 " + draft.selected.size() + " 天，已确认记录独立保留。");
+            button("查看训练周历", true, () -> NavHostFragment.findNavController(this).navigate(R.id.week));
+        }
+        button(draft.applied ? "再次调整这一周" : "返回核对并重做草案", false, () -> vm.review(session));
+        WeekPlanner p;
+        try {
+            p = planner();
+            if (!draft.applied) p.current(draft);
+        } catch (RuntimeException changed) {
+            info("日期、来源或条件已变化。旧版可在会话记录中查看，请重新核对后再提交。");
+            return;
+        }
+        info(draft.monday + " 起  ·  训练 " + p.planned(draft) + " / " + draft.target + " 天");
+        int added = 0, replaced = 0, rest = 0;
+        StringBuilder removals = new StringBuilder();
+        for (int i = 0; i < 7; i++) {
+            final int index = i;
+            Plan old = seen.plan(p.day(i));
+            boolean selected = draft.selected.contains(i);
+            Plan plan = selected ? draft.plans[i] : old;
+            String status = p.locked.contains(i) ? "已锁定" : !selected ? "保留" : plan == null ? "休息" :
+                    old == null && !WeekPlanner.rest(seen, p.day(i)) ? "新增" : "替换";
+            if (selected) {
+                if (plan == null) rest++;
+                else if ("新增".equals(status)) added++; else replaced++;
+                if (old != null && plan == null) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
+            }
+            heading(day(i) + " · " + (draft.applied && selected ? "已写入" : status));
+            text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
+            if (draft.applied || !p.editable.contains(i)) continue;
+            if (selected && old != null) info("原安排\n" + describe(old));
+            if (selected && plan != null) {
+                try { text("预计 " + (p.seconds(draft, i) + 59) / 60 + " 分钟 · 上限 " + p.limit(draft, i) + " 分钟"); }
+                catch (RuntimeException error) { text("请检查组数、器械和热身设置"); }
+            }
+            if (!p.linked(i)) {
+                if (selected && session.survey().get(AVAILABILITY).days.contains(i))
+                    button("编辑" + DAYS[i] + " · 动作与条件", false, () -> editDay(p, draft, index));
+                button(selected ? "取消这一天的变更" : "恢复这一天的变更", false, () ->
+                        revise(p, draft, index, d -> {
+                            if (!d.selected.remove(index)) d.selected.add(index);
+                        }, selected ? "保留原安排" : "恢复变更"));
+            } else text("换日两端一起写入，修改请返回条件核对。");
+        }
+        if (draft.applied) return;
+        if (session.survey().value(STYLE).contains("胸、背")) {
+            Set<String> missing = new LinkedHashSet<>(Arrays.asList("胸部", "背部", "肩部", "腿部"));
+            for (int i = 0; i < 7; i++) {
+                Plan plan = draft.selected.contains(i) ? draft.plans[i] : seen.plan(p.day(i));
+                if (plan != null) for (Entry entry : plan.entries) for (Exercise x : Training.exercises(new State()))
+                    if (x.id.equals(entry.exerciseId)) missing.remove(x.muscle);
+            }
+            if (!missing.isEmpty()) info("本周未排部位 · " + String.join("、", missing));
+        }
+        String explanation = "本周按" + session.survey().value(STYLE) + "安排，保留已锁定及未授权修改的日期。"
+                + "仅新排 " + names(draft.selected) + " 范围内的训练或休息，按可用器械、排除项和较短的时长上限校验。";
+        button("为什么这样安排？", false, () -> {
+            vm.explain(session, explanation);
+            toast(explanation);
+        });
+        if (p.planned(draft) != draft.target) {
+            int target = p.planned(draft);
+            if (target > 0) button("改为本周练 " + target + " 天", false, () -> confirm("修改这份草案的目标？",
+                    "本周训练天数由 " + draft.target + " 改为 " + target + "，其他约束保留。", "确认修改",
+                    () -> revise(p, draft, -1, d -> d.target = target, "修改本周目标")));
+            text("请先达到目标天数，或确认新的训练天数。");
+            return;
+        }
+        if (draft.selected.isEmpty()) { text("没有要写入的日期。"); return; }
+        String action = "确认新增 " + added + " 天、替换 " + replaced + " 天、休息 " + rest + " 天";
+        button(action, true, () -> safely(() -> {
+            p.validate(draft);
+            WeekSessions.View before = session;
+            confirm("写入本周 " + draft.selected.size() + " 天？", action + "。未选日期与训练实绩保持原样。" + removals,
+                    "确认写入", () -> { if (before == session) vm.confirm(before); });
+        }));
+    }
+
+    private void revise(WeekPlanner p, Draft old, int index, Consumer<Draft> change, String reason) {
+        safely(() -> {
+            Draft next = WeekPlanner.derive(old);
+            change.accept(next);
+            vm.save(session, p, next, (index < 0 ? "" : DAYS[index] + " · ") + reason);
+        });
+    }
+    private void editDay(WeekPlanner p, Draft d, int i) {
+        List<String> actions = new ArrayList<>(Collections.singletonList("添加动作"));
+        Plan plan = d.plans[i];
+        if (plan != null) {
+            for (Entry e : plan.entries) actions.add("修改或移除 · " + e.name);
+            actions.add("改为休息");
+            if (vm.vault.enabled()) {
+                actions.add("仅重新生成这一天");
+                actions.add("改为居家徒手并重新生成");
+                actions.add("缩短到 30 分钟并重新生成");
+            }
+        }
+        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle(day(i))
+                .setItems(actions.toArray(new String[0]), (dialog, which) -> safely(() -> {
+                    if (which == 0) {
+                        List<Exercise> choices = p.choices(d, i);
+                        String[] names = new String[choices.size()];
+                        for (int n = 0; n < names.length; n++) names[n] = choices.get(n).name;
+                        check(names.length > 0, "没有可用动作，请调整器械或排除项");
+                        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("选择动作")
+                                .setItems(names, (dlg, n) -> editEntry(p, d, i, choices.get(n), null)));
+                    } else if (which <= plan.entries.size()) {
+                        Entry e = plan.entries.get(which - 1);
+                        editEntry(p, d, i, State.require(p.choices(d, i), e.exerciseId), e);
+                    } else if ("改为休息".equals(actions.get(which))) {
+                        revise(p, d, i, next -> next.plans[i] = null, "改为休息");
+                    } else {
+                        Draft next = WeekPlanner.derive(d);
+                        if (actions.get(which).contains("居家")) next.home.add(i);
+                        if (actions.get(which).contains("30")) next.minutes.put(i, Math.min(p.limit(d, i), 30));
+                        authorize(p, next, i, false, DAYS[i] + " · " + actions.get(which));
+                    }
+                })));
+    }
+    private EditText number(LinearLayout form, String label, String initial, boolean decimal) {
+        TextView title = new TextView(requireContext());
+        title.setText(label);
+        form.addView(title);
+        EditText input = new EditText(requireContext());
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        input.setText(initial);
+        input.setContentDescription(label);
+        form.addView(input);
+        return input;
+    }
+    private static int value(EditText input) { return Integer.parseInt(input.getText().toString()); }
+    private void editEntry(WeekPlanner p, Draft d, int index, Exercise x, Entry old) {
+        LinearLayout form = new LinearLayout(requireContext());
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), 0, dp(20), 0);
+        ScrollView scroll = new ScrollView(requireContext());
+        scroll.addView(form);
+        List<SetRow> rows = new ArrayList<>();
+        if (old != null) for (SetRow row : old.sets) if (!row.warmup) rows.add(row);
+        SetRow row = rows.isEmpty() ? Training.target(null, x.timed ? 30 : 8, 60, false) : rows.get(0);
+        EditText sets = number(form, "工作组数", rows.isEmpty() ? "3" : String.valueOf(rows.size()), false);
+        EditText min = number(form, x.timed ? "秒数下限" : "次数下限", String.valueOf(row.count), false);
+        EditText max = number(form, x.timed ? "秒数上限" : "次数上限",
+                String.valueOf(row.maxCount == null ? row.count : row.maxCount), false);
+        EditText pause = number(form, "休息秒数", String.valueOf(row.restSeconds), false);
+        EditText load = x.load == Load.BODY ? null : number(form, "千克 · 可留空",
+                row.grams == null ? "" : BigDecimal.valueOf(row.grams, 3).toPlainString(), true);
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext()).setTitle(x.name)
+                .setView(scroll).setNegativeButton("取消", null).setPositiveButton("更新草案", (dialog1, which) ->
+                        revise(p, d, index, next -> {
+                            Integer grams = load == null || load.length() == 0 ? null :
+                                    new BigDecimal(load.getText().toString()).movePointRight(3).intValueExact();
+                            Entry edited = p.entry(x.id, value(sets), value(min), value(max), value(pause), grams);
+                            if (next.plans[index] == null) next.plans[index] = p.newPlan(index);
+                            List<Entry> entries = next.plans[index].entries;
+                            if (old == null) entries.add(edited);
+                            else entries.set(entries.indexOf(State.require(entries, old.id)), edited);
+                            Training.validatePlan(seen, next.plans[index]);
+                        }, "更新 " + x.name));
+        if (old != null) dialog.setNeutralButton("移除", (dialog1, which) -> revise(p, d, index, next -> {
+            next.plans[index].entries.removeIf(e -> e.id.equals(old.id));
+            if (next.plans[index].entries.isEmpty()) next.plans[index] = null;
+        }, "移除 " + x.name));
+        showDialog(dialog);
+    }
+}

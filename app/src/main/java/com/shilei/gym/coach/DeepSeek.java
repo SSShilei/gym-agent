@@ -82,7 +82,7 @@ final class DeepSeek implements Model {
         root.addProperty("max_tokens", 1500);
         JsonArray messages = new JsonArray();
         messages.add(message("system", SYSTEM + (week != null ? WEEK :
-                contract.review() ? "仅用中文复盘给定的已完成场次，直接输出正文。" : PLAN)));
+                contract.review() ? "只读分析给定的训练实绩或本地建议。仅解释给定候选与进阶原因，不自行产生新动作或目标。用中文直接输出正文。" : PLAN)));
         JsonObject context = week != null ? week : contract.context();
         if (!request.summaries().isEmpty()) context.add("verified", GSON.toJsonTree(request.summaries()));
         messages.add(message("user", GSON.toJson(context)));

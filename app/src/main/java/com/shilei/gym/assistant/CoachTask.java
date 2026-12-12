@@ -16,7 +16,7 @@ final class CoachTask {
     String id = Models.id(), dataset, day, zone, goal, checkpoint;
     long version, consent, deadline, expires, preview = 1;
     int minutes;
-    boolean review, react, weight;
+    boolean review, react, weight, fourWeeks;
     List<String> excluded = new ArrayList<>();
     Coach.Result result;
 
@@ -92,6 +92,10 @@ final class CoachTask {
         if (review) {
             List<Session> history = Training.history(s);
             if (history.isEmpty()) throw new IllegalStateException("没有已完成的训练可复盘");
+            if (fourWeeks) {
+                in.context = historySummary(s, LocalDate.parse(day));
+                return in;
+            }
             Session w = history.get(0);
             Map<String,Exercise> library = new HashMap<>();
             for (Exercise x : Training.exercises(new State())) library.put(x.id, x);
@@ -120,6 +124,42 @@ final class CoachTask {
                     + (weight ? latestWeight(s) : "");
         }
         return in;
+    }
+
+    static String historySummary(State state, LocalDate end) {
+        String start = end.minusDays(27).toString();
+        Map<String, Exercise> builtIn = new HashMap<>();
+        for (Exercise x : Training.exercises(new State())) builtIn.put(x.id, x);
+        Map<String, int[]> counts = new TreeMap<>();
+        Set<String> days = new HashSet<>();
+        int sessions = 0;
+        for (Session session : Training.history(state)) {
+            if (session.day.compareTo(start) < 0 || session.day.compareTo(end.toString()) > 0) continue;
+            boolean valid = false;
+            Set<String> work = new HashSet<>();
+            for (Entry e : session.entries) {
+                Exercise x = builtIn.get(e.exerciseId);
+                if (x == null || e.timed != x.timed || e.load != x.load) continue;
+                for (SetRow r : e.sets) {
+                    if (r.status != Status.DONE || r.warmup || r.actualCount == null) continue;
+                    valid = true;
+                    int[] stats = counts.computeIfAbsent(x.name, name -> new int[3]);
+                    if (work.add(r.dropId == null ? r.id : r.dropId)) stats[0]++;
+                    if (r.dropId == null && r.count != null && (e.load == Load.BODY ||
+                            r.grams != null && r.grams.equals(r.actualGrams))) {
+                        stats[1]++;
+                        if (r.actualCount < r.count) stats[2]++;
+                    }
+                }
+            }
+            if (valid) { sessions++; days.add(session.day); }
+        }
+        if (sessions == 0) throw new IllegalStateException("近四周没有可分享的内置动作工作组");
+        StringBuilder summary = new StringBuilder(start + " 至 " + end + " · " + days.size()
+                + " 个训练日，" + sessions + " 场。各内置动作按工作组 / 同负荷可比组 / 未达目标组统计。");
+        counts.forEach((name, row) -> summary.append("\n").append(name).append(" ")
+                .append(row[0]).append("/").append(row[1]).append("/").append(row[2]));
+        return summary.toString();
     }
 
     int validate(State s, Plan p) {

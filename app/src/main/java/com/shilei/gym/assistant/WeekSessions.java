@@ -20,7 +20,7 @@ public final class WeekSessions {
 
     static final class Header {
         String title = "安排一周", zone, monday, current, run, status = "答题";
-        Key question = WEEK;
+        Key question;
         int schema = WeekSurvey.VERSION;
         long created, updated, answers;
         boolean archived;
@@ -74,6 +74,7 @@ public final class WeekSessions {
         String id = Models.id();
         return view(store.edit(s.dataset, id, 0, c -> {
             Header h = new Header();
+            h.question = WEEK;
             h.zone = clock.getZone().getId();
             h.created = clock.millis();
             persist(c, h);

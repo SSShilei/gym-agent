@@ -65,6 +65,8 @@ public final class CoachViewModel extends AndroidViewModel {
     void start(State s, CoachTask task) {
         if (running || seen != s) return;
         task.check(s, vault.version());
+        if (!WeekSessions.BUSY.compareAndSet(false, true))
+            throw new IllegalStateException("已有其他教练任务在运行");
         int ticket = ++generation;
         taskId = task.id;
         running = true;
@@ -145,6 +147,7 @@ public final class CoachViewModel extends AndroidViewModel {
                     (answer.length() == 0 ? "" : "复盘未完成。") + reason, log.toString()));
         } finally {
             client = null;
+            WeekSessions.BUSY.set(false);
             stats.elapsedMillis = android.os.SystemClock.elapsedRealtime() - started;
             if (ticket != generation) stats.outcome = RunMetrics.Outcome.CANCELLED;
             else if (stats.elapsedMillis >= 45000) stats.outcome = RunMetrics.Outcome.TIMEOUT;
