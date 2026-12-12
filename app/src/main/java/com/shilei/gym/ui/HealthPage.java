@@ -1,0 +1,177 @@
+package com.shilei.gym.ui;
+
+import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import androidx.annotation.StringRes;
+import androidx.appcompat.app.AlertDialog;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.shilei.gym.common.ToolsFragment;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
+/** Shared, view-lifecycle-bound forms for the two local diaries. */
+abstract class HealthPage extends ToolsFragment {
+    private final Set<Dialog> dialogs = new HashSet<>();
+
+    HealthPage(@StringRes int title) { super(title); }
+
+    void summary(String label, String value, String hint) {
+        LinearLayout box = column();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(22));
+        bg.setColor(0xff123c35);
+        box.setBackground(bg);
+        box.setPadding(dp(20), dp(16), dp(20), dp(16));
+        caption(box, label, 14, 0xffe3f1e9);
+        caption(box, value, 26, 0xffc4f573).setTypeface(Typeface.DEFAULT_BOLD);
+        if (!hint.isEmpty()) caption(box, hint, 14, 0xffe3f1e9);
+        add(box);
+    }
+
+    private TextView caption(LinearLayout box, String value, int size, int color) {
+        TextView line = new TextView(requireContext());
+        line.setText(value);
+        line.setTextSize(size);
+        line.setPadding(0,dp(3),0,dp(3));
+        line.setTextColor(color);
+        box.addView(line);
+        return line;
+    }
+
+    LinearLayout column() {
+        LinearLayout box = new LinearLayout(requireContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        return box;
+    }
+
+    MaterialButton action(String label, Runnable onClick) {
+        MaterialButton button = new MaterialButton(requireContext(), null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+        button.setMinHeight(dp(52));
+        button.setOnClickListener(v -> onClick.run());
+        return button;
+    }
+
+    void pair(String a, Runnable first, String b, Runnable second) {
+        LinearLayout row = add(new LinearLayout(requireContext()));
+        row.addView(action(a, first), new LinearLayout.LayoutParams(0, -2, 1));
+        Space gap = new Space(requireContext());
+        row.addView(gap, dp(8), 1);
+        row.addView(action(b, second), new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    void show(Dialog dialog) {
+        dialogs.add(dialog);
+        dialog.setOnDismissListener(ignored -> dialogs.remove(dialog));
+        dialog.show();
+    }
+
+    void choose(String title, List<String> labels, IntConsumer selected) {
+        show(new MaterialAlertDialogBuilder(requireContext()).setTitle(title)
+                .setItems(labels.toArray(new String[0]), (d, i) -> selected.accept(i))
+                .setNegativeButton("取消", null).create());
+    }
+
+    @Override protected void confirm(String title, String message, String accept, Runnable action) {
+        show(new MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(message)
+                .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> action.run()).create());
+    }
+
+    void date(String day, Consumer<String> update) {
+        LocalDate now = LocalDate.parse(day);
+        show(new DatePickerDialog(requireContext(), (picker, y, m, d) ->
+                update.accept(LocalDate.of(y, m + 1, d).toString()), now.getYear(),
+                now.getMonthValue() - 1, now.getDayOfMonth()));
+    }
+
+    class Form {
+        final LinearLayout fields = column();
+        Form() {
+            fields.setPadding(dp(20), dp(10), dp(20), dp(4));
+        }
+
+        EditText input(String label, String value, boolean number) {
+            TextInputLayout wrapper = new TextInputLayout(requireContext());
+            TextInputEditText input = new TextInputEditText(wrapper.getContext());
+            input.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    : InputType.TYPE_CLASS_TEXT);
+            input.setSaveEnabled(false);
+            input.setText(value);
+            wrapper.setHint(label);
+            wrapper.addView(input, -1, -2);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(8);
+            fields.addView(wrapper, params);
+            return input;
+        }
+
+        EditText amount(String label, BigDecimal value) {
+            return input(label, value == null ? "" : value.toPlainString(), true);
+        }
+
+        Spinner list(String title, List<String> choices, String selected) {
+            TextView label = new TextView(requireContext());
+            label.setText(title);
+            label.setPadding(0, dp(10), 0, 0);
+            fields.addView(label);
+            Spinner selector = new Spinner(requireContext());
+            selector.setContentDescription(title);
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(requireContext(),
+                    android.R.layout.simple_spinner_item, choices);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            selector.setAdapter(adapter);
+            selector.setSelection(Math.max(choices.indexOf(selected), 0));
+            fields.addView(selector, -1, dp(48));
+            return selector;
+        }
+
+        AlertDialog open(String title, String positive, Runnable save) {
+            ScrollView scroll = new ScrollView(requireContext());
+            scroll.addView(fields);
+            AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(title).setView(scroll).setNegativeButton("取消", null)
+                    .setPositiveButton(positive, null).create();
+            show(dialog);
+            if (save != null) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                try {
+                    save.run();
+                    dialog.dismiss();
+                } catch (IllegalArgumentException ex) {
+                    toast(ex.getMessage());
+                }
+            });
+            return dialog;
+        }
+    }
+
+    static BigDecimal number(EditText input) {
+        String raw = input.getText().toString().trim();
+        if (raw.isEmpty()) return null;
+        if (!raw.matches("[0-9]{1,7}(\\.[0-9]{1,6})?")) throw new IllegalArgumentException("请输入非负数字，最多六位小数");
+        return new BigDecimal(raw);
+    }
+
+    void top() {
+        if (binding != null) ((View) binding.content.getParent()).scrollTo(0, 0);
+    }
+
+    @Override public void onDestroyView() {
+        for (Dialog dialog : new ArrayList<>(dialogs)) dialog.dismiss();
+        dialogs.clear();
+        super.onDestroyView();
+    }
+}
