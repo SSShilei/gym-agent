@@ -1,0 +1,7 @@
+<resources>
+    <item name="record_set" type="id" />
+    <item name="skip_rest" type="id" />
+    <item name="undo_record" type="id" />
+    <item name="switch_exercise" type="id" />
+    <item name="skip_remaining" type="id" />
+</resources>
