@@ -1,6 +1,12 @@
 package com.shilei.gym.ui;
 
 import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
+import java.util.stream.Collectors;
 import android.view.View;
 import android.widget.LinearLayout;
 import androidx.core.view.WindowInsetsCompat;
@@ -23,6 +29,7 @@ import static com.shilei.gym.training.Training.Time;
 public final class WorkoutFragment extends TrainingPage {
     public static final class Inputs extends androidx.lifecycle.ViewModel {
         final Map<String, String[]> rows = new HashMap<>();
+        final Map<String,String> comparisons = new HashMap<>();
         boolean table;
         boolean collapsed;
     }
@@ -39,6 +46,92 @@ public final class WorkoutFragment extends TrainingPage {
         });
     }
     private boolean locate = true;
+
+    private record CopySource(Session session,Entry entry,SetRow row) {}
+
+    private static CopySource at(View view,int x,int y,Rect bounds) {
+        if (!view.getGlobalVisibleRect(bounds) || !bounds.contains(x,y)) return null;
+        if (view instanceof ViewGroup group) {
+            for (int i=0;i<group.getChildCount();i++) {
+                CopySource source=at(group.getChildAt(i),x,y,bounds);
+                if (source!=null) return source;
+            }
+        }
+        return view.getTag() instanceof CopySource source?source:null;
+    }
+
+    /** Intercept only intentional horizontal swipes. Typing and vertical scrolling stay native. */
+    @Override public void onViewCreated(@NonNull View view,Bundle saved) {
+        super.onViewCreated(view,saved);
+        page.list.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            private final Rect bounds=new Rect();
+            private float x,y;
+            private CopySource candidate;
+
+            @Override public boolean onInterceptTouchEvent(@NonNull RecyclerView list,@NonNull MotionEvent event) {
+                switch(event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN -> {
+                        x=event.getRawX();
+                        y=event.getRawY();
+                        candidate=at(list,(int)x,(int)y,bounds);
+                    }
+                    case MotionEvent.ACTION_MOVE -> {
+                        if (candidate==null) break;
+                        float dx=Math.abs(event.getRawX()-x),dy=Math.abs(event.getRawY()-y);
+                        if (dy>dp(24) || list.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) candidate=null;
+                        else if (dx>=dp(64)) {
+                            CopySource source=candidate;
+                            candidate=null;
+                            copy(source);
+                            return true;
+                        }
+                    }
+                    default -> candidate=null;
+                }
+                return false;
+            }
+        });
+    }
+
+    static SetRow copyTarget(SetRow source,boolean actual) {
+        if (actual && source.status!=Status.DONE) throw new IllegalArgumentException("请先完成此组");
+        return Training.target(actual?source.actualGrams:source.grams,actual?source.actualCount:source.count,
+                source.restSeconds,source.warmup);
+    }
+
+    private void copy(CopySource source) {
+        State seen=data;
+        if (page==null || seen==null || seen.active()!=source.session()) {
+            toast("训练记录已变化，请重新选择");
+            return;
+        }
+        Entry e=source.entry();
+        SetRow r=source.row();
+        Editor ui=new Editor(this,e.name+" · 复制一组");
+        label(ui.box,"新增待做"+(r.warmup?"热身组":"工作组")+"，沿用 "+r.restSeconds+" 秒休息。不会重复记入实绩。",15,false);
+        for (boolean actual:new boolean[]{false,true}) {
+            if (actual && r.status!=Status.DONE) continue;
+            SetRow next=copyTarget(r,actual);
+            String text=(actual?"实绩作为目标":"复制目标")+" · "+amount(e,next.grams,next.count);
+            button(ui.box,text,actual || r.status!=Status.DONE,() -> {
+                ui.sheet.dismiss();
+                gym.write(seen,s -> Training.addSet(s,source.session().id,e.id,next),saved -> toast("已新增一组待做目标"));
+            });
+        }
+        button(ui.box,"返回训练",false,ui.sheet::dismiss);
+        ui.show();
+    }
+
+    private void copyAction(LinearLayout box,CopySource source) {
+        var copy=button(box,"复制此组",false,() -> copy(source));
+        copy.setContentDescription(source.entry().name+" · "+(source.row().warmup?"热身组":"工作组")+" · 复制此组");
+        copy.setTag(source);
+    }
+
+    private boolean stacked() {
+        var config=getResources().getConfiguration();
+        return config.screenWidthDp<=360 || config.fontScale>1.2f;
+    }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (page == null || data == null) return;
@@ -93,6 +186,10 @@ public final class WorkoutFragment extends TrainingPage {
             button(page.top,inputs.table?"专注":"全表",false,() -> { inputs.table=!inputs.table; top(); });
             button(page.top,"结束",true,() -> end(current));
             page.closePage.setVisibility(View.GONE);
+            if (stacked()) {
+                page.pageTitle.setTextSize(16);
+                for (int n=2;n<page.top.getChildCount();n++) page.top.getChildAt(n).setPadding(dp(4),0,dp(4),0);
+            }
             page.rest.setVisibility(current.rest==null?View.GONE:View.VISIBLE);
             page.clock.setOnClickListener(v -> {
                 if(Workout.checkClock(current.rest,Time.now(requireContext())))
@@ -128,15 +225,18 @@ public final class WorkoutFragment extends TrainingPage {
             label(box,active ? pending + " 组待做    ·    调整只影响本场" :
                     "实际 " + Math.max(1, (current.endedAt-current.startedAt)/60000) + " 分钟    ·    计划版本 "
                             + current.snapshot.revision,14,false);
+            if (active) label(box,"左右滑动组标题或点「复制此组」增加待做组。",14,false);
             if (!active) button(box,"查看开练时的计划",false,() -> original(current.snapshot));
         });
         List<Session> past = Training.history(data);
         int index = 1, next = -1;
         for (Entry e : current.entries) {
-            List<SetRow> previous = previous(past,current,e);
+            List<Entry> sources=matches(past,current,e);
+            List<SetRow> previous=selected(sources,e);
             card(box -> {
                 label(box,e.name,19,true);
                 label(box,e.equipment + "    ·    " + load(e.load),14,false);
+                comparison(box,sources,e);
                 if (active) {
                     var actions = line(box);
                     button(actions,"调整本场",false,() -> adjust(e));
@@ -151,7 +251,14 @@ public final class WorkoutFragment extends TrainingPage {
                 if (next < 0 && r.status == Status.PENDING) next = index - header <= 2 ? header : index;
                 int ordinal = r.warmup ? 0 : ++work;
                 SetRow last = ordinal > 0 && ordinal <= previous.size() ? previous.get(ordinal-1) : null;
-                card(box -> set(box,e,r,ordinal,last,false));
+                card(box -> {
+                    set(box,e,r,ordinal,last,false,sources.size()>1 && previous.isEmpty());
+                    if (active) {
+                        CopySource source=new CopySource(current,e,r);
+                        box.setTag(source);
+                        copyAction(box,source);
+                    }
+                });
                 index++;
             }
         }
@@ -163,24 +270,64 @@ public final class WorkoutFragment extends TrainingPage {
         locate = false;
     }
 
-    static List<SetRow> previous(List<Session> past, Session current, Entry target) {
-        for (Session w : past) {
-            if (w.endedAt > current.startedAt || w.id.equals(current.id)) continue;
-            List<SetRow> found = new ArrayList<>();
-            boolean sameSlot=target.slotId!=null && w.entries.stream().anyMatch(e -> target.slotId.equals(e.slotId)
-                    && target.exerciseId.equals(e.exerciseId) && e.load==target.load && e.timed==target.timed);
-            for (Entry e : w.entries) {
-                if (sameSlot && !target.slotId.equals(e.slotId)) continue;
-                if (!target.exerciseId.equals(e.exerciseId) || target.load != e.load || target.timed != e.timed) continue;
-                for (SetRow r : e.sets) if (r.status == Status.DONE && !r.warmup) found.add(r);
+    /** Source rows from repeated exercises in one session must not be flattened into one list. */
+    static List<Entry> matches(List<Session> past,Session current,Entry target) {
+        String slot=target.slotId!=null?target.slotId:target.sourceId;
+        for (Session w:past) {
+            if (w.endedAt>current.startedAt || w.id.equals(current.id)) continue;
+            List<Entry> found=new ArrayList<>(),same=new ArrayList<>();
+            for(Entry e:w.entries) {
+                if (!target.exerciseId.equals(e.exerciseId) || target.load!=e.load || target.timed!=e.timed) continue;
+                if (e.sets.stream().noneMatch(r -> r.status==Status.DONE && !r.warmup)) continue;
+                found.add(e);
+                if (slot!=null && slot.equals(e.slotId!=null?e.slotId:e.sourceId)) same.add(e);
             }
-            if (!found.isEmpty()) return found;
+            if(!found.isEmpty()) return same.isEmpty()?found:same;
         }
         return Collections.emptyList();
     }
-    private void set(LinearLayout box, Entry e, SetRow r, int number, SetRow previous, boolean compact) {
+
+    private static List<SetRow> completed(Entry source) {
+        return source.sets.stream().filter(r -> r.status==Status.DONE && !r.warmup).collect(Collectors.toList());
+    }
+
+    static List<SetRow> previous(List<Session> past,Session current,Entry target) {
+        List<Entry> sources=matches(past,current,target);
+        return sources.size()==1?completed(sources.get(0)):Collections.emptyList();
+    }
+
+    private List<SetRow> selected(List<Entry> sources,Entry target) {
+        if (sources.size()==1) return completed(sources.get(0));
+        String chosen=inputs.comparisons.get(target.id);
+        for (Entry e:sources) if (e.id.equals(chosen)) return completed(e);
+        return Collections.emptyList();
+    }
+
+    private void comparison(LinearLayout box,List<Entry> sources,Entry target) {
+        if (sources.size()<2) return;
+        List<SetRow> rows=selected(sources,target);
+        if (!rows.isEmpty()) {
+            label(box,"上次  "+rows.stream().map(r -> amount(target,r.actualGrams,r.actualCount))
+                    .collect(Collectors.joining(" / ")),14,false);
+        }
+        soft(box,rows.isEmpty()?"上次有多项记录 · 选择对比":"更换对比记录",() -> {
+            Editor ui=new Editor(this,"选择上次实绩 · "+target.name);
+            for (Entry e:sources) {
+                String label="第 "+(sources.indexOf(e)+1)+" 项  ·  "+completed(e).stream()
+                        .map(r -> amount(e,r.actualGrams,r.actualCount)).collect(Collectors.joining(" / "));
+                button(ui.box,label,e.id.equals(inputs.comparisons.get(target.id)),() -> {
+                    inputs.comparisons.put(target.id,e.id);
+                    ui.sheet.dismiss();
+                    redraw();
+                });
+            }
+            ui.show();
+        });
+    }
+    private void set(LinearLayout box, Entry e, SetRow r, int number, SetRow previous, boolean compact,boolean ambiguous) {
         String group = number == 0 ? "热身" : "第 " + number + " 组";
-        label(box, (compact?"":e.name+"  ·  ")+group+(r.dropId!=null?"  递减组":e.supersetId!=null?"  超级组":""),16,true);
+        TextView heading=label(box, (compact?"":e.name+"  ·  ")+group+(r.dropId!=null?"  递减组":e.supersetId!=null?"  超级组":""),16,true);
+        if (data.active()!=null && id.equals(data.active().id)) heading.setTag(new CopySource(data.active(),e,r));
         if (r.note!=null && !r.note.isEmpty()) label(box,r.note,14,false);
         label(box,"目标  " + amount(e,r.grams,r.count) + "    ·    休 " + r.restSeconds + " 秒",14,false);
         if (r.status == Status.SKIPPED) {
@@ -194,7 +341,7 @@ public final class WorkoutFragment extends TrainingPage {
                     gym.write(data,s -> Training.correct(s,id,r.id,edit.row().grams,edit.row().count))))
                     .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         } else {
-            if (!r.warmup) label(box, previous == null ? "上次  暂无可比记录" :
+            if (!r.warmup) label(box, ambiguous?"上次  请选择对比记录":previous == null ? "上次  暂无可比记录" :
                     "上次  " + amount(e,previous.actualGrams,previous.actualCount),14,false).setTextColor(requireContext().getColor(R.color.pink_text));
             TrainingSetBinding b = TrainingSetBinding.inflate(getLayoutInflater(),box,true);
             if (e.load == Load.BODY) b.weightField.setVisibility(View.GONE);
@@ -208,11 +355,12 @@ public final class WorkoutFragment extends TrainingPage {
                 b.weight.setTypeface(android.graphics.Typeface.MONOSPACE);
                 b.count.setTypeface(android.graphics.Typeface.MONOSPACE);
                 b.confirmSet.setVisibility(View.GONE);
-                if (getResources().getConfiguration().screenWidthDp<=340 || getResources().getConfiguration().fontScale>1.2) {
-                    b.getRoot().setOrientation(LinearLayout.VERTICAL);
-                    b.weightField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
-                    b.countField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
-                }
+            }
+            if (stacked()) {
+                b.getRoot().setOrientation(LinearLayout.VERTICAL);
+                b.weightField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+                b.countField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+                b.confirmSet.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
             }
             watch(b.weight, values, 0);
             watch(b.count, values, 1);
@@ -382,7 +530,8 @@ public final class WorkoutFragment extends TrainingPage {
     private void focusPage(Session w,Entry e,SetRow target) {
         int pos=w.entries.indexOf(e);
         int done=sum(w.entries,Status.DONE);
-        var last=previous(Training.history(data),w,e);
+        var sources=matches(Training.history(data),w,e);
+        var last=selected(sources,e);
         card(box -> {
             var top=line(box);
             label(top,e.name,21,true);
@@ -398,13 +547,14 @@ public final class WorkoutFragment extends TrainingPage {
             button(info,inputs.collapsed?"展开示范":"收起示范",false,() -> { inputs.collapsed=!inputs.collapsed; redraw(); });
             if (!inputs.collapsed) Training.exercises(data).stream().filter(x -> x.id.equals(e.exerciseId)).findFirst()
                     .ifPresent(x -> label(box,x.instructions,14,false));
+            comparison(box,sources,e);
             if (target!=null) {
                 int number=0;
                 for (SetRow row:e.sets) {
                     if (!row.warmup) number++;
                     if (row==target) break;
                 }
-                set(box,e,target,target.warmup?0:number,!target.warmup && number<=last.size()?last.get(number-1):null,true);
+                set(box,e,target,target.warmup?0:number,!target.warmup && number<=last.size()?last.get(number-1):null,true,sources.size()>1 && last.isEmpty());
             } else {
                 label(box,withdrawn(e)?"剩余组已撤下":"这项没有待做组",16,true);
                 if (withdrawn(e)) button(box,"恢复撤下的组",false,() -> restore(e));
@@ -413,9 +563,15 @@ public final class WorkoutFragment extends TrainingPage {
             var actions=line(box);
             button(actions,"＋ 增组",false,() -> addSet(e,false));
             button(actions,"本场备注",false,() -> note(null,w.note));
+            if (target!=null) copyAction(box,new CopySource(w,e,target));
             if (w.note!=null) label(box,w.note,14,false);
-            for (SetRow row:e.sets) if (row.status==Status.DONE)
-                label(box,(row.warmup?"热身":"已完成")+"  ·  "+amount(e,row.actualGrams,row.actualCount),14,false);
+            for (SetRow row:e.sets) if (row.status==Status.DONE) {
+                var source=new CopySource(w,e,row);
+                var line=line(box);
+                line.setTag(source);
+                label(line,(row.warmup?"热身":"已完成")+"  ·  "+amount(e,row.actualGrams,row.actualCount),14,false);
+                copyAction(line,source);
+            }
         });
         if (w.lastSetId!=null) undoBanner(w);
         if (target!=null) {
