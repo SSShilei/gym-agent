@@ -122,6 +122,74 @@ public class DeviceUiTest {
         scenario.onActivity(a -> assertTrue(state(a).meals.isEmpty()));
     }
 
+    @androidx.annotation.RequiresApi(29)
+    private void sheet(String label) {
+        await("sheet " + label, a -> {
+            for (View root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                if (root == a.getWindow().getDecorView() || !root.hasWindowFocus()) continue;
+                TextView button = find(root, label);
+                if (button != null) return button.performClick();
+            }
+            return false;
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void reviewSkipRestoreAndFinishDuringRest() {
+        GymRepository repo = new GymRepository(isolated);
+        State seed = repo.write(repo.read(), s -> {
+            var plan = Training.editPlan(s, LocalDate.now().toString());
+            plan.entries.add(Training.entry(s, "bench-press", 3, 60000, 8, 90));
+            plan.entries.add(Training.entry(s, "push-up", 2, null, 10, 60));
+            Training.start(s, Training.applyPlan(s, plan), Training.Time.now(
+                    InstrumentationRegistry.getInstrumentation().getTargetContext()));
+        });
+        scenario = ActivityScenario.launch(MainActivity.class);
+        destination(R.id.today);
+        primary(R.id.primary, "继续训练");
+        destination(R.id.workout);
+        click("结束本场");
+        sheet("返回训练");
+        assertEquals(seed.version, repo.read().version);
+        primary(R.id.record_set, "60 kg × 8 次");
+        await("rest", a -> state(a).active().rest != null);
+        await("scroll to skip", a -> {
+            TextView skip = locate(a.findViewById(android.R.id.content), "跳过本动作剩余 2 组");
+            if (skip == null || !skip.isLaidOut()) return false;
+            skip.requestRectangleOnScreen(new android.graphics.Rect(0,0,skip.getWidth(),skip.getHeight()), true);
+            return true;
+        });
+        click("跳过本动作剩余 2 组");
+        sheet("跳过 2 组");
+        await("focus next", a -> seed.active().entries.get(1).id.equals(state(a).active().focusEntryId));
+        assertNotNull(repo.read().active().rest);
+        click("切换动作");
+        sheet("恢复 2 组");
+        await("restored", a -> seed.active().entries.get(0).sets.get(1).id.equals(state(a).active().focusSetId));
+        var rows = repo.read().active().entries.get(0).sets;
+        assertEquals(Models.Status.DONE, rows.get(0).status);
+        assertEquals(Models.Status.PENDING, rows.get(1).status);
+        assertEquals(Models.Status.PENDING, rows.get(2).status);
+        click("结束本场");
+        assertNotNull(repo.read().active().rest);
+        sheet("保存 1 组并结束");
+        await("finished", a -> state(a).active() == null);
+        State saved = repo.read();
+        assertEquals(1, Training.history(saved).size());
+        assertEquals(Models.Status.SKIPPED, saved.sessions.get(0).entries.get(0).sets.get(1).status);
+        assertNull(saved.sessions.get(0).rest);
+        assertEquals(Models.Status.PENDING, saved.plans.get(0).entries.get(0).sets.get(1).status);
+    }
+
+    private static TextView locate(View v, String label) {
+        if (v instanceof TextView t && label.contentEquals(t.getText()) && t.isShown()) return t;
+        if (v instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            TextView match = locate(group.getChildAt(i), label);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
     @Test public void workoutPersistsThroughRecreationAndMinimize() {
         GymRepository repo = new GymRepository(isolated);
         State saved = repo.write(repo.read(), s -> {

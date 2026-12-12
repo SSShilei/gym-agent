@@ -361,6 +361,8 @@ public class TrainingPageTest {
             assertTrue(skip.performClick());
             assertNotNull(gym.state().getValue().active().rest);
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+            assertNotNull(gym.state().getValue().active().rest);
+            assertSame(skip,root.findViewById(R.id.skip_rest));
             assertTrue(skip.performClick());
             View next=awaitRedrawnAction(R.id.record_set);
             assertTrue(next.performClick());
