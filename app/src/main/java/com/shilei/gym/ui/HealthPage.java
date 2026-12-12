@@ -14,6 +14,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.shilei.gym.common.ToolsFragment;
+import com.shilei.gym.R;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
@@ -28,15 +29,27 @@ abstract class HealthPage extends ToolsFragment {
 
     void summary(String label, String value, String hint) {
         LinearLayout box = column();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(22));
-        bg.setColor(0xff123c35);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{color(R.color.pink_panel), color(R.color.blue_panel), color(R.color.lime)});
+        bg.setCornerRadius(dp(16));
         box.setBackground(bg);
         box.setPadding(dp(20), dp(16), dp(20), dp(16));
-        caption(box, label, 14, 0xffe3f1e9);
-        caption(box, value, 26, 0xffc4f573).setTypeface(Typeface.DEFAULT_BOLD);
-        if (!hint.isEmpty()) caption(box, hint, 14, 0xffe3f1e9);
+        caption(box, label, 14, color(R.color.muted));
+        caption(box, value, 26, color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
+        if (!hint.isEmpty()) caption(box, hint, 14, color(R.color.muted));
         add(box);
+    }
+
+    int color(int id) { return requireContext().getColor(id); }
+
+    void detail(String value) {
+        TextView line = text(value);
+        line.setTextColor(color(R.color.ink));
+        GradientDrawable card = new GradientDrawable();
+        card.setCornerRadius(dp(16));
+        card.setColor(color(R.color.card_surface));
+        line.setBackground(card);
+        line.setPadding(dp(16),dp(12),dp(16),dp(12));
     }
 
     private TextView caption(LinearLayout box, String value, int size, int color) {
@@ -62,7 +75,7 @@ abstract class HealthPage extends ToolsFragment {
         button.setAllCaps(false);
         button.setPadding(dp(8), dp(8), dp(8), dp(8));
         button.setMinHeight(dp(52));
-        button.setOnClickListener(v -> onClick.run());
+        if (onClick != null) button.setOnClickListener(v -> onClick.run());
         return button;
     }
 

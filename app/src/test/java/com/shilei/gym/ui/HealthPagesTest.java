@@ -134,6 +134,61 @@ public class HealthPagesTest {
         }
     }
 
+    @Test @Config(qualifiers = "w320dp-h640dp-night")
+    public void goalWeekAndPrivatePhotosRequireExplicitActions() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            var nav = host(activity).getNavController();
+            View root = activity.getWindow().getDecorView();
+            nav.navigate(R.id.diary);
+            await(() -> find(root, "设置目标") != null);
+            find(root, "设置目标").performClick();
+            AlertDialog goals = (AlertDialog) ShadowDialog.getLatestDialog();
+            firstInput(goals.getWindow().getDecorView()).setText("1500");
+            goals.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            await(() -> gym.state().getValue().goals.size() == 1);
+            find(root, "本周饮食").performClick();
+            AlertDialog weekly = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertNotNull(find(weekly.getWindow().getDecorView(), "一周饮食与体重"));
+            weekly.dismiss();
+            nav.popBackStack();
+            nav.navigate(R.id.body);
+            await(() -> find(root, "展开私有对比照") != null);
+            assertNull(find(root, "选择对比照"));
+            find(root, "展开私有对比照").performClick();
+            assertNotNull(find(root, "选择对比照"));
+            assertTrue((activity.getWindow().getAttributes().flags
+                    & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0);
+            find(root, "收起私有对比照").performClick();
+            assertNull(find(root, "选择对比照"));
+            assertEquals(0, gym.state().getValue().measurements.size());
+        }
+    }
+
+    @Test public void manualBarcodeLookupNeverRecordsAnUnknownFood() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            Bundle args = new Bundle();
+            args.putString("id", "new");
+            host(activity).getNavController().navigate(R.id.diary, args);
+            View root = activity.getWindow().getDecorView();
+            await(() -> find(root, "手输商品码") != null);
+            find(root, "手输商品码").performClick();
+            AlertDialog lookup = (AlertDialog) ShadowDialog.getLatestDialog();
+            firstInput(lookup.getWindow().getDecorView()).setText("4000000000006");
+            lookup.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            AlertDialog pending = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertNotNull(find(pending.getWindow().getDecorView(), "未绑定 · 4000000000006"));
+            pending.dismiss();
+            assertTrue(gym.state().getValue().meals.isEmpty());
+            assertTrue(gym.state().getValue().barcodes.isEmpty());
+        }
+    }
+
     private static NavHostFragment host(MainActivity activity) {
         return (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
     }
