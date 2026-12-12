@@ -1,0 +1,93 @@
+package com.shilei.gym.assistant;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.fragment.NavHostFragment;
+import androidx.room.Room;
+import com.shilei.gym.MainActivity;
+import com.shilei.gym.R;
+import com.shilei.gym.data.*;
+import java.util.function.BooleanSupplier;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, qualifiers = "w320dp-h640dp-night")
+public class WeekPageTest {
+    private GymDatabase db;
+    private View root;
+
+    @Before public void init() {
+        db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), GymDatabase.class)
+                .allowMainThreadQueries().build();
+        ReflectionHelpers.setStaticField(GymDatabase.class, "instance", db);
+    }
+    @After public void close() {
+        ReflectionHelpers.setStaticField(GymDatabase.class, "instance", null);
+        db.close();
+    }
+    private View find(View v, String label) {
+        if (v instanceof TextView t && t.getText().toString().startsWith(label)) return t;
+        if (v instanceof ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = find(group.getChildAt(i), label);
+                if (found != null) return found;
+            }
+        return null;
+    }
+    private void click(String label) throws Exception {
+        await(() -> find(root, label) != null, label);
+        assertTrue(label, find(root, label).performClick());
+    }
+    private static void await(BooleanSupplier ready, String description) throws Exception {
+        for (int i = 0; i < 500; i++) {
+            shadowOf(Looper.getMainLooper()).idle();
+            if (ready.getAsBoolean()) return;
+            Thread.sleep(10);
+        }
+        fail(description);
+    }
+
+    @Test public void offlineQuestionnaireRotatesReopensAndEditsWithoutCreatingPlans() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null, "数据");
+            root = activity.getWindow().getDecorView();
+            NavHostFragment host = (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            host.getNavController().navigate(R.id.weekly);
+            click("新建会话");
+            click("下周 · ");
+            click("增肌");
+            click("规律训练");
+            click("保存日期");
+            click("保存时长");
+            await(() -> find(root, "保存器械") != null, "器械");
+            controller.recreate();
+            root = controller.get().getWindow().getDecorView();
+            click("保存器械");
+            click("胸、背、肩、腿分日");
+            click("没有排除项");
+            click("手动排这一周");
+            await(() -> find(root, "七日草案") != null, "预览");
+            click("稍后继续");
+            click("安排一周 · 待确认");
+            click("查看条件与会话记录");
+            click("修改 · 增肌");
+            click("提高力量");
+            await(() -> find(root, "手动排这一周") != null, "重新核对");
+            State current = new GymRepository(db).read();
+            assertTrue(current.plans.isEmpty());
+            assertEquals(0, current.version);
+            assertEquals(1, new ConversationStore(db).list(current.dataset).size());
+        }
+    }
+}

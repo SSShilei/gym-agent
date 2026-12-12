@@ -160,6 +160,46 @@ public class WeekSessionsTest {
         assertTrue(sessions.open(state.dataset, v.id()).versions().isEmpty());
         assertTrue(repo.read().plans.isEmpty());
     }
+    @Test public void newWeekReusesOnlyReviewableAnswersAndNoAuthorizations() {
+        View saved = form();
+        View copy = sessions.reuse(state, saved);
+        assertNotEquals(saved.id(), copy.id());
+        assertEquals("2027-01-04", copy.header().monday);
+        assertEquals(EQUIPMENT, copy.header().question);
+        assertNull(copy.survey().get(EXISTING));
+        assertNull(copy.header().run);
+        assertNull(copy.draft());
+    }
+
+    @Test public void midnightAndZoneChangeNeverSubmitAnOldMonday() {
+        View saved = form();
+        View waiting = preview(saved, manual(saved));
+        WeekSessions next = new WeekSessions(db, Clock.offset(clock, Duration.ofDays(1)), () -> permission);
+        assertThrows(IllegalArgumentException.class, () -> next.applyWeek(state, waiting));
+        WeekSessions shifted = new WeekSessions(db, clock.withZone(ZoneId.of("Asia/Shanghai")), () -> permission);
+        assertThrows(IllegalArgumentException.class, () -> shifted.applyWeek(state, waiting));
+        assertTrue(repo.read().plans.isEmpty());
+        assertTrue(repo.read().restDays.isEmpty());
+    }
+
+    @Test public void replacementPermissionIsBoundToTheOriginallySeenPlan() {
+        state = repo.write(state, s -> {
+            Plan p = Training.editPlan(s, "2026-12-30");
+            p.entries.add(Training.entry(s, "push-up", 2, null, 10, 60));
+            Training.applyPlan(s, p);
+        });
+        Answer replace = new Answer(EXISTING);
+        replace.days.add(2);
+        View reviewed = answer(form(), replace);
+        state = repo.write(state, s -> {
+            Plan newer = Training.editPlan(s, "2026-12-30");
+            newer.entries.add(Training.entry(s, "push-up", 2, null, 10, 60));
+            Training.applyPlan(s, newer);
+        });
+        assertThrows(IllegalArgumentException.class, () -> planner(reviewed));
+        assertEquals(2, repo.read().plan("2026-12-30").entries.size());
+    }
+
     @Test public void fullAndSingleDayProtocolUseOnlyWhitelistedInputs() {
         View v = form();
         WeekPlanner p = planner(v);

@@ -12,7 +12,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
+
 
 /** One worker owns the session writer and network stream. Only explicit send() can unlock a key. */
 public final class WeekViewModel extends AndroidViewModel {
@@ -99,6 +99,10 @@ public final class WeekViewModel extends AndroidViewModel {
         State s = attached;
         submit(v, () -> sessions.answer(v, s, a, visible), false);
     }
+    void reuse(View v) {
+        State s = attached;
+        submit(v, () -> sessions.reuse(s, v), false);
+    }
     void archive(View v) { submit(v, () -> sessions.archive(v), false); }
     void rename(View v, String title) { submit(v, () -> sessions.rename(v, title), false); }
     void explain(View v, String reason) { submit(v, () -> sessions.explain(v, reason), false); }
@@ -124,7 +128,7 @@ public final class WeekViewModel extends AndroidViewModel {
             return sessions.open(s.dataset, v.id());
         }, true);
     }
-    void send(View v, WeekPlanner planner, Draft d, Integer only,
+    void send(View v, WeekPlanner planner, Draft d,
               WeekProtocol.Input input, long consent, String question) {
         submit(v, () -> {
             if (!WeekSessions.BUSY.compareAndSet(false, true)) throw new IllegalStateException("已有教练任务在运行");
@@ -181,6 +185,7 @@ public final class WeekViewModel extends AndroidViewModel {
     private boolean allowed(Run run, State s, Draft d) {
         return !cancelled && matches(s) && run.consent > 0 && permission() == run.consent
                 && ZoneId.systemDefault().getId().equals(d.zone)
+                && !LocalDate.now().isAfter(LocalDate.parse(d.monday).plusDays(6))
                 && System.currentTimeMillis() < run.deadline;
     }
     private void validateRequest(Run run, State s, Draft d) {

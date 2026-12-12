@@ -35,11 +35,13 @@ public final class WeekSessions {
     record View(String dataset, String id, long revision, Header header, WeekSurvey survey,
                 Draft draft, List<Message> messages, List<Draft> versions) {}
 
+    private final GymDatabase db;
     private final ConversationStore store;
     private final Clock clock;
     private final LongSupplier permission;
 
     WeekSessions(GymDatabase db, Clock clock, LongSupplier permission) {
+        this.db = db;
         store = new ConversationStore(db);
         this.clock = clock;
         this.permission = permission;
@@ -90,6 +92,21 @@ public final class WeekSessions {
         }
         return view(c);
     }
+    View reuse(State s, View previous) {
+        check(previous.dataset.equals(s.dataset), "数据集已变化");
+        return db.runInTransaction(() -> {
+            View copy = create(s);
+            Answer monday = new Answer(WEEK, LocalDate.now(clock)
+                    .with(java.time.temporal.TemporalAdjusters.next(DayOfWeek.MONDAY)).toString());
+            copy = answer(copy, s, monday, "新一周 · " + monday.value);
+            for (Key key : Arrays.asList(GOAL, EXPERIENCE, AVAILABILITY, DURATION)) {
+                Answer old = previous.survey.get(key);
+                if (old == null) break;
+                copy = answer(copy, s, JSON.fromJson(JSON.toJson(old), Answer.class), "沿用并检查 · " + old.key.prompt);
+            }
+            return copy;
+        });
+    }
     private View view(Conversation c) {
         Header h = header(c);
         Draft draft = null;
@@ -130,7 +147,9 @@ public final class WeekSessions {
     }
     void delete(View v) { store.delete(v.dataset, v.id, v.revision); }
     void deleteAll(String dataset, List<Summary> entries) {
-        for (Summary row : entries) store.delete(dataset, row.id, row.revision);
+        db.runInTransaction(() -> {
+            for (Summary row : entries) store.delete(dataset, row.id, row.revision);
+        });
     }
 
     View answer(View v, State s, Answer answer, String visible) {
@@ -145,6 +164,10 @@ public final class WeekSessions {
             if (answer.key == WEEK) {
                 h.zone = clock.getZone().getId();
                 h.monday = answer.value;
+            }
+            if (answer.key == EXISTING) {
+                answer.items.clear();
+                for (int i : conflicts) answer.items.add(WeekPlanner.baseline(s, form.date(i).toString()));
             }
             h.answers++;
             h.current = null;
