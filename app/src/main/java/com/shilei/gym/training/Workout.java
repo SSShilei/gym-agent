@@ -179,6 +179,7 @@ public final class Workout {
         plan.day = w.day;
         plan.entries.add(target);
         Training.validatePlan(s, plan);
+        checkFrozen(w, target.equipment);
         Entry e = Training.copy(target, Entry.class);
         e.id = id();
         for (SetRow row : e.sets) row.id = id();

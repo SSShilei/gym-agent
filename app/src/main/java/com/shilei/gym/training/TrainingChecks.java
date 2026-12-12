@@ -45,7 +45,13 @@ final class TrainingChecks {
     }
 
     static boolean available(Profile p, String name) {
-        return gear(p, name).enabled;
+        for (Gear g : p.gear) if (g.name.equals(name)) return g.enabled;
+        return false; // Older venues or session snapshots may not know a newly added piece of equipment.
+    }
+
+    static void checkFrozen(Session session, String name) {
+        check(session.frozenProfile == null || available(session.frozenProfile, name),
+                "开练时此器械不可用，请选择其他动作");
     }
 
     static void checkProfile(Profile p) {
