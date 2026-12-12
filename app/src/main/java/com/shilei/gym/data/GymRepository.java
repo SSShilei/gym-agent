@@ -103,6 +103,7 @@ public final class GymRepository {
                 throw new IllegalStateException("内容已更新，请刷新后再确认");
             if (restored != null) {
                 if (current.active() != null) throw new IllegalStateException("请先结束当前训练");
+                ConversationStore.clear(dao, current.dataset);
                 restored.dataset = Models.id();
                 restored.version = 0;
                 restored.local.clear();
@@ -144,6 +145,15 @@ public final class GymRepository {
                 case "food" -> s.foods.add(gson.fromJson(r.json, Food.class));
                 case "meal" -> s.meals.add(gson.fromJson(r.json, Meal.class));
                 case "preference" -> s.preferences.add(gson.fromJson(r.json, Preference.class));
+                case "templates" -> s.templates.add(gson.fromJson(r.json, Template.class));
+                case "schedules" -> s.schedules.add(gson.fromJson(r.json, Schedule.class));
+                case "restDays" -> s.restDays.add(gson.fromJson(r.json, RestDay.class));
+                case "venues" -> s.venues.add(gson.fromJson(r.json, Venue.class));
+                case "splits" -> s.splits.add(gson.fromJson(r.json, Split.class));
+                case "favorites" -> s.favorites.add(gson.fromJson(r.json, Favorite.class));
+                case "goals" -> s.goals.add(gson.fromJson(r.json, Goal.class));
+                case "recipes" -> s.recipes.add(gson.fromJson(r.json, Recipe.class));
+                case "barcodes" -> s.barcodes.add(gson.fromJson(r.json, Barcode.class));
                 default -> {
                     if (!r.kind.startsWith("local/")) throw new IllegalStateException("数据格式不兼容");
                     s.local.add(gson.fromJson(r.json, Local.class));
@@ -169,6 +179,15 @@ public final class GymRepository {
         for (Food f : s.foods) add(next, "food", f, null, null);
         for (Meal m : s.meals) add(next, "meal", m, m.day, null);
         for (Preference p : s.preferences) add(next, "preference", p, null, null);
+        for (Template value : s.templates) add(next, "templates", value, null, null);
+        for (Schedule value : s.schedules) add(next, "schedules", value, null, null);
+        for (RestDay value : s.restDays) add(next, "restDays", value, value.day, "plan/" + value.day);
+        for (Venue value : s.venues) add(next, "venues", value, null, null);
+        for (Split value : s.splits) add(next, "splits", value, null, null);
+        for (Favorite value : s.favorites) add(next, "favorites", value, null, null);
+        for (Goal value : s.goals) add(next, "goals", value, null, null);
+        for (Recipe value : s.recipes) add(next, "recipes", value, null, null);
+        for (Barcode value : s.barcodes) add(next, "barcodes", value, null, null);
         for (Local l : s.local) add(next, "local/" + Objects.requireNonNull(l.kind), l, l.day, null);
         for (GymRow row : old) {
             GymRow replacement = next.get(key(row));

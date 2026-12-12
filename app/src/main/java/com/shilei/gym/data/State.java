@@ -15,6 +15,15 @@ public final class State {
     public List<Food> foods = new ArrayList<>(); // custom only
     public List<Meal> meals = new ArrayList<>();
     public List<Preference> preferences = new ArrayList<>();
+    public List<Template> templates = new ArrayList<>();
+    public List<Schedule> schedules = new ArrayList<>();
+    public List<RestDay> restDays = new ArrayList<>();
+    public List<Venue> venues = new ArrayList<>();
+    public List<Split> splits = new ArrayList<>();
+    public List<Favorite> favorites = new ArrayList<>();
+    public List<Goal> goals = new ArrayList<>();
+    public List<Recipe> recipes = new ArrayList<>();
+    public List<Barcode> barcodes = new ArrayList<>();
     public List<Local> local = new ArrayList<>();
 
     public Plan plan(String day) {

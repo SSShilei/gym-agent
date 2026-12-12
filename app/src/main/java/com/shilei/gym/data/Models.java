@@ -39,7 +39,9 @@ public final class Models {
     }
 
     public static final class SetRow extends Item {
-        public String sourceId;
+        public String sourceId, dropId, effortScale, note;
+        public Integer minCount, maxCount, effortHalf; // original value × 2, RIR >5 uses 11
+        public Boolean withdrawn;
         public boolean warmup, automatic, edited;
         /** Count is seconds iff the parent entry is timed. Grams are null when unknown or BODY. */
         public Integer grams, count, actualGrams, actualCount;
@@ -49,14 +51,16 @@ public final class Models {
     }
 
     public static final class Entry extends Item {
-        public String exerciseId, sourceId, name, equipment;
+        public String exerciseId, sourceId, name, equipment, slotId, supersetId, progression, targetScale;
+        public Integer targetHalf;
+        public List<String> alternatives;
         public Load load;
         public boolean timed;
         public List<SetRow> sets = new ArrayList<>();
     }
 
     public static final class Plan extends Item {
-        public String day, source = "manual";
+        public String day, source = "manual", title, templateId, scheduleId, rotationSlotId, venueId;
         public List<Entry> entries = new ArrayList<>();
     }
 
@@ -71,6 +75,9 @@ public final class Models {
         public long startedAt, endedAt;
         public Phase phase = Phase.ACTIVE;
         public Plan snapshot;
+        public String focusEntryId, focusSetId, lastSetId, note;
+        public Long undoRevision, timerVersion;
+        public Profile frozenProfile;
         public List<Entry> entries = new ArrayList<>();
         public Rest rest;
     }
@@ -83,7 +90,9 @@ public final class Models {
 
     public static final class Food extends Item {
         public String name, state = "", unit = "g", energyUnit = "kcal", source = "manual", fdcId;
-        public BigDecimal basis, energy, gramsPerServing, gramsPerMl;
+        public BigDecimal basis, energy, gramsPerServing, gramsPerMl, protein, carbs, fat;
+        public String recipeId;
+        public Long recipeRevision;
     }
 
     public static final class Portion extends Item {
@@ -103,6 +112,54 @@ public final class Models {
         public String key, value, scope, fromDay, untilDay, source;
         public boolean enabled = true;
     }
+
+    public static final class Template extends Item {
+        public String name, venueId;
+        public List<Entry> entries = new ArrayList<>();
+    }
+
+    public static final class Slot extends Item {
+        public String templateId;
+        public int percent = 100;
+    }
+
+    public static final class Schedule extends Item {
+        public String name, startDay, endDay, mode;
+        public boolean enabled;
+        public int pointer;
+        public List<Slot> slots = new ArrayList<>();
+    }
+
+    public static final class RestDay extends Item { public String day; }
+
+    public static final class Venue extends Item {
+        public String name;
+        public Profile profile;
+        public boolean active;
+        public int barGrams = 20000;
+        public java.util.Map<Integer,Integer> plates = new java.util.LinkedHashMap<>();
+    }
+
+    public static final class Split extends Item {
+        public List<String> selected = new ArrayList<>();
+        public List<Entry> targets = new ArrayList<>();
+    }
+
+    public static final class Favorite extends Item { public String exerciseId; }
+
+    public static final class Goal extends Item {
+        public String day;
+        public Integer weightGrams;
+        public BigDecimal kcal, protein, carbs, fat;
+    }
+
+    public static final class Recipe extends Item {
+        public String name;
+        public BigDecimal servings, finishedGrams;
+        public List<Portion> ingredients = new ArrayList<>();
+    }
+
+    public static final class Barcode extends Item { public String code, foodId; }
 
     /** Local-only metadata. Never included in replacement backups. */
     public static final class Local extends Item {

@@ -9,6 +9,40 @@ public interface GymDao {
     @Insert void add(GymRow row);
     @Delete void remove(GymRow row);
     @Query("DELETE FROM work WHERE sessionId=:session") void removeFacts(String session);
+    @Insert void insert(Conversation.ThreadRow value);
+    @Query("DELETE FROM coach_sessions WHERE dataset=:dataset AND sessionId=:id")
+    void clearThreadRow(String dataset, String id);
+    @Query("SELECT * FROM coach_sessions WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
+    List<Conversation.ThreadRow> readThreadRow(String dataset, String id);
+    @Insert void insert(Conversation.AnswerRow value);
+    @Query("DELETE FROM coach_answers WHERE dataset=:dataset AND sessionId=:id")
+    void clearAnswerRow(String dataset, String id);
+    @Query("SELECT * FROM coach_answers WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
+    List<Conversation.AnswerRow> readAnswerRow(String dataset, String id);
+    @Insert void insert(Conversation.MessageRow value);
+    @Query("DELETE FROM coach_messages WHERE dataset=:dataset AND sessionId=:id")
+    void clearMessageRow(String dataset, String id);
+    @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
+    List<Conversation.MessageRow> readMessageRow(String dataset, String id);
+    @Insert void insert(Conversation.RunRow value);
+    @Query("DELETE FROM coach_runs WHERE dataset=:dataset AND sessionId=:id")
+    void clearRunRow(String dataset, String id);
+    @Query("SELECT * FROM coach_runs WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
+    List<Conversation.RunRow> readRunRow(String dataset, String id);
+    @Insert void insert(Conversation.DraftRow value);
+    @Query("DELETE FROM week_drafts WHERE dataset=:dataset AND sessionId=:id")
+    void clearDraftRow(String dataset, String id);
+    @Query("SELECT * FROM week_drafts WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
+    List<Conversation.DraftRow> readDraftRow(String dataset, String id);
+    @Insert void insert(Conversation.ReceiptRow value);
+    @Query("DELETE FROM week_receipts WHERE dataset=:dataset")
+    void clearReceiptRow(String dataset);
+    @Query("SELECT * FROM week_receipts WHERE dataset=:dataset AND id=:id ORDER BY sequence")
+    List<Conversation.ReceiptRow> readReceiptRow(String dataset, String id);
+    @Query("SELECT * FROM coach_sessions WHERE dataset=:dataset ORDER BY sequence DESC")
+    List<Conversation.ThreadRow> threads(String dataset);
+    @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id AND sequence<:before ORDER BY sequence DESC LIMIT :count")
+    List<Conversation.MessageRow> page(String dataset, String id, long before, int count);
     @Insert void addFact(WorkFact fact);
     @Query("SELECT * FROM work WHERE exerciseId=:exercise AND sessionId IN " +
            "(SELECT sessionId FROM work WHERE exerciseId=:exercise AND endedAt>=:since " +
