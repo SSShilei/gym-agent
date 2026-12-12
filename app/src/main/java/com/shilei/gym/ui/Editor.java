@@ -135,6 +135,10 @@ final class Editor {
     }
 
     static void picker(TrainingPage page, String title, Consumer<Exercise> choose, Consumer<Exercise> quick) {
+        picker(page,title,choose,quick,null);
+    }
+
+    static void picker(TrainingPage page, String title, Consumer<Exercise> choose, Consumer<Exercise> quick,Entry replacing) {
         Editor ui = new Editor(page, title);
         EditText query = ui.field("搜索名称或别名", "", InputType.TYPE_CLASS_TEXT);
         Set<String> muscles = new LinkedHashSet<>(), gear = new LinkedHashSet<>();
@@ -154,9 +158,16 @@ final class Editor {
         Runnable search = () -> {
             if (page.data == null) return;
             items.removeAllViews();
-            for (Exercise e : Training.search(page.data, value(query),
+            List<Exercise> found=Training.search(page.data, value(query),
                     region.getSelectedItemPosition() == 0 ? "" : region.getSelectedItem().toString(),
-                    equipment.getSelectedItemPosition() == 0 ? "" : equipment.getSelectedItem().toString())) {
+                    equipment.getSelectedItemPosition() == 0 ? "" : equipment.getSelectedItem().toString());
+            if (replacing!=null) {
+                List<String> rank=com.shilei.gym.training.Equipment.alternatives(page.data,replacing,Collections.emptySet())
+                        .stream().map(x -> x.id).collect(java.util.stream.Collectors.toList());
+                found.removeIf(x -> !rank.contains(x.id));
+                found.sort(Comparator.comparingInt(x -> rank.indexOf(x.id)));
+            }
+            for(Exercise e:found) {
                 LinearLayout line = page.line(items);
                 TextView name = page.label(line,e.name + "\n" + e.equipment + " · " + e.muscle,15,true);
                 name.setMinHeight(page.dp(60));

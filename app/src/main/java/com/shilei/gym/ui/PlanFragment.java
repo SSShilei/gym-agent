@@ -69,6 +69,7 @@ public final class PlanFragment extends TrainingPage {
                 if (plan == null) copy.run();
                 else confirm("覆盖当前计划？","仅复制上次训练目标，实绩和完成状态不会带入。","覆盖",copy);
             });
+            if (plan != null) button(actions,"另存模板",false,() -> TemplateUi.copy(this,plan,null));
             if (plan != null) button(actions,"删除计划",false,this::removePlan);
         });
         if (plan != null) for (Entry e : plan.entries) card(box -> entry(box, plan, e));
@@ -112,11 +113,11 @@ public final class PlanFragment extends TrainingPage {
         label(header, (index+1) + "   " + e.name, 18, true);
         var options = button(header, "更多", false, () -> options(plan,e,index));
         options.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-        label(box, e.equipment + "    ·    " + load(e.load), 13,false);
+        label(box, e.equipment + "    ·    " + load(e.load)+(e.supersetId!=null?" · 超级组":""), 14,false);
         int n = 0;
         for (SetRow r : e.sets) {
             String name = r.warmup ? "热身" : "第 " + (++n) + " 组";
-            String text = name + "    " + amount(e, r.grams,r.count) + "    休 " + r.restSeconds + " 秒";
+            String text = name + (r.dropId==null?"    ":" · 递减 ") + amount(e, r.grams,r.count) + "    休 " + r.restSeconds + " 秒";
             var button = button(box, text,false,() -> editRow(e,r));
             button.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         }
@@ -128,6 +129,25 @@ public final class PlanFragment extends TrainingPage {
         Map<String,Runnable> menu = new LinkedHashMap<>();
         if (index > 0) menu.put("上移",() -> move(e,-1));
         if (index+1 < plan.entries.size()) menu.put("下移",() -> move(e,1));
+        menu.put("进阶与下次目标",() -> ProgressionUi.show(this,plan,e));
+        if (e.supersetId!=null)
+            menu.put("解除超级组",() -> edit(p -> p.entries.stream().filter(item -> e.supersetId.equals(item.supersetId))
+                    .forEach(item -> item.supersetId=null)));
+        else if (index+1<plan.entries.size())
+            menu.put("与下一项组成超级组",() -> edit(p -> {
+                Entry first=State.require(p.entries,e.id);
+                Entry second=p.entries.get(index+1);
+                if(second.supersetId==null) second.supersetId=com.shilei.gym.data.Models.id();
+                first.supersetId=second.supersetId;
+            }));
+        menu.put("设置首选替代动作",() -> Editor.picker(this,"候选动作",x -> {
+            if(x.id.equals(e.exerciseId)) { toast("请选择其他动作"); return; }
+            change(e,current -> {
+                if (current.alternatives==null) current.alternatives=new ArrayList<>();
+                current.alternatives.remove(x.id);
+                current.alternatives.add(0,x.id);
+            });
+        },null));
         menu.put("替换动作", () -> Editor.picker(this, "替换 " + e.name, x ->
                 Editor.configure(this,x,"替换此处", replacement -> edit(p -> {
                     int at = p.entries.indexOf(State.require(p.entries,e.id));
@@ -171,6 +191,19 @@ public final class PlanFragment extends TrainingPage {
                     row.edited = true;
                     if (result.recalculate()) Training.warmup(seen, entry);
                 })));
+        if (!r.warmup) {
+            choices.put("添加递减段",() -> {
+                SetRow target=Training.target(null,r.count,r.restSeconds,false);
+                Editor.set(this,e,target,true,false,result -> change(e,entry -> {
+                    SetRow first=State.require(entry.sets,r.id);
+                    if (first.dropId==null) first.dropId=com.shilei.gym.data.Models.id();
+                    result.row().dropId=first.dropId;
+                    entry.sets.add(entry.sets.indexOf(first)+1,result.row());
+                }));
+            });
+            if(r.dropId!=null) choices.put("拆分递减组",() -> change(e,entry ->
+                    entry.sets.stream().filter(row -> r.dropId.equals(row.dropId)).forEach(row -> row.dropId=null)));
+        }
         if (r.warmup || e.sets.stream().filter(x -> !x.warmup).count() > 1)
             choices.put("删除此组", () -> change(e, entry -> entry.sets.remove(State.require(entry.sets,r.id))));
         menu(e.name, choices);
