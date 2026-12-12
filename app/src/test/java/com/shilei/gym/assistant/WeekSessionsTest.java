@@ -201,6 +201,170 @@ public class WeekSessionsTest {
         assertTrue(repo.read().plans.isEmpty());
         assertTrue(repo.read().restDays.isEmpty());
     }
+    private View movePreview(boolean requiredFriday) {
+        state = repo.write(state, s -> {
+            Plan wed = Training.editPlan(s, "2026-12-30");
+            wed.entries.add(Training.entry(s, "push-up", 2, null, 10, 60));
+            Training.applyPlan(s, wed);
+        });
+        View v = form();
+        if (requiredFriday) {
+            Answer availability = new Answer(AVAILABILITY, "2");
+            availability.days.addAll(List.of(0, 2, 4));
+            availability.required.add(4);
+            v = answer(v, availability);
+        }
+        Answer move = new Answer(EXISTING);
+        move.days.add(2);
+        move.overrides.put(2, "4");
+        v = answer(v, move);
+        WeekPlanner p = planner(v);
+        Draft d = p.blank(v.header().answers, v.header().zone);
+        d.plans[0] = p.newPlan(0);
+        d.plans[0].entries.add(p.entry(0, "air-squat", 3, 8, 10, 30, null));
+        p.validate(d);
+        return preview(v, d);
+    }
+    private void originalUnchanged() {
+        State latest = repo.read();
+        assertEquals(1, latest.plans.size());
+        assertEquals("push-up", latest.plan("2026-12-30").entries.get(0).exerciseId);
+        assertTrue(latest.restDays.isEmpty());
+    }
+    @Test public void moveTogglesFromEitherSideThenRejectsOldVersionAndReplaysReceipt() {
+        View first = movePreview(false);
+        WeekPlanner p = planner(first);
+        Draft off = p.toggle(first.draft(), 4);
+        assertFalse(off.selected.contains(2));
+        assertFalse(off.selected.contains(4));
+        assertTrue(off.selected.contains(0));
+        assertTrue(first.draft().selected.containsAll(List.of(2, 4)));
+        assertEquals(2, p.planned(off));
+        View cancelled = preview(first, off);
+        View reopened = sessions.open(state.dataset, first.id());
+        Draft on = p.toggle(reopened.draft(), 2);
+        assertTrue(on.selected.containsAll(List.of(0, 2, 4)));
+        assertNull(on.plans[2]);
+        assertEquals("push-up", on.plans[4].entries.get(0).exerciseId);
+        assertEquals(first.draft().plans[4].id, on.plans[4].id);
+        assertNotEquals(first.draft().commitId, on.commitId);
+        View restored = preview(reopened, on);
+        assertTrue(restored.draft().preview > cancelled.draft().preview);
+        assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, first));
+        assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, cancelled));
+        originalUnchanged();
+        State result = sessions.applyWeek(state, restored);
+        assertTrue(WeekPlanner.rest(result, "2026-12-30"));
+        assertNull(result.plan("2026-12-30"));
+        assertEquals("push-up", result.plan("2027-01-01").entries.get(0).exerciseId);
+        assertEquals("air-squat", result.plan("2026-12-28").entries.get(0).exerciseId);
+        State replay = sessions.applyWeek(state, restored);
+        assertEquals(result.version, replay.version);
+        assertEquals(result.plan("2027-01-01").id, replay.plan("2027-01-01").id);
+    }
+
+    @Test public void cancelledMoveLeavesBothDaysUntouchedAndAppliesIndependentEdit() {
+        View first = movePreview(false);
+        View cancelled = preview(first, planner(first).toggle(first.draft(), 2));
+        State result = sessions.applyWeek(state, cancelled);
+        assertEquals(state.plan("2026-12-30").id, result.plan("2026-12-30").id);
+        assertNull(result.plan("2027-01-01"));
+        assertFalse(WeekPlanner.rest(result, "2027-01-01"));
+        assertFalse(WeekPlanner.rest(result, "2026-12-30"));
+        assertNotNull(result.plan("2026-12-28"));
+    }
+
+    @Test public void requiredMoveDestinationCannotBeDroppedAtCommit() {
+        View first = movePreview(true);
+        View cancelled = preview(first, planner(first).toggle(first.draft(), 2));
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(state, cancelled));
+        originalUnchanged();
+    }
+    @Test public void sourceOnlyMoveIsRejectedEvenAtMatchingTargetCount() {
+        View v = movePreview(false);
+        Draft d = WeekPlanner.derive(v.draft());
+        d.selected.remove(4);
+        d.target = 1;
+        View corrupted = preview(v, d);
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(state, corrupted));
+        originalUnchanged();
+    }
+    @Test public void destinationOnlyMoveIsRejectedEvenAtMatchingTargetCount() {
+        View v = movePreview(false);
+        Draft d = WeekPlanner.derive(v.draft());
+        d.selected.remove(2);
+        d.target = 3;
+        View corrupted = preview(v, d);
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(state, corrupted));
+        originalUnchanged();
+    }
+    @Test public void missingOrMismatchedMovedPlanNeverRemovesSource() {
+        View v = movePreview(false);
+        Draft altered = WeekPlanner.derive(v.draft());
+        altered.plans[4].entries.get(0).sets.get(0).count++;
+        View changed = preview(v, altered);
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(state, changed));
+        Draft lost = WeekPlanner.derive(changed.draft());
+        lost.plans[4] = null;
+        lost.target = 1;
+        View missing = preview(changed, lost);
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(state, missing));
+        originalUnchanged();
+    }
+    @Test public void moveDestinationStartingConcurrentlyLeavesSourceAndSnapshotIntact() {
+        View v = movePreview(false);
+        State started = repo.write(state, s -> {
+            Training.Time friday = new Training.Time(clock.millis() + 4 * 86400000L, 9000, 1, "UTC");
+            com.shilei.gym.training.Splits.start(s, "chest", friday, null);
+        });
+        assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, v));
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(started, v));
+        originalUnchanged();
+        assertEquals(started.active().id, repo.read().active().id);
+    }
+    @Test public void moveDestinationBecomingExplicitRestCannotBeOverwritten() {
+        View v = movePreview(false);
+        State changed = repo.write(state, s -> {
+            RestDay r = new RestDay();
+            r.day = "2027-01-01";
+            s.restDays.add(r);
+        });
+        assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, v));
+        assertThrows(IllegalArgumentException.class, () -> sessions.applyWeek(changed, v));
+        assertTrue(WeekPlanner.rest(repo.read(), "2027-01-01"));
+        assertNotNull(repo.read().plan("2026-12-30"));
+        assertNull(repo.read().plan("2026-12-28"));
+    }
+    @Test public void restoredWarmupOnlyAndDeletedHistoryRemainLockedButDoNotUseQuota() throws Exception {
+        State source = new State();
+        Training.Time monday = new Training.Time(clock.millis(), 9000, 1, "UTC");
+        Plan p = Training.editPlan(source, "2026-12-28");
+        Entry e = Training.entry(source, "push-up", 1, null, 10, 60);
+        e.sets.add(0, Training.target(null, 5, 30, true));
+        p.entries.add(e);
+        Training.applyPlan(source, p);
+        Session legacy = Training.start(source, p, monday);
+        Training.complete(source, legacy.id, legacy.entries.get(0).sets.get(0).id, null, 5, monday);
+        legacy.entries.get(0).sets.get(1).status = Status.SKIPPED;
+        legacy.phase = Phase.COMPLETED;
+        legacy.endedAt = clock.millis() + 10000;
+        legacy.rest = null;
+        source.startedDays.add("2026-12-30");
+        byte[] archive = com.shilei.gym.backup.BackupCodec.encode(source);
+        State decoded = com.shilei.gym.backup.BackupCodec.decode(new java.io.ByteArrayInputStream(archive));
+        assertTrue(WeekPlanner.locked(decoded, "2026-12-30", LocalDate.now(clock)));
+        state = repo.replace(state, decoded);
+        View v = form();
+        WeekPlanner planner = planner(v);
+        Draft draft = planner.blank(v.header().answers, v.header().zone);
+        assertEquals(0, planner.planned(draft));
+        assertTrue(planner.locked.containsAll(List.of(0, 2)));
+        assertFalse(draft.selected.contains(0));
+        assertFalse(draft.selected.contains(2));
+        assertEquals(1, state.sessions.size());
+        assertTrue(state.sessions.get(0).entries.get(0).sets.get(0).warmup);
+    }
+
     @Test public void cannotSplitMoveOrMutateLockedDay() {
         state = repo.write(state, s -> {
             Plan p = Training.editPlan(s, "2026-12-30");

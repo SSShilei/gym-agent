@@ -530,7 +530,7 @@ public final class WeekFragment extends ToolsFragment {
         WeekPlanner p;
         try {
             p = planner();
-            if (!draft.applied) p.current(draft);
+            p.current(draft);
         } catch (RuntimeException changed) {
             info("日期、来源或条件已变化。旧版可在会话记录中查看，请重新核对后再提交。");
             return;
@@ -538,6 +538,11 @@ public final class WeekFragment extends ToolsFragment {
         info(draft.monday + " 起  ·  训练 " + p.planned(draft) + " / " + draft.target + " 天");
         int added = 0, replaced = 0, rest = 0;
         StringBuilder removals = new StringBuilder();
+        for (Map.Entry<Integer,Integer> move : p.moves.entrySet()) {
+            int from = move.getKey(), to = move.getValue();
+            if (draft.selected.contains(from)) removals.append("\n\n").append(day(from)).append(" 移除原训练，改为休息\n")
+                    .append(day(to)).append(" 新增\n").append(describe(draft.plans[to]));
+        }
         for (int i = 0; i < 7; i++) {
             final int index = i;
             Plan old = seen.plan(p.day(i));
@@ -548,13 +553,13 @@ public final class WeekFragment extends ToolsFragment {
             if (selected) {
                 if (plan == null) rest++;
                 else if ("新增".equals(status)) added++; else replaced++;
-                if (old != null && plan == null) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
+                if (old != null && plan == null && !p.linked(i)) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
             }
             heading(day(i) + " · " + status);
             if (p.locked.contains(i) && !p.retainedTraining(i))
                 text("无计入本周目标的训练，保留原安排。");
             text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
-            if (draft.applied || !p.editable.contains(i)) continue;
+            if (!p.editable.contains(i)) continue;
             if (selected && old != null) {
                 info("原安排\n" + describe(old));
                 if (old.entries.stream().anyMatch(e -> e.progression != null && !"off".equals(e.progression)))
@@ -576,16 +581,23 @@ public final class WeekFragment extends ToolsFragment {
                 try { text("预计 " + (p.seconds(draft, i) + 59) / 60 + " 分钟 · 上限 " + p.limit(draft, i) + " 分钟"); }
                 catch (RuntimeException error) { text("请检查组数、器械和热身设置"); }
             }
-            if (!p.linked(i)) {
+            String action;
+            if (p.linked(i)) {
+                int from = p.moveSource(i), to = p.moves.get(from);
+                String route = DAYS[from] + " → " + DAYS[to];
+                text(selected ? route + " · 源日改休息，目标日新增原训练" : route + " · 已取消，两天均保留原安排");
+                action = (selected ? "取消整项换日" : "恢复整项换日") + " · " + route;
+            } else {
                 if (selected && session.survey().get(AVAILABILITY).days.contains(i))
                     button("编辑" + DAYS[i] + " · 动作与条件", false, () -> editDay(p, draft, index));
-                button(selected ? "取消这一天的变更" : "恢复这一天的变更", false, () ->
-                        revise(p, draft, index, d -> {
-                            if (!d.selected.remove(index)) d.selected.add(index);
-                        }, selected ? "保留原安排" : "恢复变更"));
-            } else text("换日两端一起写入，修改请返回条件核对。");
+                action = selected ? "取消这一天的变更" : "恢复这一天的变更";
+            }
+            WeekSessions.View before = session;
+            button(action, false, () -> safely(() -> {
+                check(before == session && p.state == seen, "草案已更新，请重新核对");
+                vm.save(before, p, p.toggle(draft, index), DAYS[index] + " · " + action);
+            }));
         }
-        if (draft.applied) return;
         if (p.split()) {
             Set<String> missing = p.missing(draft);
             if (!missing.isEmpty()) info("本周未排部位 · " + String.join("、", missing));
@@ -605,6 +617,11 @@ public final class WeekFragment extends ToolsFragment {
             return;
         }
         if (draft.selected.isEmpty()) { text("没有要写入的日期。"); return; }
+        try { p.validate(draft); }
+        catch (IllegalArgumentException | IllegalStateException invalid) {
+            info("暂时无法提交 · " + invalid.getMessage());
+            return;
+        }
         String action = "确认新增 " + added + " 天、替换 " + replaced + " 天、休息 " + rest + " 天";
         button(action, true, () -> safely(() -> {
             p.validate(draft);
