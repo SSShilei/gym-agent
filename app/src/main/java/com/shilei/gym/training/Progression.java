@@ -31,6 +31,8 @@ public final class Progression {
             return keep(target, "沿用计划，未开启进阶", null);
         if (target.load == Load.ASSISTED) return keep(target, "助力动作请手动调整", null);
         for (Session w : Training.history(s)) {
+            // V1 permitted warmup-only sessions. Keep them visible, but look past them for evidence.
+            if (w.entries.stream().noneMatch(Progression::hasWork)) continue;
             Entry match = null;
             for (Entry actual : w.entries) {
                 if (!slot(actual).equals(slot(target))) continue;
@@ -45,12 +47,17 @@ public final class Progression {
         return keep(target, "还没有同一位置的可比实绩", null);
     }
 
+    private static boolean hasWork(Entry e) {
+        return e.sets.stream().anyMatch(row -> !row.warmup && row.status == Status.DONE);
+    }
+
     /** Manual evidence can come from another slot, never another exercise or load type. */
     public static Suggestion fromHistory(State s, Entry target, String sessionId, String entryId) {
         Session session = State.require(s.sessions, sessionId);
         Entry actual = State.require(session.entries, entryId);
         check(session.phase == Phase.COMPLETED && target.exerciseId.equals(actual.exerciseId)
                 && target.load == actual.load && target.timed == actual.timed, "实绩口径不符");
+        if (!hasWork(actual)) return keep(target, "该动作没有已完成工作组", null);
         if (target.progression == null || target.progression.equals("off") || target.load == Load.ASSISTED)
             return preview(s, target);
         return compare(s, target, actual, sessionId);

@@ -512,7 +512,7 @@ public final class Training {
         Workout.timerChanged(w);
         long adjusted = (long) remaining(w.rest, now) + deltaSeconds;
         w.rest = timer(w.rest.setId, (int) Math.max(0, Math.min(3600, adjusted)), now);
-        w.revision++;
+        Workout.updateControls(w);
     }
 
     public static Session finish(State s, String sessionId, boolean skipRemaining, Time now) {

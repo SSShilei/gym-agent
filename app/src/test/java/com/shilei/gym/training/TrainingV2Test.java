@@ -158,7 +158,7 @@ public class TrainingV2Test {
         assertEquals(60, w.rest.seconds);
         assertEquals(first, w.focusEntryId);
         complete(s, w.id, w.focusSetId, 30000, 6, NOW);
-        assertEquals(90, w.rest.seconds);
+        assertNull(w.rest);
         assertNull(w.focusSetId);
         finish(s, w.id, false, NOW);
         validateBackup(s);

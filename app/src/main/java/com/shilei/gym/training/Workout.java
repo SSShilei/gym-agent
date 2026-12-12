@@ -39,7 +39,23 @@ public final class Workout {
     public static void focus(State s, String sessionId, String entryId) {
         Session w = Training.active(s, sessionId);
         select(w, State.require(w.entries, entryId));
+        updateControls(w);
+    }
+
+    public static void focus(State s, String sessionId, String entryId, String setId) {
+        Session w = Training.active(s, sessionId);
+        Entry e = State.require(w.entries, entryId);
+        SetRow row = State.require(e.sets, setId);
+        check(row.status == Status.PENDING, "该组已处理，请选择待练组");
+        select(w, e, row);
+        updateControls(w);
+    }
+
+    /** Non-record controls reissue only the still-current receipt, invalidating older button captures. */
+    static void updateControls(Session w) {
+        boolean valid = w.lastSetId != null && Objects.equals(w.undoRevision, w.revision);
         w.revision++;
+        if (valid) w.undoRevision = w.revision;
     }
 
     /** A drop series is one turn. Warmups precede the first round and are independent. */
@@ -111,7 +127,12 @@ public final class Workout {
             }
         }
         select(w, entry, null);
-        return rest;
+        // Finishing the final work or warmup row opens review, without starting another timer.
+        if (completed.status == Status.SKIPPED && w.rest != null) {
+            w.rest = null;
+            timerChanged(w);
+        }
+        return false;
     }
 
     static void timerChanged(Session w) {
@@ -130,6 +151,7 @@ public final class Workout {
         Entry e = State.require(w.entries, entryId);
         SetRow row = State.require(e.sets, setId);
         check(row.status == Status.DONE, "该组尚未完成");
+        check(w.rest == null || setId.equals(w.rest.setId), "休息所属记录已变化，请使用纠错");
         SetRow draft = Training.copy(row, SetRow.class);
         row.status = Status.PENDING;
         row.actualCount = row.actualGrams = row.effortHalf = null;
@@ -153,7 +175,7 @@ public final class Workout {
             withdraw(s, sessionId, entryId);
             return;
         }
-        if (setId.equals(w.focusSetId)) {
+        if (w.focusSetId == null || setId.equals(w.focusSetId)) {
             row.status = Status.SKIPPED;
             advance(w, e, row);
         }
