@@ -97,7 +97,38 @@ public final class BackupCodec {
         return data;
     }
 
+    /** Immutable binding to the validated archive. Never re-open the provider URI on confirmation. */
+    public static final class Seal {
+        private final byte[] digest;
+        private final LocalDate date;
+        private final java.time.ZoneId zone;
+        private final boolean legacy;
+        private Seal(State s, java.time.Clock clock) {
+            digest = digest(s);
+            zone = clock.getZone();
+            date = LocalDate.now(clock);
+            legacy = s.legacyBackup;
+        }
+        private static byte[] digest(State s) {
+            try {
+                return java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(JSON.toJson(new Archive(s)).getBytes(StandardCharsets.UTF_8));
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+        public void verify(State s, java.time.Clock now) {
+            if (!zone.equals(now.getZone()) || !date.equals(LocalDate.now(now)))
+                throw new IllegalStateException("日期或时区已变化，请重新核对备份");
+            if (legacy != s.legacyBackup || !java.security.MessageDigest.isEqual(digest, digest(s)))
+                throw new IllegalStateException("导入内容已变化，请重新核对备份");
+        }
+    }
+
     public static State decode(InputStream input) throws IOException {
+        return decode(input, java.time.Clock.systemDefaultZone());
+    }
+    static State decode(InputStream input, java.time.Clock previewClock) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] block = new byte[8192];
         for (int n; (n = input.read(block)) != -1;) {
@@ -132,8 +163,8 @@ public final class BackupCodec {
             require(JSON.toJsonTree(new Archive(s)).equals(tree));
             for (String day : s.startedDays) require(LocalDate.parse(day).getYear() > 0 && day.length() == 10);
             s.legacyBackup = legacy;
-            if (legacy && !s.startedDays.contains(LocalDate.now().toString()))
-                s.startedDays.add(LocalDate.now().toString());
+            String localDay = LocalDate.now(previewClock).toString();
+            if (legacy && !s.startedDays.contains(localDay)) s.startedDays.add(localDay);
             for (List<? extends Item> group : groups(s)) {
                 Set<String> ids = new HashSet<>();
                 for (Item i : group) {
@@ -154,6 +185,7 @@ public final class BackupCodec {
             Training.validateBackup(s);
             Body.validateBackup(s);
             Nutrition.validateBackup(s);
+            s.importSeal = new Seal(s, previewClock);
             return s;
         } catch (RuntimeException e) {
             throw new IOException("格式、版本或记录无效");
@@ -235,6 +267,10 @@ public final class BackupCodec {
     public static String exclusions(State s) {
         long media = s.local.stream().filter(l -> "media".equals(l.kind)).count();
         long ignored = s.sessions.stream().filter(w -> w.phase != Phase.COMPLETED).count();
-        return "不迁移 " + s.conversationCount + " 个会话、" + media + " 份私有媒体、" + ignored + " 场未完成训练。";
+        long pending = s.local.stream().filter(l -> "coachTask".equals(l.kind)
+                || "preferenceCandidate".equals(l.kind)).count();
+        return "不迁移 " + s.conversationCount + " 个会话（含周草案）、" + media + " 份私有媒体、"
+                + ignored + " 场进行中或放弃的训练和 " + pending + " 项本地教练任务或待确认偏好。"
+                + "未保存输入、凭据、授权、回执、缓存与诊断均不导出。";
     }
 }

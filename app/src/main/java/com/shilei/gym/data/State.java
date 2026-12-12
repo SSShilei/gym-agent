@@ -10,6 +10,7 @@ public final class State {
     public transient long protection;
     public transient int conversationCount;
     public transient boolean legacyBackup;
+    public transient com.shilei.gym.backup.BackupCodec.Seal importSeal;
     public transient List<String> startedDays = new ArrayList<>();
     public List<Exercise> exercises = new ArrayList<>(); // custom only
     public List<Profile> profiles = new ArrayList<>(); // zero or one

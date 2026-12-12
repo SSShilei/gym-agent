@@ -98,8 +98,10 @@ public final class GymRepository {
             List<GymRow> rows = dao.rows();
             State current = decode(rows);
             if (seen.dataset.equals(current.dataset) && seen.version == current.version
-                    && current.local.removeIf(l -> "coachTask".equals(l.kind) && taskId.equals(l.id)))
+                    && current.local.removeIf(l -> "coachTask".equals(l.kind) && taskId.equals(l.id))) {
+                current.protection++;
                 persist(rows, current);
+            }
         });
     }
 
@@ -110,11 +112,12 @@ public final class GymRepository {
             long now = System.currentTimeMillis();
             boolean expired = current.local.removeIf(l -> l.expiresAt > 0 && l.expiresAt <= now);
             if (seen != null && (!current.dataset.equals(seen.dataset) || current.version != seen.version))
-                throw new IllegalStateException("内容已更新，请刷新后再确认");
+                throw new IllegalStateException(restored == null ? "内容已更新，请刷新后再确认" : "预览后本机记录有变化，请重新核对");
             if (restored != null) {
                 if (current.active() != null) throw new IllegalStateException("请先结束当前训练");
                 if (current.protection != seen.protection)
-                    throw new IllegalStateException("预览后会话有更新，请重新选择文件并核对");
+                    throw new IllegalStateException("预览后本机记录有变化，请重新核对");
+                if (restored.importSeal != null) restored.importSeal.verify(restored, java.time.Clock.systemDefaultZone());
                 ConversationStore.clear(dao, current.dataset);
                 restored.dataset = Models.id();
                 restored.version = 0;

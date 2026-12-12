@@ -17,7 +17,8 @@ public final class ReportFragment extends TrainingPage {
             box.setBackgroundResource(R.drawable.hero_gradient);
             label(box,w.day+"  ·  "+(w.snapshot.title==null?"本场记录":w.snapshot.title),15,false);
             int groups=w.entries.stream().mapToInt(e -> com.shilei.gym.stats.TrainingStats.groups(e,false)).sum();
-            label(box,"完成 "+groups+" 个工作组",27,true);
+            label(box,groups == 0 ? "仅热身" : "完成 "+groups+" 个工作组",27,true);
+            if (groups == 0) label(box,"保留原始记录，不计入训练统计或进阶。",14,false);
             label(box,"含热身和递减子组共 "+sum(w.entries,Status.DONE)+" 组实绩",14,false);
             label(box,"跳过 "+sum(w.entries,Status.SKIPPED)+" 组  ·  "+(w.endedAt<w.startedAt?"时长未知":
                     Math.max(1,(w.endedAt-w.startedAt+59999)/60000)+" 分钟"),16,false);
@@ -26,7 +27,7 @@ public final class ReportFragment extends TrainingPage {
         card(box -> {
             button(box,"查看本次训练",true,() -> go(R.id.workout,w.day,w.id));
             var actions=line(box);
-            button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
+            if (com.shilei.gym.stats.TrainingStats.validSession(w)) button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
             button(actions,"另存模板",false,() -> TemplateUi.copy(this,w.snapshot,w));
             button(box,"请教练复盘最近一场",false,() -> go(R.id.coach,w.day,null));
         });

@@ -66,6 +66,11 @@ public class V2MigrationTest {
             old.execSQL("INSERT INTO records VALUES ('dataset',?,'42',null,'dataset')", new Object[]{s.dataset});
             save(old, "plan", p, day, "plan/" + day);
             save(old, "session", w, day, "active");
+            for (boolean warm : new boolean[]{true, false}) {
+                Session past = historical(warm);
+                save(old, "session", past, past.day, null);
+                save(old, "local/started", started(past.day), past.day, null);
+            }
             save(old, "local/started", s.local("started", day), day, null);
             save(old, "local/coachTask", new Local(), null, null);
             for (int i = 0; i < 2; i++)
@@ -92,7 +97,8 @@ public class V2MigrationTest {
         assertEquals(p.id, result.plan(day).id);
         assertNull(result.active().entries.get(0).sets.get(0).actualGrams);
         assertEquals(60, remaining(result.active().rest, new Time(time.wall() + 30000, 55000, 2, "UTC")));
-        assertEquals(1, result.local.size());
+        assertEquals(3, result.local.size());
+        assertMixedHistory(result);
         assertNotNull(result.local("started", day));
         assertEquals(2, result.measurements.size());
         assertEquals(1, result.meals.size());
@@ -100,7 +106,49 @@ public class V2MigrationTest {
         assertEquals("45", result.preferences.get(0).value);
         repo.write(result, data -> finish(data, w.id, true, new Time(time.wall() + 60000, 85000, 2, "UTC")));
         db.close();
-        assertEquals(1, open().read().sessions.size());
+        State reopened = open().read();
+        assertEquals(3, reopened.sessions.size());
+        try {
+            State reexported = BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(reopened)));
+            assertEquals(3, reexported.sessions.size());
+            assertMixedHistory(reexported);
+        } catch (IOException error) { throw new AssertionError(error); }
+    }
+
+    private static Local started(String date) {
+        Local marker = new Local();
+        marker.kind = "started";
+        marker.id = marker.day = date;
+        return marker;
+    }
+
+    private Session historical(boolean warm) {
+        State past = new State();
+        Time date = new Time(time.wall() - (warm ? 2L : 1L) * 86400000L, 1000, 2, "UTC");
+        Plan p = editPlan(past, date.day());
+        Entry e = entry(past, "bench-press", 1, 30000, 8, 60);
+        if (warm) e.sets.add(0, target(20000, 5, 30, true));
+        p.entries.add(e);
+        Session w = start(past, applyPlan(past, p), date);
+        complete(past, w.id, w.focusSetId, warm ? 20000 : 30000, warm ? 5 : 8, date);
+        if (warm) w.entries.get(0).sets.get(1).status = Status.SKIPPED;
+        w.phase = Phase.COMPLETED;
+        w.endedAt = date.wall() + 30000;
+        w.rest = null;
+        w.frozenProfile = null;
+        w.focusSetId = w.focusEntryId = w.lastSetId = null;
+        w.timerVersion = w.undoRevision = null;
+        return w;
+    }
+
+    private void assertMixedHistory(State result) {
+        var report = com.shilei.gym.stats.TrainingStats.report(result,
+                new com.shilei.gym.stats.TrainingStats.Range("2026-04-30", "2026-05-01"), "2026-05-01");
+        assertEquals(1, report.sessions);
+        assertEquals(1, report.groups);
+        assertFalse(report.heat.containsKey("2026-04-30"));
+        assertTrue(report.records.isEmpty());
+        assertEquals(240000, report.volumes.get(Load.TOTAL).gramReps);
     }
 
     @Test public void restoreGuardTracksMessageAnswerAndMediaWithoutInvalidatingOwnEvidence() {
@@ -124,11 +172,14 @@ public class V2MigrationTest {
         });
         State changed = repo.write(photo, s -> s.local.get(0).payload = "new");
         assertThrows(IllegalStateException.class, () -> repo.replace(photo, new State()));
-        assertEquals("updated", store.read(dataset, "session").answers.get(0).payload);
-        assertEquals("new", repo.read().local.get(0).payload);
-        State fresh = repo.replace(changed, new State());
-        assertTrue(store.list(dataset).isEmpty());
-        assertThrows(IllegalStateException.class, () -> store.edit(dataset, "session", 0, c -> fail()));
+        db.close();
+        GymRepository reopened = open();
+        assertEquals("updated", new ConversationStore(db).read(dataset, "session").answers.get(0).payload);
+        assertEquals("new", reopened.read().local.get(0).payload);
+        State fresh = reopened.replace(changed, new State());
+        ConversationStore after = new ConversationStore(db);
+        assertTrue(after.list(dataset).isEmpty());
+        assertThrows(IllegalStateException.class, () -> after.edit(dataset, "session", 0, c -> fail()));
         assertNotEquals(dataset, fresh.dataset);
     }
 
@@ -183,10 +234,14 @@ public class V2MigrationTest {
         old.addProperty("foodLibrary", 1);
         for (String key : new String[]{"profiles", "foods", "preferences", "measurements", "exercises"})
             old.add(key, new com.google.gson.JsonArray());
+        data.sessions.add(historical(true));
+        data.sessions.add(historical(false));
         old.add("sessions", gson.toJsonTree(data.sessions));
         old.add("plans", gson.toJsonTree(data.plans));
         old.add("meals", gson.toJsonTree(data.meals));
         State restored = BackupCodec.decode(new ByteArrayInputStream(gson.toJson(old).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertMixedHistory(restored);
+        assertMixedHistory(BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(restored))));
         assertEquals(w.id, restored.sessions.get(0).id);
         assertTrue(restored.sessions.get(0).entries.get(0).sets.get(0).warmup);
         assertNull(restored.meals.get(0).portions.get(0).food.protein);

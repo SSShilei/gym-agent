@@ -112,6 +112,11 @@ public final class TrainingStats {
         return total;
     }
 
+    public static boolean validSession(Session session) {
+        return session.phase == Phase.COMPLETED && session.entries.stream()
+                .anyMatch(entry -> entry.sets.stream().anyMatch(TrainingStats::valid));
+    }
+
     private static boolean valid(SetRow r) {
         return !r.warmup && r.status == Status.DONE && r.actualCount != null && r.actualCount > 0;
     }

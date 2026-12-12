@@ -58,6 +58,33 @@ public class PrivateMediaTest {
         }).get(10, TimeUnit.SECONDS);
     }
 
+    @Test public void sameCountReplacementRejectsStalePreviewAndPreservesActualFile() throws Exception {
+        PrivateMedia.IO.submit(() -> {
+            State original = repo.read();
+            File dir = PrivateMedia.file(app, original.dataset, Models.id() + ".jpg").getParentFile();
+            ShadowStatFs.registerStats(dir.getPath(), 50000, 40000, 40000);
+            Bitmap bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+            PrivateMedia.store(app, original, key, day, null, bitmap);
+            State preview = repo.read();
+            State archive = BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(preview)));
+            String first = preview.local("media", key).payload;
+            PrivateMedia.store(app, preview, key, day, null, bitmap);
+            State changed = repo.read();
+            String latest = changed.local("media", key).payload;
+            assertNotEquals(first, latest);
+            assertEquals(preview.local.size(), changed.local.size());
+            assertThrows(IllegalStateException.class, () -> repo.replace(preview, archive));
+            assertEquals(latest, repo.read().local("media", key).payload);
+            assertTrue(PrivateMedia.file(app, changed.dataset, latest).isFile());
+            State replaced = repo.replace(changed, archive);
+            assertThrows(IllegalStateException.class, () -> PrivateMedia.store(app, changed, key, day, null, bitmap));
+            assertNotEquals(changed.dataset, replaced.dataset);
+            assertNull(repo.read().local("media", key));
+            PrivateMedia.collect(app);
+            return null;
+        }).get(20, TimeUnit.SECONDS);
+    }
+
     @Test public void noPathEscapeOrStaleMediaReference() {
         assertThrows(IllegalArgumentException.class, () -> PrivateMedia.file(app, Models.id(), "../photo.jpg"));
         assertThrows(IllegalArgumentException.class, () -> PrivateMedia.file(app, "..", Models.id() + ".jpg"));

@@ -176,7 +176,7 @@ public final class HistoryFragment extends TrainingPage {
                         .format(DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA));
                 int groups = w.entries.stream().mapToInt(e -> TrainingStats.groups(e,false)).sum();
                 String title = w.snapshot == null || w.snapshot.title == null ? "训练" : w.snapshot.title;
-                label(box, time + " · " + title + " · " + groups + " 个工作组", 16,true);
+                label(box, time + " · " + title + " · " + (groups == 0 ? "仅热身" : groups + " 个工作组"), 16,true);
                 label(box, w.startedAt <= 0 || w.endedAt < w.startedAt ? "时长未知" : duration(w.endedAt-w.startedAt), 14,false);
                 Set<String> shown = new HashSet<>();
                 for (Entry e : w.entries) if (TrainingStats.groups(e,false)>0 && shown.add(token(Key.of(e))))

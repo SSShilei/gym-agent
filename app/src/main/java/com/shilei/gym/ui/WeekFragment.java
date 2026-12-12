@@ -105,7 +105,7 @@ public final class WeekFragment extends TrainingPage {
             Plan confirmed=data.plan(key);
             if(confirmed!=null) for(Entry e:confirmed.entries)
                 muscles.merge(regions.getOrDefault(e.exerciseId,"未分类"),groups(e),Integer::sum);
-            Session completed=history.stream().filter(w -> w.day.equals(key)).findFirst().orElse(null);
+            Session completed=history.stream().filter(com.shilei.gym.stats.TrainingStats::validSession).filter(w -> w.day.equals(key)).findFirst().orElse(null);
             boolean active=data.active()!=null && data.active().day.equals(key);
             Plan show=active?data.active().snapshot:completed==null?confirmed:completed.snapshot;
             String reason=null;

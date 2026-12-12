@@ -8,6 +8,7 @@ import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.FragmentTodayBinding;
 import com.shilei.gym.nutrition.Nutrients;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import com.shilei.gym.ui.TrainingPage;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -37,7 +38,7 @@ public final class TodayFragment extends TrainingPage {
                 false, () -> datePicker(d -> go(R.id.plan, d, null)));
         Session active = data.active();
         Plan p = data.plan(day);
-        Session recent = Training.history(data).stream().filter(w -> day.equals(w.day)).findFirst().orElse(null);
+        Session recent = Training.history(data).stream().filter(TrainingStats::validSession).filter(w -> day.equals(w.day)).findFirst().orElse(null);
         card(box -> {
             box.setPadding(dp(4),dp(6),dp(4),dp(6));
             LinearLayout strip = line(box);
@@ -45,7 +46,7 @@ public final class TodayFragment extends TrainingPage {
             for (int i=0;i<7;i++) {
                 LocalDate date = monday.plusDays(i);
                 String key = date.toString();
-                boolean done = data.sessions.stream().anyMatch(w -> w.day.equals(key) && w.phase == Phase.COMPLETED);
+                boolean done = data.sessions.stream().anyMatch(w -> w.day.equals(key) && TrainingStats.validSession(w));
                 var mark = button(strip,"一二三四五六日".charAt(i) + "\n" + date.getDayOfMonth(),key.equals(day),
                         () -> go(R.id.plan,key,null));
                 mark.setPadding(0,dp(6),0,dp(6));
@@ -60,7 +61,7 @@ public final class TodayFragment extends TrainingPage {
                 }
             }
         });
-        boolean completedPlan = p!=null && data.sessions.stream().anyMatch(w -> w.phase==Phase.COMPLETED &&
+        boolean completedPlan = p!=null && data.sessions.stream().anyMatch(w -> TrainingStats.validSession(w) &&
                 w.day.equals(day) && p.id.equals(w.snapshot.id));
         boolean isRest = data.restDays.stream().anyMatch(r -> day.equals(r.day));
         row(frame -> {
@@ -70,10 +71,29 @@ public final class TodayFragment extends TrainingPage {
                 int done = sum(active.entries, Status.DONE);
                 int all = sum(active.entries, null);
                 int pending = sum(active.entries, Status.PENDING);
-                String next = active.entries.stream().filter(e -> e.sets.stream().anyMatch(r -> r.status == Status.PENDING))
-                        .map(e -> e.name).findFirst().orElse("本场待结束");
-                bind(hero, "训练中  /  " + active.day, next, "已完成 " + done + " 组    ·    待做 " + pending + " 组",
+                String next = "核对本场";
+                for (Entry e : active.entries) {
+                    if (active.focusSetId != null && !e.id.equals(active.focusEntryId)) continue;
+                    for (int i = 0; i < e.sets.size(); i++) {
+                        SetRow r = e.sets.get(i);
+                        if (r.status != Status.PENDING || active.focusSetId != null && !r.id.equals(active.focusSetId)) continue;
+                        next = e.name + " · 第 " + (i + 1) + " 组";
+                        break;
+                    }
+                    if (!"核对本场".equals(next)) break;
+                }
+                String counts = "已记录 " + done + " 组 · 待练 " + pending + " 组";
+                bind(hero, "训练中  /  " + active.day, next, counts,
                         "继续训练", () -> go(R.id.workout, active.day, active.id));
+                if (active.rest != null) hero.summary.post(new Runnable() {
+                    @Override public void run() {
+                        if (!hero.summary.isAttachedToWindow() || page == null || data.active() != active) return;
+                        int seconds = Training.remaining(active.rest, Training.Time.now(hero.summary.getContext()));
+                        String value = seconds > 0 ? counts + "\n休息剩余 " + seconds + " 秒" : counts;
+                        hero.summary.setText(value);
+                        if (seconds > 0) hero.summary.postDelayed(this, 1000);
+                    }
+                });
                 hero.progress.setVisibility(View.VISIBLE);
                 hero.progress.setMax(all);
                 hero.progress.setProgress(done);

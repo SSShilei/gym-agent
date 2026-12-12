@@ -50,7 +50,7 @@ public final class MainActivity extends AppCompatActivity {
             break;
         }
         if (seconds > 0) {
-            label = getString(R.string.resume_rest, seconds);
+            label += " · " + getString(R.string.resume_rest, seconds);
             if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
                 binding.resumeWorkout.postDelayed(timer, 1000);
         }

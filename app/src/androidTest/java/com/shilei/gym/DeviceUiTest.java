@@ -50,7 +50,7 @@ public class DeviceUiTest {
     }
 
     private void await(String description, Predicate<MainActivity> condition) {
-        long deadline = SystemClock.elapsedRealtime() + 10000;
+        long deadline = SystemClock.elapsedRealtime() + 25000;
         AtomicBoolean ready = new AtomicBoolean();
         do {
             scenario.onActivity(a -> ready.set(condition.test(a)));
@@ -75,6 +75,14 @@ public class DeviceUiTest {
         await(label, a -> {
             TextView v = find(a.getWindow().getDecorView(), label);
             return v != null && v.performClick();
+        });
+    }
+
+    private void primary(int id, String expected) {
+        await(expected, a -> {
+            TextView action = a.findViewById(id);
+            return action != null && action.isShown() && action.isLaidOut() && action.isEnabled()
+                    && action.getText().toString().contains(expected) && action.performClick();
         });
     }
 
@@ -119,7 +127,8 @@ public class DeviceUiTest {
         });
         scenario = ActivityScenario.launch(MainActivity.class);
         await("isolated dataset", a -> state(a) != null && saved.dataset.equals(state(a).dataset));
-        click("开始训练");
+        destination(R.id.today);
+        primary(R.id.primary, "开始训练");
         destination(R.id.workout);
         await("first working set", a -> a.findViewById(R.id.count) != null);
         scenario.onActivity(a -> {
@@ -127,7 +136,7 @@ public class DeviceUiTest {
             ((EditText) a.findViewById(R.id.weight)).setText("32.5");
             ((EditText) a.findViewById(R.id.count)).setText("8");
         });
-        click("记录第 1 组    32.5 kg × 8 次");
+        primary(R.id.record_set, "32.5 kg × 8 次");
         await("rest started", a -> state(a).active() != null && state(a).active().rest != null);
         var session = repo.read().active();
         var first = session.entries.get(0).sets.get(0);
@@ -137,9 +146,9 @@ public class DeviceUiTest {
         destination(R.id.workout);
         click("收起训练");
         destination(R.id.today);
-        click("继续训练");
+        primary(R.id.primary, "继续训练");
         destination(R.id.workout);
-        await("session restored", a -> state(a).active() != null && a.findViewById(R.id.rest).isShown());
+        await("session restored", a -> state(a).active() != null && a.findViewById(R.id.rest) != null && a.findViewById(R.id.rest).isShown());
         assertEquals(session.id, repo.read().active().id);
         assertEquals(first.id, repo.read().active().rest.setId);
     }

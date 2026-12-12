@@ -31,7 +31,12 @@ public final class GymViewModel extends AndroidViewModel {
         execute(() -> repository.write(seen, command), success);
     }
     public void replace(State seen, State replacement, Consumer<State> success) {
-        execute(() -> repository.replace(seen, replacement), success);
+        execute(() -> {
+            if (replacement.importSeal == null) throw new IllegalStateException("请重新选择并验证备份");
+            State restored = repository.replace(seen, replacement);
+            com.shilei.gym.media.PrivateMedia.collect(getApplication());
+            return restored;
+        }, success);
     }
     public void confirm(State seen, String kind, String id, Consumer<State> command, Consumer<State> success) {
         execute(() -> repository.confirm(seen, kind, id, command), success);
