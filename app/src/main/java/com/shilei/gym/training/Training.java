@@ -20,7 +20,7 @@ public final class Training {
     private Training() {}
     private static final Gson GSON = new Gson();
 
-    private static <T> T copy(T object, Class<T> type) {
+    static <T> T copy(T object, Class<T> type) {
         return GSON.fromJson(GSON.toJson(object), type);
     }
 
@@ -242,6 +242,7 @@ public final class Training {
             next.revision++;
             s.plans.set(s.plans.indexOf(current), next);
         }
+        s.restDays.removeIf(d -> d.day.equals(next.day));
         return next;
     }
 
@@ -255,13 +256,14 @@ public final class Training {
         long seconds = 0;
         String previousGear = null;
         int rest = 0;
-        for (Entry e : plan.entries) {
-            for (SetRow r : e.sets) {
-                int change = previousGear != null && !previousGear.equals(e.equipment) ? p.switchSeconds : 0;
-                seconds += Math.max(rest, change) + (long) r.count * (e.timed ? 1 : p.secondsPerRep);
-                previousGear = e.equipment;
-                rest = r.restSeconds;
-            }
+        for (Workout.Turn t : Workout.order(plan.entries)) {
+            Entry e = t.entry();
+            SetRow r = t.row();
+            int change = previousGear != null && !previousGear.equals(e.equipment) ? p.switchSeconds : 0;
+            int count = r.maxCount == null ? r.count : r.maxCount;
+            seconds += Math.max(rest, change) + (long) count * (e.timed ? 1 : p.secondsPerRep);
+            previousGear = e.equipment;
+            rest = t.rest() ? r.restSeconds : 0;
         }
         check(seconds <= Integer.MAX_VALUE, "计划时长超出范围");
         return (int) seconds;
@@ -279,18 +281,28 @@ public final class Training {
                     ZoneId.systemDefault().getId());
         }
 
-        String day() {
+        public String day() {
             return Instant.ofEpochMilli(wall).atZone(ZoneId.of(zone)).toLocalDate().toString();
         }
     }
 
     public static Session start(State s, Plan seen, Time time) {
+        return start(s, seen, time, null);
+    }
+
+    public static Session start(State s, Plan seen, Time time, Integer weightGrams) {
         Session running = s.active();
         if (running != null) return running;
         Plan p = s.plan(seen.day);
         check(p != null && p.id.equals(seen.id) && p.revision == seen.revision, "请刷新后重新开始");
+        return begin(s, p, time, weightGrams);
+    }
+
+    static Session begin(State s, Plan p, Time time, Integer weightGrams) {
         validatePlan(s, p);
+        Workout.weigh(s, time, weightGrams);
         Session w = new Session();
+        w.frozenProfile = profile(s);
         w.day = time.day();
         w.startedAt = time.wall;
         w.zone = time.zone;
@@ -305,6 +317,7 @@ public final class Training {
             }
             w.entries.add(e);
         }
+        Workout.select(w, w.entries.get(0));
         if (s.local("started", w.day) == null) {
             Local marker = new Local();
             marker.kind = "started";
@@ -315,13 +328,13 @@ public final class Training {
         return w;
     }
 
-    private static Session active(State s, String sessionId) {
+    static Session active(State s, String sessionId) {
         Session w = State.require(s.sessions, sessionId);
         check(w.phase == Phase.ACTIVE, "本场训练已结束");
         return w;
     }
 
-    private static Entry owner(Session w, String setId) {
+    static Entry owner(Session w, String setId) {
         for (Entry e : w.entries)
             for (SetRow r : e.sets)
                 if (r.id.equals(setId)) return e;
@@ -329,17 +342,28 @@ public final class Training {
     }
 
     public static void complete(State s, String sessionId, String setId, Integer grams, int count, Time time) {
+        complete(s, sessionId, setId, grams, count, time, null, null);
+    }
+
+    public static void complete(State s, String sessionId, String setId, Integer grams, int count,
+                                Time time, String effortScale, Integer effortHalf) {
         Session w = active(s, sessionId);
         Entry e = owner(w, setId);
         SetRow r = State.require(e.sets, setId);
         check(r.status == Status.PENDING, "该组已处理");
         checkValues(e, grams, count);
+        checkEffort(effortScale, effortHalf);
+        check(!r.warmup || effortScale == null, "热身组不记用力程度");
+        r.effortScale = effortScale;
+        r.effortHalf = effortHalf;
         r.actualGrams = grams;
         r.actualCount = count;
         r.completedAt = time.wall;
         r.status = Status.DONE;
-        w.rest = timer(setId, r.restSeconds, time);
-        w.revision++;
+        w.rest = Workout.advance(w, e, r) ? timer(setId, r.restSeconds, time) : null;
+        Workout.timerChanged(w);
+        w.lastSetId = setId;
+        w.undoRevision = ++w.revision;
     }
 
     public static void skip(State s, String sessionId, String setId) {
@@ -348,6 +372,7 @@ public final class Training {
         SetRow r = State.require(e.sets, setId);
         check(r.status == Status.PENDING, "该组已处理");
         r.status = Status.SKIPPED;
+        Workout.advance(w, e, r);
         w.revision++;
     }
 
@@ -369,11 +394,13 @@ public final class Training {
         Entry old = State.require(w.entries, entryId);
         Entry next = describe(s, exerciseId);
         next.sourceId = old.sourceId;
+        next.supersetId = old.supersetId;
         checkValues(next, null, count);
         for (SetRow r : old.sets) {
             if (r.status != Status.PENDING || r.warmup) continue;
             SetRow moved = target(null, count, r.restSeconds, false);
             moved.sourceId = r.sourceId;
+            moved.dropId = r.dropId;
             next.sets.add(moved);
         }
         check(!next.sets.isEmpty(), "没有可替换的待做工作组");
@@ -384,6 +411,7 @@ public final class Training {
         int index = w.entries.indexOf(old);
         if (old.sets.isEmpty()) w.entries.set(index, next);
         else w.entries.add(index + 1, next);
+        Workout.select(w, next);
         w.revision++;
         return next;
     }
@@ -405,6 +433,7 @@ public final class Training {
             }
         }
         e.sets.add(index, r);
+        if (w.focusSetId == null) Workout.select(w, e);
         w.revision++;
     }
 
@@ -418,7 +447,11 @@ public final class Training {
         r.count = target.count;
         r.restSeconds = target.restSeconds;
         r.edited = true;
-        if (recalculate) warmup(s, e);
+        if (recalculate) {
+            warmup(s, e);
+            if (e.id.equals(w.focusEntryId) && e.sets.stream().noneMatch(row -> row.id.equals(w.focusSetId)))
+                Workout.select(w, e);
+        }
         w.revision++;
     }
 
@@ -443,6 +476,7 @@ public final class Training {
     public static void adjustRest(State s, String sessionId, int deltaSeconds, Time now) {
         Session w = active(s, sessionId);
         if (w.rest == null) return;
+        Workout.timerChanged(w);
         long adjusted = (long) remaining(w.rest, now) + deltaSeconds;
         w.rest = timer(w.rest.setId, (int) Math.max(0, Math.min(3600, adjusted)), now);
         w.revision++;
@@ -457,10 +491,10 @@ public final class Training {
         for (Entry e : w.entries) {
             for (SetRow row : e.sets) {
                 if (row.status == Status.PENDING) pending.add(row);
-                if (row.status == Status.DONE) anyDone = true;
+                if (!row.warmup && row.status == Status.DONE) anyDone = true;
             }
         }
-        check(anyDone, "请至少完成一组后再结束");
+        check(anyDone, "请至少完成一个工作组后再结束");
         check(pending.isEmpty() || skipRemaining, "请确认是否跳过剩余组");
         for (SetRow row : pending) row.status = Status.SKIPPED;
         end(w, Phase.COMPLETED, now);
@@ -475,6 +509,9 @@ public final class Training {
     }
 
     private static void end(Session w, Phase phase, Time now) {
+        Workout.timerChanged(w);
+        w.focusEntryId = w.focusSetId = w.lastSetId = null;
+        w.undoRevision = null;
         w.phase = phase;
         w.endedAt = now.wall;
         w.rest = null;

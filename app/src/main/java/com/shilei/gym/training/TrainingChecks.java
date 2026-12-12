@@ -82,8 +82,23 @@ final class TrainingChecks {
                 e.timed ? "时长应为 1 至 86400 秒" : "次数应为 1 至 10000");
     }
 
+    static void checkEffort(String scale, Integer half) {
+        if (scale == null && half == null) return;
+        check(half != null && ("RIR".equals(scale) && half >= 0 && half <= 11 && (half % 2 == 0 || half == 11)
+                || "RPE".equals(scale) && half >= 2 && half <= 20), "请检查 RIR 或 RPE 取值");
+    }
+
     static void checkRow(Entry e, SetRow r, boolean actual) {
         checkValues(e, r.grams, r.count);
+        if (r.minCount != null || r.maxCount != null) {
+            check(r.minCount != null && r.maxCount != null && r.minCount > 0 && r.minCount <= r.maxCount
+                    && r.maxCount <= (e.timed ? 86400 : 10000), "目标区间无效");
+        }
+        checkEffort(r.effortScale, r.effortHalf);
+        check(r.effortScale == null || r.status == Status.DONE && !r.warmup, "用力程度只适用于完成的工作组");
+        check(r.withdrawn == null || actual && r.status == Status.SKIPPED && r.withdrawn, "撤下标记无效");
+        check(r.note == null || actual && r.note.length() <= 500, "组备注无效");
+        check(r.dropId == null || !r.warmup && r.dropId.matches("[a-zA-Z0-9_-]{1,100}"), "递减组标识无效");
         check(r.restSeconds >= 0 && r.restSeconds <= 3600, "休息应为 0 至 3600 秒");
         check(r.status != null && (actual || r.status == Status.PENDING && r.sourceId == null), "组状态无效");
         check(!r.automatic || r.warmup, "只有热身组可自动生成");
@@ -99,6 +114,14 @@ final class TrainingChecks {
         item(e, ids);
         check(e.id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
                 "动作条目标识无效");
+        checkEffort(e.targetScale, e.targetHalf);
+        check(e.progression == null || e.progression.matches("off|linear|double"), "进阶规则无效");
+        if (e.slotId != null) text(e.slotId, 128);
+        if (e.supersetId != null) text(e.supersetId, 100);
+        if (e.alternatives != null) {
+            check(e.alternatives.size() <= 100, "备选动作过多");
+            for (String id : e.alternatives) text(id, 100);
+        }
         text(e.exerciseId, 128);
         text(e.name, 100);
         text(e.equipment, 64);
@@ -116,6 +139,11 @@ final class TrainingChecks {
         item(plan, ids);
         checkDay(plan.day);
         text(plan.source, 64);
+        if (plan.title != null) text(plan.title, 100);
+        if (plan.templateId != null) text(plan.templateId, 100);
+        if (plan.scheduleId != null) text(plan.scheduleId, 100);
+        if (plan.rotationSlotId != null) text(plan.rotationSlotId, 100);
+        if (plan.venueId != null) text(plan.venueId, 100);
         check(!plan.entries.isEmpty() && plan.entries.size() <= MAX_ENTRIES, "每份计划应包含 1 至 100 个动作");
         int total = 0;
         for (Entry e : plan.entries) {
@@ -141,6 +169,8 @@ final class TrainingChecks {
         item(w, ids);
         check(w.phase == Phase.COMPLETED && w.rest == null, "备份只允许已完成训练");
         checkDay(w.day);
+        check(w.note == null || w.note.length() <= 500, "场次备注无效");
+        if (w.frozenProfile != null) checkProfile(w.frozenProfile);
         check(w.startedAt > 0 && w.endedAt > 0 && w.day.equals(Instant.ofEpochMilli(w.startedAt)
                 .atZone(ZoneId.of(w.zone)).toLocalDate().toString()), "场次日期或时区错误");
         // Each historical snapshot is self-contained and may repeat across sessions.
@@ -184,5 +214,15 @@ final class TrainingChecks {
             check(dates.add(plan.day), "计划日期重复");
         }
         for (Session w : s.sessions) checkCompleted(w, ids);
+        Set<String> keys = new HashSet<>();
+        for (Split d : s.splits) {
+            item(d, keys);
+            Splits.validate(s, d);
+        }
+        for (RestDay d : s.restDays) {
+            item(d, ids);
+            checkDay(d.day);
+            check(dates.add(d.day), "同一天不能重复休息或排课");
+        }
     }
 }
