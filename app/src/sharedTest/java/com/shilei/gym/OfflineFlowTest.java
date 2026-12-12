@@ -110,8 +110,8 @@ public class OfflineFlowTest {
     @Test public void malformedImportsCannotReplaceData() throws Exception {
         State completed = exercise();
         String good = new String(BackupCodec.encode(completed), StandardCharsets.UTF_8);
-        for (String broken : new String[]{good.replace("\"format\":1", "\"format\":2"),
-                good.replace("\"format\":1", "\"format\":1,\"format\":1"),
+        for (String broken : new String[]{good.replace("\"format\":2", "\"format\":3"),
+                good.replace("\"format\":2", "\"format\":2,\"format\":2"),
                 good.replace("\"foods\":[],", ""), good.replace("\"count\":8", "\"count\":-1"),
                 good.substring(0, good.length() / 2)}) {
             assertNotEquals(good, broken);

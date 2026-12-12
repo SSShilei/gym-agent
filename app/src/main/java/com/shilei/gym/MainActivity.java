@@ -104,7 +104,16 @@ public final class MainActivity extends AppCompatActivity {
             args.putString("day", w.day);
             nav.navigate(R.id.workout, args);
         });
-        model.state().observe(this, value -> { state = value; resumeLabel(); });
+        String[] dataset = {null};
+        model.state().observe(this, value -> {
+            state = value;
+            resumeLabel();
+            com.shilei.gym.reminder.Reminders.sync(this, value);
+            if (!value.dataset.equals(dataset[0])) {
+                dataset[0] = value.dataset;
+                com.shilei.gym.media.PrivateMedia.collect(this);
+            }
+        });
         model.errors().observe(this, error -> {
             if (error == null) return;
             Toast.makeText(this, error, Toast.LENGTH_LONG).show();

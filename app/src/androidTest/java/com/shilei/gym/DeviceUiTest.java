@@ -94,10 +94,14 @@ public class DeviceUiTest {
     @Test public void navigateOfflineSections() {
         scenario = ActivityScenario.launch(MainActivity.class);
         await("empty test store", a -> state(a) != null && state(a).plans.isEmpty());
-        for (int id : new int[] {R.id.history, R.id.body, R.id.settings, R.id.today}) {
+        for (int id : new int[] {R.id.week, R.id.history, R.id.body, R.id.today}) {
             scenario.onActivity(a -> assertTrue(a.findViewById(id).performClick()));
             destination(id);
         }
+        scenario.onActivity(a -> assertTrue(a.findViewById(R.id.settings).performClick()));
+        destination(R.id.settings);
+        scenario.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+        destination(R.id.today);
         click("饮食日记");
         destination(R.id.diary);
         click("记一餐");

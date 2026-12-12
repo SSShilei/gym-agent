@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** Version 1 is a closed set of user-owned categories. Never serialize State directly. */
+/** A backup is a closed set of user-owned categories. Never serialize State directly. */
 public final class BackupCodec {
     static final int MAX_BYTES = 8 * 1024 * 1024;
     private static final int MAX_OBJECTS = 60000;
@@ -24,7 +24,7 @@ public final class BackupCodec {
     private BackupCodec() {}
 
     private static final class Archive {
-        int format = 1, exerciseLibrary = 1, foodLibrary = 1;
+        int format = 2, exerciseLibrary = 1, foodLibrary = 1;
         List<Exercise> exercises;
         List<Profile> profiles;
         List<Plan> plans;
@@ -33,7 +33,30 @@ public final class BackupCodec {
         List<Food> foods;
         List<Meal> meals;
         List<Preference> preferences;
+        List<Template> templates;
+        List<Schedule> schedules;
+        List<RestDay> restDays;
+        List<Venue> venues;
+        List<Split> splits;
+        List<Favorite> favorites;
+        List<Goal> goals;
+        List<Recipe> recipes;
+        List<Barcode> barcodes;
+        List<String> startedDays;
         Archive(State s) {
+            templates = s.templates;
+            schedules = s.schedules;
+            restDays = s.restDays;
+            venues = s.venues;
+            splits = s.splits;
+            favorites = s.favorites;
+            goals = s.goals;
+            recipes = s.recipes;
+            barcodes = s.barcodes;
+            TreeSet<String> days = new TreeSet<>(s.startedDays);
+            for (Local m : s.local) if ("started".equals(m.kind)) days.add(m.day);
+            for (Session w : s.sessions) days.add(w.day);
+            startedDays = new ArrayList<>(days);
             exercises = s.exercises;
             profiles = s.profiles;
             plans = s.plans;
@@ -45,6 +68,16 @@ public final class BackupCodec {
         }
         State restore() {
             State s = new State();
+            s.templates = templates;
+            s.schedules = schedules;
+            s.restDays = restDays;
+            s.venues = venues;
+            s.splits = splits;
+            s.favorites = favorites;
+            s.goals = goals;
+            s.recipes = recipes;
+            s.barcodes = barcodes;
+            s.startedDays = startedDays;
             s.exercises = exercises;
             s.profiles = profiles;
             s.plans = plans;
@@ -80,11 +113,27 @@ public final class BackupCodec {
                 require(reader.peek() == JsonToken.END_DOCUMENT);
             }
             JsonObject tree = JSON.fromJson(data, JsonObject.class);
+            boolean legacy = new JsonPrimitive(1).equals(tree.get("format"));
+            if (legacy) {
+                for (String name : new String[]{"templates", "schedules", "restDays", "venues", "splits", "favorites", "goals", "recipes", "barcodes", "startedDays"}) {
+                    require(!tree.has(name));
+                    tree.add(name, new JsonArray());
+                }
+                TreeSet<String> days = new TreeSet<>();
+                for (JsonElement w : tree.getAsJsonArray("sessions"))
+                    days.add(w.getAsJsonObject().get("day").getAsString());
+                tree.add("startedDays", JSON.toJsonTree(days));
+                tree.addProperty("format", 2);
+            }
             Archive archive = JSON.fromJson(tree, Archive.class);
-            require(archive.format == 1 && archive.exerciseLibrary == 1 && archive.foodLibrary == 1);
+            require(archive.format == 2 && archive.exerciseLibrary == 1 && archive.foodLibrary == 1);
             State s = archive.restore();
             // Require the exact exported structure, including IDs and mandatory defaults.
             require(JSON.toJsonTree(new Archive(s)).equals(tree));
+            for (String day : s.startedDays) require(LocalDate.parse(day).getYear() > 0 && day.length() == 10);
+            s.legacyBackup = legacy;
+            if (legacy && !s.startedDays.contains(LocalDate.now().toString()))
+                s.startedDays.add(LocalDate.now().toString());
             for (List<? extends Item> group : groups(s)) {
                 Set<String> ids = new HashSet<>();
                 for (Item i : group) {
@@ -96,6 +145,7 @@ public final class BackupCodec {
             require(s.profiles.size() <= 1);
             Set<String> days = new HashSet<>();
             for (Plan p : s.plans) require(days.add(p.day));
+            for (RestDay d : s.restDays) require(days.add(d.day) && LocalDate.parse(d.day).getYear() > 0);
             for (Session w : s.sessions) require(w.phase == Phase.COMPLETED);
             for (Preference p : s.preferences) validatePreference(p);
             Training.validateBackup(s);
@@ -152,11 +202,13 @@ public final class BackupCodec {
 
     private static List<List<? extends Item>> groups(State s) {
         return Arrays.asList(s.exercises, s.profiles, s.plans, s.sessions, s.measurements,
-                s.foods, s.meals, s.preferences);
+                s.foods, s.meals, s.preferences,
+                s.templates, s.schedules, s.restDays, s.venues, s.splits, s.favorites, s.goals, s.recipes, s.barcodes);
     }
 
     public static String preview(State current, State restored) {
-        String[] names = {"自建动作", "器械配置", "计划", "场次", "测量", "自建食物", "餐次", "偏好"};
+        String[] names = {"自建动作", "器械配置", "计划", "场次", "测量", "自建食物", "餐次", "偏好",
+                "模板", "周期规则", "休息例外", "场地", "训练日配置", "收藏", "目标", "食谱", "条码"};
         StringBuilder report = new StringBuilder("分类　新增 / 替换 / 移除\n");
         for (int i = 0; i < names.length; i++) {
             Set<String> before = new HashSet<>();
@@ -168,6 +220,13 @@ public final class BackupCodec {
             report.append(names[i]).append("　").append(added).append(" / ").append(replaced)
                     .append(" / ").append(before.size()).append('\n');
         }
-        return report + "\n将清除旧任务、草案、授权和回执。本机密钥保留。";
+        if (restored.legacyBackup) report.append("\n旧备份缺少完整的开练标记，今天仅允许手动修改计划。");
+        return report + "\n" + exclusions(current) + "\n替换将清除这些本地内容、旧任务、草案、授权和回执。本机密钥保留。";
+    }
+
+    public static String exclusions(State s) {
+        long media = s.local.stream().filter(l -> "media".equals(l.kind)).count();
+        long ignored = s.sessions.stream().filter(w -> w.phase != Phase.COMPLETED).count();
+        return "不迁移 " + s.conversationCount + " 个会话、" + media + " 份私有媒体、" + ignored + " 场未完成训练。";
     }
 }
