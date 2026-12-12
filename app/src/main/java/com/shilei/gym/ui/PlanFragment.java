@@ -1,0 +1,178 @@
+package com.shilei.gym.ui;
+
+import android.os.Bundle;
+import android.view.View;
+import android.widget.LinearLayout;
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.RecyclerView;
+import com.shilei.gym.R;
+import com.shilei.gym.data.Models.*;
+import com.shilei.gym.data.State;
+import com.shilei.gym.training.Training;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.function.Consumer;
+
+public final class PlanFragment extends TrainingPage {
+    @Override public void onViewCreated(@NonNull View view, Bundle saved) {
+        super.onViewCreated(view,saved);
+        new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP | ItemTouchHelper.DOWN,0) {
+            private int start = -1, end;
+            private State initial;
+            @Override public int getDragDirs(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder item) {
+                return item.getBindingAdapterPosition() < 1 ? 0 : super.getDragDirs(list, item);
+            }
+            @Override public boolean onMove(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder source,
+                                            @NonNull RecyclerView.ViewHolder target) {
+                int from = source.getBindingAdapterPosition(), to = target.getBindingAdapterPosition();
+                if (from < 1 || to < 1) return false;
+                if (start < 0) { start = from - 1; initial = data; }
+                end = to - 1;
+                moveRow(from,to);
+                return true;
+            }
+            @Override public void clearView(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder item) {
+                super.clearView(list,item);
+                if (start >= 0 && data == initial && start != end && page != null) {
+                    int from = start, to = end;
+                    edit(p -> p.entries.add(to, p.entries.remove(from)));
+                }
+                initial = null;
+                start = -1;
+            }
+            @Override public void onSwiped(@NonNull RecyclerView.ViewHolder item,int direction) {}
+        }).attachToRecyclerView(page.list);
+    }
+    @Override protected void render() {
+        title("每日计划", true);
+        button(page.top, "选日期", false, () -> datePicker(date -> {
+            day = date;
+            redraw();
+            page.list.scrollToPosition(0);
+        }));
+        Plan plan = data.plan(day);
+        card(box -> {
+            label(box, day, 18, true);
+            label(box, plan == null ? getString(R.string.empty_plan) :
+                    plan.entries.size() + " 个动作    ·    " + sum(plan.entries,null) + " 组    ·    "
+                    + duration(data,plan), 15, false);
+            if (data.active() != null) label(box,"编辑只影响以后开练的场次。",14,false);
+            if (plan != null) label(box, "长按卡片拖动排序，点组目标修改参数。", 13,false);
+            var actions = line(box);
+            button(actions,"复制上次",false,() -> {
+                if (Training.history(data).isEmpty()) { toast("还没有已完成的训练"); return; }
+                Runnable copy = () -> {
+                    String date = day;
+                    gym.write(data, s -> Training.applyPlan(s,Training.copyLast(s,date)));
+                };
+                if (plan == null) copy.run();
+                else confirm("覆盖当前计划？","仅复制上次训练目标，实绩和完成状态不会带入。","覆盖",copy);
+            });
+            if (plan != null) button(actions,"删除计划",false,this::removePlan);
+        });
+        if (plan != null) for (Entry e : plan.entries) card(box -> entry(box, plan, e));
+        button(page.actions, "＋ 添加动作", true, () -> Editor.picker(this, "选择动作",
+                e -> Editor.configure(this,e,"加入计划",this::addEntry),
+                e -> addEntry(Training.entry(data,e.id,3,null,e.timed ? 30 : 10,90))));
+        if (data.active() != null) button(page.actions, "继续本场", false, () ->
+                go(R.id.workout, data.active().day, data.active().id));
+        else if (plan != null && day.equals(LocalDate.now().toString()))
+            button(page.actions, "开始训练", false, () -> start(plan));
+    }
+    private void edit(Consumer<Plan> action) {
+        String date = day;
+        gym.write(data, s -> {
+            Plan p = Training.editPlan(s,date);
+            action.accept(p);
+            p.source = "manual";
+            Training.applyPlan(s,p);
+        });
+    }
+    private void change(Entry e, Consumer<Entry> action) {
+        edit(p -> action.accept(State.require(p.entries,e.id)));
+    }
+    private void addEntry(Entry entry) {
+        String date = day;
+        gym.write(data, s -> {
+            Plan p = Training.editPlan(s,date);
+            p.entries.add(entry);
+            p.source = "manual";
+            Training.applyPlan(s,p);
+        }, s -> toast("已添加 " + entry.name));
+    }
+    private void removePlan() {
+        String date = day;
+        confirm("删除 " + date + " 的计划？","已开始或完成的训练不受影响。","删除",
+                () -> gym.write(data,s -> Training.deletePlan(s,date)));
+    }
+    private void entry(LinearLayout box, Plan plan, Entry e) {
+        int index = plan.entries.indexOf(e);
+        var header = line(box);
+        label(header, (index+1) + "   " + e.name, 18, true);
+        var options = button(header, "更多", false, () -> options(plan,e,index));
+        options.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        label(box, e.equipment + "    ·    " + load(e.load), 13,false);
+        int n = 0;
+        for (SetRow r : e.sets) {
+            String name = r.warmup ? "热身" : "第 " + (++n) + " 组";
+            String text = name + "    " + amount(e, r.grams,r.count) + "    休 " + r.restSeconds + " 秒";
+            var button = button(box, text,false,() -> editRow(e,r));
+            button.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        }
+        var actions = line(box);
+        button(actions,"＋ 工作组",false,() -> addRow(e,false));
+        button(actions,"＋ 热身",false,() -> addRow(e,true));
+    }
+    private void options(Plan plan, Entry e, int index) {
+        Map<String,Runnable> menu = new LinkedHashMap<>();
+        if (index > 0) menu.put("上移",() -> move(e,-1));
+        if (index+1 < plan.entries.size()) menu.put("下移",() -> move(e,1));
+        menu.put("替换动作", () -> Editor.picker(this, "替换 " + e.name, x ->
+                Editor.configure(this,x,"替换此处", replacement -> edit(p -> {
+                    int at = p.entries.indexOf(State.require(p.entries,e.id));
+                    replacement.id = e.id;
+                    p.entries.set(at,replacement);
+                })),null));
+        State seen = data;
+        menu.put("重算自动热身组", () -> change(e, current -> Training.warmup(seen,current)));
+        menu.put("移除此动作", () -> {
+            if (plan.entries.size() == 1) removePlan();
+            else confirm("移除此处的" + e.name + "？", "其余动作与实绩将保留。","移除",
+                    () -> edit(p -> p.entries.remove(State.require(p.entries,e.id))));
+        });
+        menu(e.name, menu);
+    }
+    private void move(Entry e, int delta) {
+        edit(p -> {
+            Entry target = State.require(p.entries,e.id);
+            int at = p.entries.indexOf(target);
+            Collections.swap(p.entries,at,at+delta);
+        });
+    }
+    private void addRow(Entry e, boolean warmup) {
+        SetRow last = e.sets.get(e.sets.size()-1);
+        SetRow initial = Training.target(warmup ? null : last.grams,last.count,last.restSeconds,warmup);
+        Editor.set(this,e,initial,true,false,result -> change(e,entry -> {
+            int at = warmup ? 0 : entry.sets.size();
+            while (at < entry.sets.size() && entry.sets.get(at).warmup) at++;
+            entry.sets.add(at,result.row());
+        }));
+    }
+    private void editRow(Entry e, SetRow r) {
+        State seen = data;
+        Map<String,Runnable> choices = new LinkedHashMap<>();
+        choices.put("修改组目标", () -> Editor.set(this,e,r,false,false,
+                result -> change(e,entry -> {
+                    SetRow row = State.require(entry.sets,r.id);
+                    row.grams = result.row().grams;
+                    row.count = result.row().count;
+                    row.restSeconds = result.row().restSeconds;
+                    row.edited = true;
+                    if (result.recalculate()) Training.warmup(seen, entry);
+                })));
+        if (r.warmup || e.sets.stream().filter(x -> !x.warmup).count() > 1)
+            choices.put("删除此组", () -> change(e, entry -> entry.sets.remove(State.require(entry.sets,r.id))));
+        menu(e.name, choices);
+    }
+}

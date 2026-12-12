@@ -1,0 +1,180 @@
+package com.shilei.gym.ui;
+
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.shilei.gym.data.Models.*;
+import com.shilei.gym.training.Training;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.function.Consumer;
+
+import static com.shilei.gym.ui.TrainingPage.*;
+
+/** Scrolling sheets never mutate a published State. Editors hand validated values to the page. */
+final class Editor {
+    private final TrainingPage page;
+    final BottomSheetDialog sheet;
+    final LinearLayout box;
+    Editor(TrainingPage page, String title) {
+        this.page = page;
+        sheet = page.track(new BottomSheetDialog(page.requireContext()));
+        ScrollView scroll = new ScrollView(sheet.getContext());
+        box = new LinearLayout(scroll.getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(page.dp(20), page.dp(16), page.dp(20), page.dp(24));
+        scroll.addView(box, -1, -2);
+        sheet.setContentView(scroll);
+        sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        page.label(box, title, 21, true);
+    }
+    void show() { sheet.show(); }
+    EditText field(String label, String value, int type) {
+        TextInputLayout layout = new TextInputLayout(box.getContext());
+        layout.setHint(label);
+        TextInputEditText input = new TextInputEditText(layout.getContext());
+        input.setInputType(type);
+        input.setSaveEnabled(false);
+        input.setText(value);
+        input.setSelectAllOnFocus(true);
+        layout.addView(input, -1, -2);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
+        params.topMargin = page.dp(8);
+        box.addView(layout,params);
+        return input;
+    }
+    EditText count(String label, int n) { return field(label, String.valueOf(n), InputType.TYPE_CLASS_NUMBER); }
+    EditText weight(String label, Integer g) {
+        return field(label, kg(g), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    }
+    MaterialCheckBox check(String label, boolean checked) {
+        MaterialCheckBox checkbox = new MaterialCheckBox(box.getContext());
+        checkbox.setText(label);
+        checkbox.setChecked(checked);
+        box.addView(checkbox, -1, -2);
+        return checkbox;
+    }
+    Spinner choice(LinearLayout parent, List<String> options) {
+        Spinner menu = new Spinner(box.getContext());
+        menu.setAdapter(new ArrayAdapter<>(box.getContext(), android.R.layout.simple_spinner_dropdown_item, options));
+        menu.setMinimumHeight(page.dp(48));
+        page.add(parent, menu);
+        return menu;
+    }
+    void save(String label, Runnable apply) {
+        page.button(box, label, true, () -> {
+            try { apply.run(); sheet.dismiss(); }
+            catch (IllegalArgumentException ex) { page.toast(ex.getMessage()); }
+        });
+        show();
+    }
+    static String value(EditText input) { return input.getText().toString().trim(); }
+    static int number(EditText input, int min, int max) {
+        try {
+            int n = Integer.parseInt(value(input));
+            if (n >= min && n <= max) return n;
+        } catch (NumberFormatException ignored) { }
+        throw new IllegalArgumentException("请输入 " + min + " 到 " + max + " 之间的整数");
+    }
+    static Integer grams(EditText input) {
+        return input == null || value(input).isEmpty() ? null : parseWeight(value(input));
+    }
+    static int parseWeight(String value) {
+        try {
+            int g = new BigDecimal(value).movePointRight(3).intValueExact();
+            if (g >= 0 && g <= 5000000) return g;
+        } catch (NumberFormatException | ArithmeticException ignored) { }
+        throw new IllegalArgumentException("重量须为 0 至 5000 千克，最多三位小数");
+    }
+
+    record Values(SetRow row, boolean recalculate) {}
+    static void set(TrainingPage page, Entry entry, SetRow initial, boolean adding,
+                    boolean actual, Consumer<Values> action) {
+        String title = actual ? "更正实绩" : adding ? "增加一组" : "修改目标";
+        Editor ui = new Editor(page, title + " · " + entry.name);
+        page.label(ui.box, (initial.warmup ? "热身组" : "工作组") + "    ·    " + load(entry.load), 15, false);
+        EditText weight = entry.load == Load.BODY ? null : ui.weight(load(entry.load) + " kg（可空）",
+                actual ? initial.actualGrams : initial.grams);
+        EditText reps = ui.count(entry.timed ? "时长（秒）" : "次数",
+                actual ? initial.actualCount : initial.count);
+        EditText rest = actual ? null : ui.count("休息（秒）", initial.restSeconds);
+        CheckBox recalc = actual || initial.warmup || adding || weight == null ? null :
+                ui.check("一并重算未手改的自动热身组", false);
+        ui.save(actual ? "保存更正" : "确认目标", () -> action.accept(new Values(Training.target(grams(weight),
+                number(reps,1,entry.timed ? 86400 : 10000), rest == null ? 0 : number(rest,0,3600),
+                initial.warmup), recalc != null && recalc.isChecked())));
+    }
+
+    static void configure(TrainingPage page, Exercise e, String action, Consumer<Entry> apply) {
+        Editor ui = new Editor(page, e.name);
+        page.label(ui.box, e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load), 14, false);
+        page.label(ui.box, e.instructions, 16, false);
+        EditText sets = ui.count("工作组数", 3);
+        EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + " kg（可空）", null);
+        EditText reps = ui.count(e.timed ? "每组秒数" : "每组次数", e.timed ? 30 : 10);
+        EditText rest = ui.count("休息（秒）", 90);
+        MaterialCheckBox warm = weight == null || e.load == Load.ASSISTED ? null :
+                ui.check("按器械档位生成热身组", true);
+        ui.save(action, () -> {
+            Entry entry = Training.entry(page.data, e.id, number(sets,1,100), grams(weight),
+                    number(reps,1,e.timed ? 86400 : 10000), number(rest,0,3600));
+            if (warm != null && warm.isChecked()) Training.warmup(page.data, entry);
+            apply.accept(entry);
+        });
+    }
+
+    static void picker(TrainingPage page, String title, Consumer<Exercise> choose, Consumer<Exercise> quick) {
+        Editor ui = new Editor(page, title);
+        EditText query = ui.field("搜索名称或别名", "", InputType.TYPE_CLASS_TEXT);
+        Set<String> muscles = new LinkedHashSet<>(), gear = new LinkedHashSet<>();
+        muscles.add("全部部位");
+        gear.add("全部器械");
+        for (Exercise e : Training.search(page.data,"","","")) {
+            muscles.add(e.muscle);
+            gear.add(e.equipment);
+        }
+        LinearLayout filters = page.line(ui.box);
+        Spinner region = ui.choice(filters, new ArrayList<>(muscles));
+        Spinner equipment = ui.choice(filters, new ArrayList<>(gear));
+        if (quick != null) page.label(ui.box, "点名称查看说明与配置。快捷添加为 3 组，每组 10 次或 30 秒。", 13, false);
+        LinearLayout items = new LinearLayout(ui.box.getContext());
+        items.setOrientation(LinearLayout.VERTICAL);
+        ui.box.addView(items, -1, -2);
+        Runnable search = () -> {
+            if (page.data == null) return;
+            items.removeAllViews();
+            for (Exercise e : Training.search(page.data, value(query),
+                    region.getSelectedItemPosition() == 0 ? "" : region.getSelectedItem().toString(),
+                    equipment.getSelectedItemPosition() == 0 ? "" : equipment.getSelectedItem().toString())) {
+                LinearLayout line = page.line(items);
+                TextView name = page.label(line,e.name + "\n" + e.equipment + " · " + e.muscle,15,true);
+                name.setMinHeight(page.dp(60));
+                name.setGravity(Gravity.CENTER_VERTICAL);
+                name.setOnClickListener(v -> { ui.sheet.dismiss(); choose.accept(e); });
+                if (quick != null) {
+                    View add = page.button(line, "＋ 添加", false, () -> quick.accept(e));
+                    add.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+                }
+            }
+            if (items.getChildCount() == 0) page.label(items, "没有匹配项，可在设置中管理器械和动作。", 15,false);
+        };
+        AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> v,View x,int p,long id) { search.run(); }
+            public void onNothingSelected(AdapterView<?> v) { }
+        };
+        region.setOnItemSelectedListener(listener);
+        equipment.setOnItemSelectedListener(listener);
+        query.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence t,int start,int count,int after) { }
+            public void onTextChanged(CharSequence t,int start,int before,int count) { search.run(); }
+            public void afterTextChanged(Editable t) { }
+        });
+        search.run();
+        ui.show();
+    }
+}

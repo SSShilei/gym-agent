@@ -1,0 +1,161 @@
+package com.shilei.gym.ui;
+
+import static org.junit.Assert.*;
+import android.app.Dialog;
+import android.os.Looper;
+import android.view.*;
+import android.widget.TextView;
+import androidx.lifecycle.ViewModelProvider;
+import com.shilei.gym.MainActivity;
+import com.shilei.gym.data.*;
+import com.shilei.gym.data.Models.*;
+import com.shilei.gym.training.Training;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, qualifiers = "w390dp-h900dp")
+public class TrainingPageTest {
+    private View root;
+    private GymDatabase database;
+    @org.junit.Before public void isolate() {
+        database = androidx.room.Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), GymDatabase.class).build();
+        org.robolectric.util.ReflectionHelpers.setStaticField(GymDatabase.class,"instance",database);
+    }
+    @org.junit.After public void release() {
+        database.close();
+        org.robolectric.util.ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
+    }
+    private static void draw() {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+    }
+    private static void waitFor(BooleanSupplier ready) throws Exception {
+        for (int n=0; n<100 && !ready.getAsBoolean(); n++) {
+            draw();
+            Thread.sleep(20);
+        }
+        draw();
+        assertTrue("页面或数据未更新", ready.getAsBoolean());
+    }
+    private static TextView find(View view, String name) {
+        if (view instanceof TextView text && name.contentEquals(text.getText())) return text;
+        if (view instanceof ViewGroup group) {
+            for (int i=0; i<group.getChildCount(); i++) {
+                TextView found = find(group.getChildAt(i),name);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+    private void click(String name) {
+        TextView view = find(root,name);
+        assertNotNull(name,view);
+        assertTrue(name,view.performClick());
+        draw();
+    }
+    @Test public void workoutSurvivesMinimizeAndSavesHistory() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            root = activity.getWindow().getDecorView();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> gym.state().getValue()!=null);
+            String day = LocalDate.now().toString();
+            State initial = gym.state().getValue();
+            gym.write(initial, s -> {
+                Plan plan = Training.editPlan(s, day);
+                Exercise e = Training.exercises(s).get(0);
+                plan.entries.add(Training.entry(s,e.id,2,null,10,90));
+                plan.entries.add(Training.entry(s,e.id,1,null,10,90));
+                Training.applyPlan(s,plan);
+            });
+            waitFor(() -> find(root,"开始训练") != null);
+            click("开始训练");
+            waitFor(() -> find(root,"最小化") != null);
+            click("完成");
+            waitFor(() -> gym.state().getValue().active().rest != null);
+            String session = gym.state().getValue().active().id;
+            click("最小化");
+            click("继续训练");
+            assertEquals(session,gym.state().getValue().active().id);
+            click("结束");
+            Dialog dialog = ShadowDialog.getLatestDialog();
+            assertTrue(dialog.isShowing());
+            assertTrue(find(dialog.getWindow().getDecorView(),"完成并保存").performClick());
+            waitFor(() -> find(root,"查看本次训练") != null);
+            assertEquals(1,Training.history(gym.state().getValue()).size());
+            click("查看本次训练");
+            assertNotNull(find(root,"训练详情"));
+            assertNull(find(root,"完成"));
+            assertNotNull(find(root,"纠错"));
+        }
+    }
+
+    @Test public void createPlanFromPickerThenAdjustOnlyUnfinishedWork() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            root = activity.getWindow().getDecorView();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> find(root,"建立计划") != null);
+            click("建立计划");
+            click("＋ 添加动作");
+            Dialog picker = ShadowDialog.getLatestDialog();
+            String day = LocalDate.now().toString();
+            View content = picker.getWindow().getDecorView();
+            assertTrue(find(content, "＋ 添加").performClick());
+            waitFor(() -> gym.state().getValue().plan(day) != null);
+            assertTrue(picker.isShowing());
+            assertTrue(find(content, "＋ 添加").performClick());
+            waitFor(() -> gym.state().getValue().plan(day).entries.size() == 2);
+            picker.dismiss();
+            draw();
+            click("开始训练");
+            waitFor(() -> find(root,"调整本场") != null);
+            click("完成");
+            waitFor(() -> gym.state().getValue().active().rest != null);
+            Session before = gym.state().getValue().active();
+            click("调整本场");
+            Dialog options = ShadowDialog.getLatestDialog();
+            android.widget.ListView menu = ((androidx.appcompat.app.AlertDialog) options).getListView();
+            menu.performItemClick(menu.getChildAt(0),0,menu.getItemIdAtPosition(0));
+            draw();
+            Exercise replacement = Training.search(gym.state().getValue(), "", "", "").get(1);
+            String label = replacement.name + "\n" + replacement.equipment + " · " + replacement.muscle;
+            View choices = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertTrue(find(choices,label).performClick());
+            draw();
+            View replace = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertTrue(find(replace,"确认替换").performClick());
+            waitFor(() -> gym.state().getValue().active().entries.size() == 3);
+            Session after = gym.state().getValue().active();
+            assertEquals(before.rest.setId, after.rest.setId);
+            assertEquals(before.entries.get(1).id,after.entries.get(2).id);
+            assertEquals(Status.DONE, after.entries.get(0).sets.get(0).status);
+            assertEquals(replacement.id, after.entries.get(1).exerciseId);
+            assertEquals(2,after.entries.get(1).sets.size());
+        }
+    }
+    @Test public void comparisonRequiresMatchingLoadAndExcludesWarmups() {
+        State s = new State();
+        String exercise = Training.exercises(s).get(0).id;
+        Entry target = Training.entry(s,exercise,1,null,8,0);
+        Session current = new Session(), past = new Session();
+        current.startedAt = 20;
+        past.endedAt = 10;
+        Entry original = Training.entry(s,exercise,3,null,10,0);
+        past.entries.add(original);
+        original.sets.get(0).warmup = true;
+        original.sets.get(0).status = original.sets.get(1).status = Status.DONE;
+        original.sets.get(2).status = Status.SKIPPED;
+        List<Session> history = Collections.singletonList(past);
+        assertEquals(1,WorkoutFragment.previous(history,current,target).size());
+        target.load = original.load == Load.TOTAL ? Load.EACH : Load.TOTAL;
+        assertTrue(WorkoutFragment.previous(history,current,target).isEmpty());
+    }
+}
