@@ -1,0 +1,12 @@
+<resources>
+    <string name="history">历史</string>
+    <string name="body">身体</string>
+    <string name="settings">设置</string>
+    <string name="plan">每日计划</string>
+    <string name="workout">训练中</string>
+    <string name="diary">饮食日记</string>
+    <string name="coach">AI 教练</string>
+    <string name="backup">备份与恢复</string>
+    <string name="photo">餐照识别</string>
+    <string name="cloud">云端功能与教练偏好</string>
+</resources>

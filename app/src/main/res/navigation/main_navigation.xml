@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <navigation xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/main_navigation"
-    app:startDestination="@id/today">
-    <fragment
-        android:id="@+id/today"
-        android:name="com.shilei.gym.today.TodayFragment"
-        android:label="@string/today" />
+    android:id="@+id/main_navigation" app:startDestination="@id/today">
+    <fragment android:id="@+id/today" android:name="com.shilei.gym.today.TodayFragment" android:label="@string/today" />
+    <fragment android:id="@+id/history" android:name="com.shilei.gym.ui.HistoryFragment" android:label="@string/history" />
+    <fragment android:id="@+id/body" android:name="com.shilei.gym.ui.BodyFragment" android:label="@string/body" />
+    <fragment android:id="@+id/settings" android:name="com.shilei.gym.ui.SettingsFragment" android:label="@string/settings" />
+    <fragment android:id="@+id/plan" android:name="com.shilei.gym.ui.PlanFragment" android:label="@string/plan" />
+    <fragment android:id="@+id/workout" android:name="com.shilei.gym.ui.WorkoutFragment" android:label="@string/workout" />
+    <fragment android:id="@+id/diary" android:name="com.shilei.gym.ui.DiaryFragment" android:label="@string/diary" />
+    <fragment android:id="@+id/coach" android:name="com.shilei.gym.assistant.CoachFragment" android:label="@string/coach" />
+    <fragment android:id="@+id/backup" android:name="com.shilei.gym.backup.BackupFragment" android:label="@string/backup" />
+    <fragment android:id="@+id/photo" android:name="com.shilei.gym.photo.PhotoFragment" android:label="@string/photo" />
+    <fragment android:id="@+id/cloud" android:name="com.shilei.gym.security.CloudFragment" android:label="@string/cloud" />
 </navigation>
