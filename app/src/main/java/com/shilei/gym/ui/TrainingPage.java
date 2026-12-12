@@ -73,9 +73,13 @@ public abstract class TrainingPage extends Fragment {
         out.putString("id", id);
     }
 
-    @Override public void onDestroyView() {
+    protected final void dismissEditors() {
         for (Dialog dialog : new ArrayList<>(dialogs)) dialog.dismiss();
         dialogs.clear();
+    }
+
+    @Override public void onDestroyView() {
+        dismissEditors();
         page.list.setAdapter(null);
         rows.clear();
         cards = null;
