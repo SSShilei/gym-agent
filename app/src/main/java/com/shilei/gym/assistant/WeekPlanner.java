@@ -185,6 +185,7 @@ final class WeekPlanner {
                 e.id = Models.id();
                 for (SetRow row : e.sets) row.id = Models.id();
             }
+            validateMove(d, move.getValue(), copy);
             d.plans[move.getValue()] = copy;
         }
         check(planned(d) <= target, "保留训练已超过目标，请返回第 4 或第 9 题");
@@ -328,6 +329,17 @@ final class WeekPlanner {
         for (int i : draft.selected)
             check(!locked(state, day(i), LocalDate.now(clock)), day(i) + " 已锁定，请重新核对");
     }
+    private void validateMove(Draft draft, int i, Plan plan) {
+        Set<String> blocked = survey.get(EXCLUSIONS).items;
+        Set<String> enabled = gear(draft, i);
+        for (Entry e : plan.entries) {
+            check(!blocked.contains(e.exerciseId) && !blocked.contains(e.equipment),
+                    day(i) + " 换日包含已排除的动作或器械");
+            check(enabled.contains(e.equipment), day(i) + " 换日的目标场地不支持原器械");
+        }
+        Training.validatePlan(training(plan, i), plan);
+    }
+
     void validate(Draft draft) {
         current(draft);
         check(planned(draft) == draft.target, "本周计划天数与目标不符，请先调整或确认修改目标");
@@ -343,7 +355,8 @@ final class WeekPlanner {
             Plan p = draft.plans[i];
             if (p == null) continue;
             check(p.day.equals(day(i)) && survey.get(AVAILABILITY).days.contains(i), day(i) + " 不可训练");
-            if (!linked(i)) {
+            if (linked(i)) validateMove(draft, i, p);
+            else {
                 check(Objects.equals(p.venueId, venueIds[i]), day(i) + " 场地已变化，请重新核对");
                 if (split()) {
                     String group = focus(p);

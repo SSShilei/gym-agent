@@ -235,6 +235,50 @@ public class WeekSessionsTest {
         assertEquals(Set.of(2, 4), request.editable().keySet());
     }
 
+    @Test public void freeTrainingDoesNotConsumeSplitQuota() {
+        state = repo.write(state, s -> {
+            Training.Time time = new Training.Time(clock.millis(), 1000, 1, "UTC");
+            Plan free = new Plan();
+            free.source = "split-free";
+            free.day = "2026-12-28";
+            free.entries.add(Training.entry(s, "push-up", 1, null, 10, 30));
+            Training.applyPlan(s, free);
+            Session session = Training.start(s, free, time);
+            Training.complete(s, session.id, session.focusSetId, null, 9, time);
+            Training.finish(s, session.id, true, time);
+            Training.deletePlan(s, free.day);
+        });
+        View v = answer(form(), new Answer(STYLE, "胸、背、肩、腿分日"));
+        WeekPlanner p = planner(v);
+        Draft d = p.blank(v.header().answers, v.header().zone);
+        assertEquals(0, p.planned(d));
+        assertEquals(2, p.input(d, null, null).remaining());
+        assertTrue(p.locked.contains(0));
+        assertTrue(p.missing(d).contains("胸部"));
+    }
+
+    @Test public void moveCannotBypassGearOrExclusions() {
+        state = repo.write(state, s -> {
+            Plan p = Training.editPlan(s, "2026-12-30");
+            p.entries.add(Training.entry(s, "dumbbell-row", 2, null, 10, 60));
+            Training.applyPlan(s, p);
+        });
+        Answer move = new Answer(EXISTING);
+        move.days.add(2);
+        move.overrides.put(2, "4");
+        View v = answer(form(), move);
+        WeekPlanner noGear = planner(v);
+        assertThrows(IllegalArgumentException.class, () -> noGear.blank(1, "Z"));
+        Answer gear = new Answer(EQUIPMENT);
+        gear.items.add("哑铃");
+        Answer exclusions = new Answer(EXCLUSIONS);
+        exclusions.items.add("dumbbell-row");
+        View updated = answer(answer(answer(v, gear), exclusions), move);
+        WeekPlanner blocked = planner(updated);
+        assertThrows(IllegalArgumentException.class, () -> blocked.blank(1, "Z"));
+        assertNotNull(repo.read().plan("2026-12-30"));
+    }
+
     @Test public void venuesStayLocalAndOnlyRemainingGroupsAreScheduled() {
         Venue home = new Venue();
         home.name = "私有地址甲";
