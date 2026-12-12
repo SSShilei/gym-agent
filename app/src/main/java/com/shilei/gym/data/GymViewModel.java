@@ -33,6 +33,9 @@ public final class GymViewModel extends AndroidViewModel {
     public void replace(State seen, State replacement, Consumer<State> success) {
         execute(() -> repository.replace(seen, replacement), success);
     }
+    public void confirm(State seen, String kind, String id, Consumer<State> command, Consumer<State> success) {
+        execute(() -> repository.confirm(seen, kind, id, command), success);
+    }
     private void execute(java.util.concurrent.Callable<State> action, Consumer<State> success) {
         worker.execute(() -> {
             try {

@@ -24,8 +24,8 @@ public final class Vault {
     }
     public boolean enabled() { return prefs.getBoolean("enabled", false) && hasKey(); }
     public boolean hasKey() { return prefs.contains("cipher"); }
-    public String model() { return prefs.getString("model", "deepseek-chat"); }
-    public String vision() { return prefs.getString("vision", ""); }
+    public String model() { return prefs.getString("model", "deepseek-flash"); }
+    public String vision() { return prefs.getString("vision", "deepseek-flash"); }
     public long version() { return prefs.getLong("version", 0); }
 
     private static KeyStore store() throws Exception {
