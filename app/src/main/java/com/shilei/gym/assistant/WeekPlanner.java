@@ -41,7 +41,7 @@ final class WeekPlanner {
     private final LocalDate today;
 
     static boolean locked(State s, String day, LocalDate today) {
-        return day.compareTo(today.toString()) < 0 || s.local("started", day) != null
+        return day.compareTo(today.toString()) < 0 || s.local("started", day) != null || s.startedDays.contains(day)
                 || s.sessions.stream().anyMatch(w -> day.equals(w.day));
     }
     static boolean rest(State s, String day) {
@@ -182,6 +182,7 @@ final class WeekPlanner {
             copy.source = "move";
             if (venueIds[move.getValue()] != null) copy.venueId = venueIds[move.getValue()];
             copy.rotationSlotId = copy.scheduleId = null;
+            copy.rotationConsumed = null;
             for (Entry e : copy.entries) {
                 e.id = Models.id();
                 for (SetRow row : e.sets) row.id = Models.id();
@@ -203,6 +204,29 @@ final class WeekPlanner {
     }
 
     boolean linked(int i) { return moves.containsKey(i) || moves.containsValue(i); }
+    int moveSource(int endpoint) {
+        for (Map.Entry<Integer,Integer> move : moves.entrySet())
+            if (move.getKey() == endpoint || move.getValue() == endpoint) return move.getKey();
+        throw new IllegalArgumentException("找不到关联换日");
+    }
+
+    /** Only change the selected set. The original and proposed plans remain in their own date slots. */
+    Draft toggle(Draft old, int index) {
+        current(old);
+        check(!old.applied && editable.contains(index), "请先核对日期状态");
+        Draft next = derive(old);
+        Set<Integer> group = new TreeSet<>();
+        group.add(index);
+        if (linked(index)) {
+            int from = moveSource(index);
+            group.add(from);
+            group.add(moves.get(from));
+        }
+        if (old.selected.contains(index)) next.selected.removeAll(group);
+        else next.selected.addAll(group);
+        current(next);
+        return next;
+    }
     int limit(Draft d, int i) { return Math.min(limits[i], d.minutes.getOrDefault(i, 300)); }
     Set<String> gear(Draft d, int i) {
         Set<String> result = new TreeSet<>(equipment.get(i));
@@ -327,8 +351,33 @@ final class WeekPlanner {
         check(clock.getZone().getId().equals(draft.zone) && clock.millis() < draft.expires,
                 "时区已变化或本周已结束");
         check(editable.containsAll(draft.selected), "日期已锁定或已有安排已变化");
+        for (Map.Entry<Integer,Integer> move : moves.entrySet()) {
+            int from = move.getKey(), to = move.getValue();
+            check(draft.selected.contains(from) == draft.selected.contains(to), "换日必须一起提交");
+            if (!draft.selected.contains(from)) continue;
+            Plan original = state.plan(day(from)), proposed = draft.plans[to];
+            check(original != null && draft.plans[from] == null && proposed != null
+                    && day(to).equals(proposed.day) && "move".equals(proposed.source)
+                    && proposed.rotationSlotId == null && proposed.scheduleId == null
+                    && Objects.equals(proposed.venueId, venueIds[to] == null ? original.venueId : venueIds[to])
+                    && !rest(state, day(to)) && state.plan(day(to)) == null, "换日两端的安排已变化，请重新核对");
+            check(matchingEntries(original, proposed), "换日动作或目标已变化，请重新核对");
+        }
         for (int i : draft.selected)
             check(!locked(state, day(i), LocalDate.now(clock)), day(i) + " 已锁定，请重新核对");
+    }
+    private static boolean matchingEntries(Plan original, Plan proposed) {
+        if (original.entries.size() != proposed.entries.size()) return false;
+        for (int i = 0; i < original.entries.size(); i++) {
+            Entry source = original.entries.get(i);
+            Entry target = JSON.fromJson(JSON.toJson(proposed.entries.get(i)), Entry.class);
+            if (target.sets.size() != source.sets.size()) return false;
+            // The copy receives fresh business IDs. Everything else, including row order and targets, is frozen.
+            target.id = source.id;
+            for (int j = 0; j < target.sets.size(); j++) target.sets.get(j).id = source.sets.get(j).id;
+            if (!JSON.toJsonTree(source).equals(JSON.toJsonTree(target))) return false;
+        }
+        return true;
     }
     private void validateMove(Draft draft, int i, Plan plan) {
         Set<String> blocked = survey.get(EXCLUSIONS).items;
@@ -385,8 +434,6 @@ final class WeekPlanner {
         check(planned(draft) == draft.target, "本周计划天数与目标不符，请先调整或确认修改目标");
         for (int i : required) check(draft.selected.contains(i) ? draft.plans[i] != null : retainedTraining(i),
                 day(i) + " 必须安排训练");
-        for (Map.Entry<Integer,Integer> move : moves.entrySet())
-            check(draft.selected.contains(move.getKey()) == draft.selected.contains(move.getValue()), "换日必须一起提交");
         Set<String> covered = new HashSet<>();
         for (int i = 0; i < 7; i++) if (!draft.selected.contains(i) || linked(i))
             covered.add(reservedFocus(draft, i));
