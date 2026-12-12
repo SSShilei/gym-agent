@@ -38,6 +38,8 @@
 
 ## 设计资料
 
+第二版可查看[产品与技术设计](docs/dev/TRAINING_AGENT_DESIGN_V2.md)和[交互原型](docs/dev/GYM_AGENT_V2_PROTOTYPE.html)。原型用浏览器打开，仅演示合成场景。当前 APK 的实际交付范围见[验收看板](docs/dev/TASK_BOARD.md)。
+
 [设计方案](docs/dev/TRAINING_AGENT_DESIGN.md) · [开工清单](docs/dev/TRAINING_AGENT_PREFLIGHT.md) · [历史审查报告](docs/dev/TRAINING_AGENT_DESIGN_REVIEW.md)
 
 三份文件原样复制自 `gym-pro/docs/dev/`。文中的 `training-android/` 对应本仓库根目录。引用原仓库的相对链接应在 `gym-pro` 中查看，例如 `../../frontend/` 对应 `gym-pro/frontend/`。环境检查是当时的快照。构建不依赖原仓库。
