@@ -10,13 +10,21 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.TrainingSetBinding;
-import com.shilei.gym.training.Training;
+import com.shilei.gym.training.*;
+import com.shilei.gym.data.State;
+import android.widget.EditText;
+import android.widget.TextView;
+import android.view.Gravity;
+import android.text.InputType;
+import androidx.navigation.fragment.NavHostFragment;
 import java.util.*;
 import static com.shilei.gym.training.Training.Time;
 
 public final class WorkoutFragment extends TrainingPage {
     public static final class Inputs extends androidx.lifecycle.ViewModel {
         final Map<String, String[]> rows = new HashMap<>();
+        boolean table;
+        boolean collapsed;
     }
     private Inputs inputs;
     private static String key(Session w, SetRow row) {
@@ -41,7 +49,9 @@ public final class WorkoutFragment extends TrainingPage {
             page.minus.setEnabled(left > 0);
             page.plus.setEnabled(w.rest != null);
             page.skipRest.setEnabled(left > 0);
-            if (left > 0) page.clock.postDelayed(this,500);
+            long seconds=(System.currentTimeMillis()-w.startedAt)/1000;
+            page.pageTitle.setText(seconds<0 ? "训练中" : String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60));
+            page.clock.postDelayed(this,1000);
         }
     };
     @Override public void onResume() {
@@ -80,7 +90,30 @@ public final class WorkoutFragment extends TrainingPage {
         if (active) {
             page.closePage.setContentDescription(getString(R.string.set_minimize));
             button(page.top,"最小化",false,this::back);
-            button(page.top,"结束",true,() -> end(done,pending));
+            button(page.top,inputs.table?"专注":"全表",false,() -> { inputs.table=!inputs.table; top(); });
+            button(page.top,"结束",true,() -> end(current));
+            page.closePage.setVisibility(View.GONE);
+            page.rest.setVisibility(current.rest==null?View.GONE:View.VISIBLE);
+            page.minus.setOnClickListener(v -> adjustRest(-15));
+            page.plus.setOnClickListener(v -> adjustRest(15));
+            page.skipRest.setOnClickListener(v -> adjustRest(-3600));
+            tick.run();
+            Entry focused=current.entries.stream().filter(e -> e.id.equals(current.focusEntryId)).findFirst()
+                    .orElseGet(() -> current.entries.stream().filter(e -> e.sets.stream().anyMatch(r -> r.status==Status.PENDING))
+                            .findFirst().orElse(current.entries.get(current.entries.size()-1)));
+            SetRow target=focused.sets.stream().filter(r -> r.id.equals(current.focusSetId) && r.status==Status.PENDING)
+                    .findFirst().orElseGet(() -> focused.sets.stream().filter(r -> r.status==Status.PENDING)
+                            .findFirst().orElse(null));
+            page.actions.setOrientation(LinearLayout.VERTICAL);
+            page.actions.setVisibility(View.VISIBLE);
+            LinearLayout controls=line(page.actions);
+            soft(controls,"撤销此项",() -> remove(current,focused));
+            button(controls,"提前完成",false,() -> end(current));
+            if (!inputs.table) {
+                focusPage(current,focused,target);
+                return;
+            }
+            if (current.lastSetId!=null) undoBanner(current);
         } else {
             button(page.top,"删除",false,() -> confirm("删除本场训练？",
                     "实绩会从历史与相关统计中移除。","删除",() ->
@@ -104,6 +137,8 @@ public final class WorkoutFragment extends TrainingPage {
                     var actions = line(box);
                     button(actions,"调整本场",false,() -> adjust(e));
                     button(actions,"＋ 增组",false,() -> addSet(e,false));
+                    button(actions,"专注此项",false,() -> focus(current,e));
+                    if (withdrawn(e)) button(box,"恢复撤下的组",false,() -> gym.write(data,s -> Workout.restore(s,id,e.id)));
                 }
             });
             index++;
@@ -112,16 +147,11 @@ public final class WorkoutFragment extends TrainingPage {
                 if (next < 0 && r.status == Status.PENDING) next = index - header <= 2 ? header : index;
                 int ordinal = r.warmup ? 0 : ++work;
                 SetRow last = ordinal > 0 && ordinal <= previous.size() ? previous.get(ordinal-1) : null;
-                card(box -> set(box,e,r,ordinal,last));
+                card(box -> set(box,e,r,ordinal,last,false));
                 index++;
             }
         }
         if (!active) return;
-        page.rest.setVisibility(View.VISIBLE);
-        page.minus.setOnClickListener(v -> adjustRest(-15));
-        page.plus.setOnClickListener(v -> adjustRest(15));
-        page.skipRest.setOnClickListener(v -> adjustRest(-3600));
-        tick.run();
         if (locate && next > 1) {
             LinearLayoutManager layout = (LinearLayoutManager) page.list.getLayoutManager();
             if (layout != null) layout.scrollToPositionWithOffset(next,0);
@@ -133,7 +163,10 @@ public final class WorkoutFragment extends TrainingPage {
         for (Session w : past) {
             if (w.endedAt > current.startedAt || w.id.equals(current.id)) continue;
             List<SetRow> found = new ArrayList<>();
+            boolean sameSlot=target.slotId!=null && w.entries.stream().anyMatch(e -> target.slotId.equals(e.slotId)
+                    && target.exerciseId.equals(e.exerciseId) && e.load==target.load && e.timed==target.timed);
             for (Entry e : w.entries) {
+                if (sameSlot && !target.slotId.equals(e.slotId)) continue;
                 if (!target.exerciseId.equals(e.exerciseId) || target.load != e.load || target.timed != e.timed) continue;
                 for (SetRow r : e.sets) if (r.status == Status.DONE && !r.warmup) found.add(r);
             }
@@ -141,13 +174,15 @@ public final class WorkoutFragment extends TrainingPage {
         }
         return Collections.emptyList();
     }
-    private void set(LinearLayout box, Entry e, SetRow r, int number, SetRow previous) {
+    private void set(LinearLayout box, Entry e, SetRow r, int number, SetRow previous, boolean compact) {
         String group = number == 0 ? "热身" : "第 " + number + " 组";
-        label(box, e.name + "    ·    " + group,16,true);
+        label(box, (compact?"":e.name+"  ·  ")+group+(r.dropId!=null?"  递减组":e.supersetId!=null?"  超级组":""),16,true);
+        if (r.note!=null && !r.note.isEmpty()) label(box,r.note,14,false);
         label(box,"目标  " + amount(e,r.grams,r.count) + "    ·    休 " + r.restSeconds + " 秒",14,false);
         if (r.status == Status.SKIPPED) {
-            label(box,"已跳过",15,false);
+            label(box,Boolean.TRUE.equals(r.withdrawn)?"已撤下":"已跳过",15,false);
         } else if (r.status == Status.DONE) {
+            if (r.effortScale!=null) label(box,effort(r.effortScale,r.effortHalf),14,false);
             var line = line(box);
             label(line, "实绩  " + amount(e,r.actualGrams,r.actualCount),16,true)
                     .setTextColor(requireContext().getColor(R.color.accent_green));
@@ -156,13 +191,25 @@ public final class WorkoutFragment extends TrainingPage {
                     .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         } else {
             if (!r.warmup) label(box, previous == null ? "上次  暂无可比记录" :
-                    "上次  " + amount(e,previous.actualGrams,previous.actualCount),14,false);
+                    "上次  " + amount(e,previous.actualGrams,previous.actualCount),14,false).setTextColor(requireContext().getColor(R.color.pink_text));
             TrainingSetBinding b = TrainingSetBinding.inflate(getLayoutInflater(),box,true);
             if (e.load == Load.BODY) b.weightField.setVisibility(View.GONE);
             b.weightField.setHint(R.string.set_grams);
             b.countField.setHint(e.timed ? R.string.set_seconds : R.string.set_reps);
-            String[] values = inputs.rows.computeIfAbsent(key(data.active(), r),
-                    unused -> new String[]{kg(r.grams), String.valueOf(r.count)});
+            Session w=data.active();
+            String[] values=values(w,r);
+            if (compact) {
+                b.weight.setTextSize(24);
+                b.count.setTextSize(24);
+                b.weight.setTypeface(android.graphics.Typeface.MONOSPACE);
+                b.count.setTypeface(android.graphics.Typeface.MONOSPACE);
+                b.confirmSet.setVisibility(View.GONE);
+                if (getResources().getConfiguration().screenWidthDp<=340 || getResources().getConfiguration().fontScale>1.2) {
+                    b.getRoot().setOrientation(LinearLayout.VERTICAL);
+                    b.weightField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+                    b.countField.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+                }
+            }
             watch(b.weight, values, 0);
             watch(b.count, values, 1);
             View.OnFocusChangeListener focus = (view, hasFocus) -> {
@@ -172,16 +219,33 @@ public final class WorkoutFragment extends TrainingPage {
             b.weight.setOnFocusChangeListener(focus);
             b.count.setOnFocusChangeListener(focus);
             b.confirmSet.setOnClickListener(v -> {
-                try {
-                    Integer g = Editor.grams(b.weight);
-                    int count = Editor.number(b.count,1,e.timed ? 86400 : 10000);
-                    new WindowInsetsControllerCompat(requireActivity().getWindow(), v)
-                            .hide(WindowInsetsCompat.Type.ime());
-                    Time time = Time.now(requireContext());
-                    locate = true;
-                    gym.write(data,s -> Training.complete(s,id,r.id,g,count,time));
-                } catch (IllegalArgumentException invalid) { toast(invalid.getMessage()); }
+                try { complete(w,e,r); } catch (IllegalArgumentException invalid) { toast(invalid.getMessage()); }
             });
+            if (compact) {
+                var steppers=line(box);
+                if (e.load!=Load.BODY) {
+                    button(steppers,"− kg",false,() -> step(w,e,b.weight,-1));
+                    button(steppers,"＋ kg",false,() -> step(w,e,b.weight,1));
+                }
+                button(steppers,e.timed?"− 5秒":"− 1次",false,() -> b.count.setText(String.valueOf(
+                        Math.max(1,Editor.number(b.count,1,86400)-(e.timed?5:1)))));
+                button(steppers,e.timed?"＋ 5秒":"＋ 1次",false,() -> b.count.setText(String.valueOf(
+                        Math.min(e.timed?86400:10000,Editor.number(b.count,1,86400)+(e.timed?5:1)))));
+                if ("杠铃".equals(e.equipment)) EquipmentUi.plates(this,box,b.weight);
+            }
+            var extras=line(box);
+            if (previous!=null) button(extras,"带入上次",false,() -> {
+                Runnable fill=() -> {
+                    b.weight.setText(kg(previous.actualGrams));
+                    b.count.setText(String.valueOf(previous.actualCount));
+                };
+                if (!values[0].equals(kg(r.grams)) || !values[1].equals(String.valueOf(r.count)))
+                    confirm("替换已填实绩？","只更新输入框，确认完成后才记录。","带入",fill);
+                else fill.run();
+            });
+            if (!r.warmup) button(extras,values[2]==null?"RIR / RPE":effort(values[2],Integer.parseInt(values[3])),
+                    false,() -> selectEffort(values));
+            button(extras,"组备注",false,() -> note(r.id,r.note));
             var actions = line(box);
             button(actions,"改目标",false,() -> Editor.set(this,e,r,false,false, edit ->
                     gym.write(data,s -> Training.editSet(s,id,r.id,edit.row(),edit.recalculate()))));
@@ -197,7 +261,7 @@ public final class WorkoutFragment extends TrainingPage {
         int moving = (int)e.sets.stream().filter(r -> !r.warmup && r.status == Status.PENDING).count();
         if (moving > 0) actions.put("替换剩余工作组",() -> Editor.picker(this,"选择替代动作",x -> {
             Editor ui = new Editor(this,"换为" + x.name);
-            ExerciseDiagram.addTo(ui.box, x.id);
+            demonstration(ui.box,x.id,false);
             label(ui.box,x.instructions,15,false);
             int kept = (int)e.sets.stream().filter(r -> r.status == Status.DONE).count();
             label(ui.box,"保留 " + kept + " 组实绩，转移 " + moving + " 个待做工作组。旧热身待做组将跳过，新负荷留空。",15,true);
@@ -210,6 +274,14 @@ public final class WorkoutFragment extends TrainingPage {
         },null));
         actions.put("增加热身组",() -> addSet(e,true));
         actions.put("增加工作组",() -> addSet(e,false));
+        Session w=data.active();
+        int i=w.entries.indexOf(e);
+        if (i>0) actions.put("上移",() -> gym.write(data,s -> Workout.move(s,id,e.id,i-1)));
+        if (i+1<w.entries.size()) actions.put("下移",() -> gym.write(data,s -> Workout.move(s,id,e.id,i+1)));
+        actions.put("增加动作",() -> Editor.picker(this,"本场添加",x ->
+                Editor.configure(this,x,"加入本场",entry -> gym.write(data,s -> Workout.addEntry(s,id,entry))),null));
+        actions.put("本场备注",() -> note(null,w.note));
+        actions.put("撤销此项",() -> remove(w,e));
         menu(e.name,actions);
     }
     private void addSet(Entry e, boolean warmup) {
@@ -222,23 +294,194 @@ public final class WorkoutFragment extends TrainingPage {
         Time now = Time.now(requireContext());
         gym.write(data,s -> Training.adjustRest(s,id,delta,now));
     }
-    private void end(int done, int pending) {
+    private void end(Session current) {
+        int done=sum(current.entries,Status.DONE);
+        boolean valid=current.entries.stream().anyMatch(e -> e.sets.stream().anyMatch(r -> !r.warmup && r.status==Status.DONE));
+        StringBuilder message=new StringBuilder("已完成 "+done+" 组，未完成 "+(sum(current.entries,null)-done)+" 组。\n");
+        for (Entry e:current.entries) {
+            int finished=(int)e.sets.stream().filter(r -> r.status==Status.DONE).count();
+            message.append("\n").append(e.name).append("   ").append(finished).append(" / ").append(e.sets.size());
+        }
+        message.append(valid?"\n\n剩余组标为跳过，只保留已完成实绩。":"\n\n至少完成一组正式组才能保存到历史。");
+        State seen=data;
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("结束本场训练？")
-                .setMessage(done == 0 ? "至少完成一组才能保存到历史。" :
-                        "已完成 " + done + " 组。" + (pending > 0 ? "其余 " + pending + " 组将标为跳过。" : ""))
-                .setNegativeButton("继续训练",null)
+                .setTitle("结束本场训练？").setMessage(message)
+                .setNegativeButton("返回训练",null)
                 .setNeutralButton("放弃本场",(d,i) -> confirm("确认放弃本场？",
-                        "本场记录不会计入历史与统计。","放弃",() -> finish(false)));
-        if (done > 0) dialog.setPositiveButton("完成并保存",(d,i) -> finish(true));
+                        "本场记录不会计入历史与统计。","放弃",() -> finish(seen,false)));
+        if (valid) dialog.setPositiveButton("完成并保存",(d,i) -> finish(seen,true));
         track(dialog.create()).show();
     }
-    private void finish(boolean complete) {
+    private void finish(State seen,boolean complete) {
         Time now = Time.now(requireContext());
-        gym.write(data,s -> {
+        gym.write(seen,s -> {
             if (complete) Training.finish(s,id,true,now);
             else Training.abandon(s,id,now);
-        }, s -> { if (page != null && isResumed()) back(); });
+        }, s -> {
+            if (page == null || !isResumed()) return;
+            if (complete) {
+                android.os.Bundle args=new android.os.Bundle();
+                args.putString("id",id);
+                NavHostFragment.findNavController(this).navigate(R.id.report,args,new androidx.navigation.NavOptions.Builder()
+                        .setPopUpTo(R.id.workout,true).build());
+            } else back();
+        });
+    }
+    private String[] values(Session session,SetRow row) {
+        return inputs.rows.computeIfAbsent(key(session,row),ignore ->
+                new String[]{kg(row.grams),String.valueOf(row.count),null,null});
+    }
+    private void complete(Session session,Entry e,SetRow row) {
+        if (data.active()!=session) { toast("请先核对当前组"); return; }
+        String[] values=values(session,row);
+        Integer grams=values[0].isEmpty()?null:Editor.parseWeight(values[0]);
+        int count;
+        try { count=Integer.parseInt(values[1]); }
+        catch (NumberFormatException invalid) { toast("请输入有效次数或秒数"); return; }
+        new WindowInsetsControllerCompat(requireActivity().getWindow(),page.getRoot()).hide(WindowInsetsCompat.Type.ime());
+        Time now=Time.now(requireContext());
+        String scale=values[2];
+        Integer effort=scale==null?null:Integer.valueOf(values[3]);
+        locate=true;
+        gym.write(data,s -> Training.complete(s,id,row.id,grams,count,now,scale,effort));
+    }
+    private void step(Session w,Entry e,EditText field,int direction) {
+        Integer grams=Equipment.step(w.frozenProfile==null?Training.profile(data):w.frozenProfile,
+                e.equipment,Editor.grams(field),direction);
+        if (grams==null) toast("没有可用档位，可手动输入");
+        else field.setText(kg(grams));
+    }
+
+    static String effort(String scale,int half) {
+        return scale+" "+(scale.equals("RIR") && half==11?"5 以上":half%2==0?String.valueOf(half/2):(half/2)+".5");
+    }
+    private void selectEffort(String[] values) {
+        Map<String,Runnable> choices=new LinkedHashMap<>();
+        choices.put("略过",() -> { values[2]=values[3]=null; redraw(); });
+        for (String scale:new String[]{"RIR","RPE"}) for (int n=scale.equals("RIR")?0:2;n<=(scale.equals("RIR")?11:20);n++) {
+            int half=n;
+            choices.put(effort(scale,half),() -> { values[2]=scale; values[3]=String.valueOf(half); redraw(); });
+        }
+        menu("RIR 剩余次数 · RPE 用力程度",choices);
+    }
+    private void note(String set,String old) {
+        Editor editor=new Editor(this,set==null?"本场备注":"组备注");
+        EditText field=editor.field("仅自己可见",old,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        editor.save("保存",() -> {
+            String text=Editor.value(field);
+            gym.write(data,s -> Workout.note(s,id,set,text));
+        });
+    }
+    private void focusPage(Session w,Entry e,SetRow target) {
+        int pos=w.entries.indexOf(e);
+        int done=sum(w.entries,Status.DONE);
+        var last=previous(Training.history(data),w,e);
+        card(box -> {
+            var top=line(box);
+            label(top,e.name,21,true);
+            label(top,done+" / "+sum(w.entries,null)+" 组",15,false)
+                    .setGravity(Gravity.END);
+            var nav=line(box);
+            button(nav,"上一项",false,() -> focus(w,w.entries.get(pos-1))).setEnabled(pos>0);
+            button(nav,"动作总览",false,() -> overview(w));
+            button(nav,"下一项",false,() -> focus(w,w.entries.get(pos+1))).setEnabled(pos+1<w.entries.size());
+            if (!inputs.collapsed) demonstration(box,e.exerciseId,false);
+            var info=line(box);
+            label(info,e.equipment+" · "+load(e.load),14,false);
+            button(info,inputs.collapsed?"展开示范":"收起示范",false,() -> { inputs.collapsed=!inputs.collapsed; redraw(); });
+            if (!inputs.collapsed) Training.exercises(data).stream().filter(x -> x.id.equals(e.exerciseId)).findFirst()
+                    .ifPresent(x -> label(box,x.instructions,14,false));
+            if (target!=null) {
+                int number=0;
+                for (SetRow row:e.sets) {
+                    if (!row.warmup) number++;
+                    if (row==target) break;
+                }
+                set(box,e,target,target.warmup?0:number,!target.warmup && number<=last.size()?last.get(number-1):null,true);
+            } else {
+                label(box,withdrawn(e)?"剩余组已撤下":"这项没有待做组",16,true);
+                if (withdrawn(e)) button(box,"恢复撤下的组",false,() -> restore(e));
+                button(box,"调整本场",false,() -> adjust(e));
+            }
+            var actions=line(box);
+            button(actions,"＋ 增组",false,() -> addSet(e,false));
+            button(actions,"本场备注",false,() -> note(null,w.note));
+            if (w.note!=null) label(box,w.note,14,false);
+            for (SetRow row:e.sets) if (row.status==Status.DONE)
+                label(box,(row.warmup?"热身":"已完成")+"  ·  "+amount(e,row.actualGrams,row.actualCount),14,false);
+        });
+        if (w.lastSetId!=null) undoBanner(w);
+        if (target!=null) {
+            var save=button(page.actions,"完成",true,() -> complete(w,e,target));
+            save.setTextSize(18);
+            save.setContentDescription(e.name+" · 完成"+(target.warmup?"热身组":"当前组"));
+        } else if (sum(w.entries,Status.PENDING)>0) {
+            button(page.actions,"前往待做动作",true,() -> w.entries.stream()
+                    .filter(item -> item.sets.stream().anyMatch(r -> r.status==Status.PENDING))
+                    .findFirst().ifPresent(item -> focus(w,item)));
+        } else button(page.actions,"结束并查看报告",true,() -> end(w));
+        if (locate) page.list.scrollToPosition(0);
+        locate=false;
+    }
+    private void focus(Session w,Entry next) {
+        if (w!=data.active()) { toast("本场已变化，请重新选择"); return; }
+        inputs.table=false;
+        locate=true;
+        gym.write(data,s -> Workout.focus(s,id,next.id));
+    }
+    private static boolean withdrawn(Entry e) {
+        return e.sets.stream().anyMatch(r -> Boolean.TRUE.equals(r.withdrawn));
+    }
+    private void overview(Session w) {
+        Editor ui=new Editor(this,"动作总览");
+        for (Entry e:w.entries) {
+            var item=line(ui.box);
+            long done=e.sets.stream().filter(r -> r.status==Status.DONE).count();
+            button(item,e.name+"  "+done+"/"+e.sets.size(),e.id.equals(w.focusEntryId),() -> {
+                ui.sheet.dismiss(); focus(w,e);
+            });
+            if (withdrawn(e)) button(item,"恢复",false,() -> { ui.sheet.dismiss(); restore(e); });
+        }
+        button(ui.box,"查看全表",false,() -> { ui.sheet.dismiss(); inputs.table=true; top(); });
+        ui.show();
+    }
+    private void restore(Entry e) {
+        gym.write(data,s -> Workout.restore(s,id,e.id));
+    }
+    private void undoBanner(Session w) {
+        if (!Objects.equals(w.undoRevision,w.revision)) return;
+        for (Entry e:w.entries) for (SetRow r:e.sets) if (r.id.equals(w.lastSetId) && r.status==Status.DONE) {
+            var controls=(LinearLayout)page.actions.getChildAt(0);
+            soft(controls,"撤销 "+e.name,() -> remove(w,e));
+            return;
+        }
+    }
+    private void remove(Session w,Entry e) {
+        State seen=data;
+        long done=e.sets.stream().filter(r -> r.status==Status.DONE).count();
+        long left=e.sets.stream().filter(r -> r.status==Status.PENDING).count();
+        Editor ui=new Editor(this,"撤销此项 · "+e.name);
+        label(ui.box,"已完成 "+done+" 组，待做 "+left+" 组。撤下后已有实绩保留，可在动作总览恢复。",16,false);
+        if (left>0) soft(ui.box,"撤下此项剩余组",() -> {
+            ui.sheet.dismiss();
+            locate=true;
+            gym.write(seen,s -> Workout.withdraw(s,id,e.id));
+        });
+        for (SetRow r:e.sets) if (r.id.equals(w.lastSetId) && Objects.equals(w.undoRevision,w.revision)) {
+            button(ui.box,"撤销上一组",true,() -> {
+                ui.sheet.dismiss();
+                locate=true;
+                gym.write(seen,s -> Workout.undo(s,id,e.id,r.id,w.revision),s -> {
+                    if(page==null || s.active()==null) return;
+                    inputs.rows.put(key(w,r),new String[]{kg(r.actualGrams),String.valueOf(r.actualCount),r.effortScale,
+                            r.effortHalf==null?null:r.effortHalf.toString()});
+                    redraw();
+                });
+            });
+        }
+        if (done>0) label(ui.box,"更早的实绩可在全表中纠错。",14,false);
+        button(ui.box,"返回训练",false,ui.sheet::dismiss);
+        ui.show();
     }
     private void original(Plan p) {
         Editor ui = new Editor(this, p.day + " · 原计划");

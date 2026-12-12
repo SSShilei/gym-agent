@@ -1,6 +1,8 @@
 package com.shilei.gym.today;
 
 import android.view.View;
+import com.shilei.gym.body.Body;
+import android.widget.LinearLayout;
 import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.FragmentTodayBinding;
@@ -36,6 +38,31 @@ public final class TodayFragment extends TrainingPage {
         Session active = data.active();
         Plan p = data.plan(day);
         Session recent = Training.history(data).stream().filter(w -> day.equals(w.day)).findFirst().orElse(null);
+        card(box -> {
+            box.setPadding(dp(4),dp(6),dp(4),dp(6));
+            LinearLayout strip = line(box);
+            LocalDate monday = LocalDate.parse(day).with(java.time.DayOfWeek.MONDAY);
+            for (int i=0;i<7;i++) {
+                LocalDate date = monday.plusDays(i);
+                String key = date.toString();
+                boolean done = data.sessions.stream().anyMatch(w -> w.day.equals(key) && w.phase == Phase.COMPLETED);
+                var mark = button(strip,"一二三四五六日".charAt(i) + "\n" + date.getDayOfMonth(),key.equals(day),
+                        () -> go(R.id.plan,key,null));
+                mark.setPadding(0,dp(6),0,dp(6));
+                mark.setMinHeight(dp(64));
+                mark.setContentDescription(key + (done ? " 已练" : data.plan(key)!=null ? " 有计划":""));
+                if (done || data.plan(key)!=null) {
+                    var dot = new android.graphics.drawable.GradientDrawable();
+                    dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    dot.setColor(requireContext().getColor(done ? R.color.pink_text : R.color.pine));
+                    dot.setSize(dp(5),dp(5));
+                    mark.setCompoundDrawablesWithIntrinsicBounds(null,null,null,dot);
+                }
+            }
+        });
+        boolean completedPlan = p!=null && data.sessions.stream().anyMatch(w -> w.phase==Phase.COMPLETED &&
+                w.day.equals(day) && p.id.equals(w.snapshot.id));
+        boolean isRest = data.restDays.stream().anyMatch(r -> day.equals(r.day));
         row(frame -> {
             FragmentTodayBinding hero = FragmentTodayBinding.inflate(getLayoutInflater(), frame, false);
             frame.addView(hero.getRoot());
@@ -50,34 +77,43 @@ public final class TodayFragment extends TrainingPage {
                 hero.progress.setVisibility(View.VISIBLE);
                 hero.progress.setMax(all);
                 hero.progress.setProgress(all - pending);
-            } else if (recent != null) {
+            } else if (recent != null && (p == null || completedPlan)) {
                 bind(hero, "今日实绩", "本次训练已完成", sum(recent.entries, Status.DONE) + " 组    ·    "
                         + Math.max(1, (recent.endedAt - recent.startedAt)/60000) + " 分钟",
                         "查看本次训练", () -> go(R.id.workout, day, recent.id));
             } else if (p != null) {
-                bind(hero, "今日计划", p.entries.size() + " 个动作    " + sum(p.entries, null) + " 组",
+                bind(hero, p.title == null ? "今日计划" : p.title, p.entries.size() + " 个动作    " + sum(p.entries, null) + " 组",
                         duration(data,p), "开始训练", () -> start(p));
             } else {
-                bind(hero, "今日计划", "安排今天的训练", "从动作库开始，或沿用上次训练的目标。",
-                        "建立计划", () -> go(R.id.plan, day, null));
+                bind(hero, isRest ? "今天休息" : "自由安排", isRest ? "按自己的节奏" : "今天练什么？",
+                        "胸、背、肩、腿或自由训练", "开始训练", () -> go(R.id.choose, day, null));
             }
         });
         card(box -> {
-            label(box, "训练安排", 19, true);
-            if (p != null) {
-                for (Entry e : p.entries) label(box, e.name + "    ·    " + e.sets.size() + " 组", 15, false);
-                if (active == null && recent != null) button(box, "再练一场", true, () -> start(p));
-            }
             var actions = line(box);
-            button(actions, p == null ? "每日计划" : "编辑计划", false, () -> go(R.id.plan, day, null));
-            button(actions, "AI 教练", false, () -> go(R.id.coach, day, null));
+            button(actions, p == null ? "建立计划" : "编辑计划", false, () -> go(R.id.plan, day, null));
+            button(actions, "安排一周", true, () -> go(R.id.weekly, day, null));
+            var shortcuts = line(box);
+            button(shortcuts, "AI 教练", false, () -> go(R.id.coach, day, null));
+            if (active==null && (p!=null || recent!=null))
+                button(shortcuts, "选择训练", false, () -> go(R.id.choose,day,null));
+            else button(shortcuts, "训练模板", false, () -> go(R.id.week,day,"templates"));
+            if (p != null && active==null && completedPlan)
+                button(box, "再练一场", false, () -> start(p));
         });
         card(box -> {
-            label(box, "今日饮食", 19, true);
-            label(box, Nutrition.total(data, day, null).label(), 22, true);
+            label(box, "今日饮食", 17, true);
+            label(box, Nutrition.total(data, day, null).label(), 17, true);
             var actions = line(box);
             button(actions, "饮食日记", false, () -> go(R.id.diary, LocalDate.now().toString(), null));
             button(actions, "记一餐", true, () -> go(R.id.diary, LocalDate.now().toString(), "new"));
+        });
+        card(box -> {
+            var last = Body.history(data,"体重");
+            var row = line(box);
+            label(row,last.isEmpty() ? "还没记录" : kg(last.get(0).value)+" kg",18,true);
+            button(row,"身体记录",false,() -> go(R.id.body,day,null));
+            if (!last.isEmpty()) label(box,last.get(0).day + " 最近一次测量",14,false);
         });
     }
     private void bind(FragmentTodayBinding view, String eyebrow, String headline, String subtitle,
