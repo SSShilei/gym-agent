@@ -45,7 +45,7 @@ public final class WorkoutFragment extends TrainingPage {
             Session w = data.active();
             if (w == null || !w.id.equals(id)) return;
             int left = Training.remaining(w.rest, Time.now(requireContext()));
-            page.clock.setText(left == 0 ? "休息结束" : String.format(Locale.ROOT,"%02d:%02d",left/60,left%60));
+            page.clock.setText(Workout.checkClock(w.rest,Time.now(requireContext())) ? "核对休息" : left == 0 ? "休息结束" : String.format(Locale.ROOT,"%02d:%02d",left/60,left%60));
             page.minus.setEnabled(left > 0);
             page.plus.setEnabled(w.rest != null);
             page.skipRest.setEnabled(left > 0);
@@ -94,6 +94,10 @@ public final class WorkoutFragment extends TrainingPage {
             button(page.top,"结束",true,() -> end(current));
             page.closePage.setVisibility(View.GONE);
             page.rest.setVisibility(current.rest==null?View.GONE:View.VISIBLE);
+            page.clock.setOnClickListener(v -> {
+                if(Workout.checkClock(current.rest,Time.now(requireContext())))
+                    confirm("系统时间已变化","剩余时间仅供参考。确认结束当前休息？","结束休息",() -> adjustRest(-3600));
+            });
             page.minus.setOnClickListener(v -> adjustRest(-15));
             page.plus.setOnClickListener(v -> adjustRest(15));
             page.skipRest.setOnClickListener(v -> adjustRest(-3600));
@@ -271,7 +275,7 @@ public final class WorkoutFragment extends TrainingPage {
                 locate = true;
                 gym.write(data,s -> Training.swap(s,id,e.id,x.id,n));
             });
-        },null));
+        },null,e));
         actions.put("增加热身组",() -> addSet(e,true));
         actions.put("增加工作组",() -> addSet(e,false));
         Session w=data.active();
@@ -359,6 +363,7 @@ public final class WorkoutFragment extends TrainingPage {
         Map<String,Runnable> choices=new LinkedHashMap<>();
         choices.put("略过",() -> { values[2]=values[3]=null; redraw(); });
         for (String scale:new String[]{"RIR","RPE"}) for (int n=scale.equals("RIR")?0:2;n<=(scale.equals("RIR")?11:20);n++) {
+            if ("RIR".equals(scale) && n%2!=0 && n!=11) continue;
             int half=n;
             choices.put(effort(scale,half),() -> { values[2]=scale; values[3]=String.valueOf(half); redraw(); });
         }

@@ -1,0 +1,64 @@
+package com.shilei.gym.ui;
+
+import com.shilei.gym.R;
+import com.shilei.gym.data.Models.*;
+import com.shilei.gym.training.Training;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.stream.Collectors;
+
+public final class ReportFragment extends TrainingPage {
+    @Override protected void render() {
+        title("训练报告",true);
+        Session w=data.sessions.stream().filter(s -> s.id.equals(id) && s.phase==Phase.COMPLETED).findFirst().orElse(null);
+        if (w==null) { card(box -> label(box,"这份记录已删除或数据集已更换",16,false)); return; }
+        List<Session> history=Training.history(data);
+        card(box -> {
+            box.setBackgroundResource(R.drawable.hero_gradient);
+            label(box,w.day+"  ·  "+(w.snapshot.title==null?"本场记录":w.snapshot.title),15,false);
+            label(box,"完成 "+sum(w.entries,Status.DONE)+" 组",27,true);
+            label(box,"跳过 "+sum(w.entries,Status.SKIPPED)+" 组  ·  "+(w.endedAt<w.startedAt?"时长未知":
+                    Math.max(1,(w.endedAt-w.startedAt+59999)/60000)+" 分钟"),16,false);
+            if(w.note!=null) label(box,w.note,15,false);
+        });
+        card(box -> {
+            button(box,"查看本次训练",true,() -> go(R.id.workout,w.day,w.id));
+            var actions=line(box);
+            button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
+            button(actions,"另存模板",false,() -> TemplateUi.copy(this,w.snapshot,w));
+            button(box,"请教练复盘最近一场",false,() -> go(R.id.coach,w.day,null));
+        });
+        for (Entry e:w.entries) {
+            List<SetRow> rows=e.sets.stream().filter(r -> !r.warmup && r.status==Status.DONE).collect(Collectors.toList());
+            if (rows.isEmpty()) continue;
+            List<SetRow> previous=WorkoutFragment.previous(history,w,e);
+            card(box -> {
+                label(box,e.name+"  ·  "+load(e.load),18,true);
+                label(box,rows.stream().map(r -> amount(e,r.actualGrams,r.actualCount)).collect(Collectors.joining("  /  ")),16,true);
+                if(e.timed || e.load==Load.BODY) {
+                    label(box,"累计 "+rows.stream().mapToLong(r -> r.actualCount).sum()+(e.timed?" 秒":" 次"),15,false);
+                } else {
+                    long volume=rows.stream().filter(r -> r.actualGrams!=null).mapToLong(r -> (long)r.actualGrams*r.actualCount).sum();
+                    boolean partial=rows.stream().anyMatch(r -> r.actualGrams==null);
+                    if(rows.stream().allMatch(r -> r.actualGrams==null)) label(box,"缺重量，容量未知",15,false);
+                    else label(box,(partial?"部分统计 · ":"")+load(e.load)+"容量  "+
+                            BigDecimal.valueOf(volume,3).stripTrailingZeros().toPlainString()+" kg·次",15,false);
+                }
+                if(previous.isEmpty()) label(box,"首次可比记录",14,false);
+                else {
+                    label(box,"上次  "+previous.stream().map(r -> amount(e,r.actualGrams,r.actualCount)).collect(Collectors.joining(" / ")),
+                            14,false).setTextColor(requireContext().getColor(R.color.pink_text));
+                    if (e.timed || e.load!=Load.ASSISTED && e.load!=Load.BODY) {
+                        int best=history.stream().filter(p -> p.endedAt<=w.startedAt && !p.id.equals(w.id))
+                                .flatMap(p -> p.entries.stream()).filter(x -> x.load==e.load && x.timed==e.timed && x.exerciseId.equals(e.exerciseId))
+                                .flatMap(x -> x.sets.stream()).filter(r -> !r.warmup && r.status==Status.DONE && (e.timed || r.actualGrams!=null))
+                                .mapToInt(r -> e.timed?r.actualCount:r.actualGrams).max().orElse(-1);
+                        if (best>=0 && rows.stream().anyMatch(r -> e.timed?r.actualCount>best:r.actualGrams!=null && r.actualGrams>best))
+                            label(box,e.timed?"刷新最长时间纪录":"刷新重量纪录",16,true);
+                    }
+                }
+            });
+        }
+        button(page.actions,"看历史",true,() -> go(R.id.history,w.day,w.id));
+    }
+}

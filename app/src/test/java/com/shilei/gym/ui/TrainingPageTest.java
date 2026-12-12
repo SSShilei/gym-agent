@@ -45,6 +45,7 @@ public class TrainingPageTest {
         assertTrue("页面或数据未更新", ready.getAsBoolean());
     }
     private static TextView find(View view, String name) {
+        if (view.getVisibility()!=View.VISIBLE) return null;
         if (view instanceof TextView text && name.contentEquals(text.getText())) return text;
         if (view instanceof ViewGroup group) {
             for (int i=0; i<group.getChildCount(); i++) {
@@ -75,7 +76,7 @@ public class TrainingPageTest {
                 plan.entries.add(Training.entry(s,e.id,1,null,10,90));
                 Training.applyPlan(s,plan);
             });
-            waitFor(() -> find(root,"开始训练") != null);
+            waitFor(() -> gym.state().getValue().plan(day)!=null && find(root,"开始训练") != null);
             click("开始训练");
             waitFor(() -> find(root,"最小化") != null);
             click("完成");
@@ -97,6 +98,7 @@ public class TrainingPageTest {
             assertTrue(dialog.isShowing());
             assertTrue(find(dialog.getWindow().getDecorView(),"完成并保存").performClick());
             waitFor(() -> find(root,"查看本次训练") != null);
+            assertNotNull(find(root,"训练报告"));
             assertEquals(1,Training.history(gym.state().getValue()).size());
             click("查看本次训练");
             assertNotNull(find(root,"训练详情"));
@@ -149,6 +151,86 @@ public class TrainingPageTest {
             assertEquals(2,after.entries.get(1).sets.size());
         }
     }
+    private void sheetClick(String name) {
+        Dialog dialog=ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        TextView option=find(dialog.getWindow().getDecorView(),name);
+        assertNotNull(name,option);
+        assertTrue(name,option.performClick());
+        draw();
+    }
+
+    @Test @Config(qualifiers="w320dp-h680dp-night")
+    public void emptyFreeTabPersistsAndSupportsUndoAndEarlyFinish() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity=controller.get();
+            root=activity.getWindow().getDecorView();
+            GymViewModel gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> find(root,"开始训练")!=null);
+            click("开始训练");
+            click("其他");
+            assertFalse(find(root,"下一步 · 0 项").isEnabled());
+            click("核心");
+            click("添加");
+            waitFor(() -> find(root,"下一步 · 1 项")!=null);
+            click("练背日");
+            assertNotNull(find(root,"下一步 · 4 项"));
+            click("其他");
+            click("下一步 · 1 项");
+            click("开始训练");
+            waitFor(() -> gym.state().getValue().active()!=null && find(root,"完成")!=null);
+            assertTrue(gym.state().getValue().plans.isEmpty());
+            assertEquals("自由训练",gym.state().getValue().active().snapshot.title);
+            click("完成");
+            waitFor(() -> gym.state().getValue().active().lastSetId!=null);
+            click("撤销此项");
+            sheetClick("撤销上一组");
+            waitFor(() -> gym.state().getValue().active().lastSetId==null);
+            assertNull(gym.state().getValue().active().rest);
+            click("全表");
+            click("专注");
+            click("完成");
+            waitFor(() -> gym.state().getValue().active().lastSetId!=null);
+            click("撤销此项");
+            sheetClick("撤下此项剩余组");
+            waitFor(() -> find(root,"恢复撤下的组")!=null);
+            click("恢复撤下的组");
+            waitFor(() -> find(root,"完成")!=null);
+            click("提前完成");
+            sheetClick("完成并保存");
+            waitFor(() -> find(root,"训练报告")!=null);
+            Session w=Training.history(gym.state().getValue()).get(0);
+            assertEquals(Status.DONE,w.entries.get(0).sets.get(0).status);
+            assertEquals(Status.SKIPPED,w.entries.get(0).sets.get(1).status);
+        }
+    }
+
+    @Test public void planTabsAndFavoriteWorkOffline() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity=controller.get();
+            root=activity.getWindow().getDecorView();
+            GymViewModel gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> gym.state().getValue()!=null);
+            activity.findViewById(com.shilei.gym.R.id.week).performClick();
+            waitFor(() -> find(root,"周期排课")!=null);
+            click("模板");
+            click("预览排课");
+            sheetClick("确认排课");
+            waitFor(() -> gym.state().getValue().plan(LocalDate.now().toString())!=null);
+            click("动作库");
+            click("胸部");
+            click("收藏");
+            assertNotNull(find(root,"无匹配动作，请检查筛选或器械设置。"));
+            click("收藏");
+            var list=(androidx.recyclerview.widget.RecyclerView)root.findViewById(com.shilei.gym.R.id.list);
+            assertTrue(find(list.getChildAt(2),"收藏").performClick());
+            waitFor(() -> gym.state().getValue().favorites.size()==1);
+            click("收藏");
+            assertNotNull(find(root,"已收藏"));
+        }
+    }
+
     @Test public void comparisonRequiresMatchingLoadAndExcludesWarmups() {
         State s = new State();
         String exercise = Training.exercises(s).get(0).id;
