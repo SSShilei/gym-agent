@@ -12,6 +12,12 @@ android {
         targetSdk 36
         versionCode 1
         versionName '0.1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += ["room.schemaLocation": "$projectDir/schemas".toString()]
+            }
+        }
     }
 
     buildTypes {
@@ -26,9 +32,11 @@ android {
     }
 
     compileOptions {
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    testOptions.unitTests.includeAndroidResources = true
 }
 
 dependencies {
@@ -41,5 +49,16 @@ dependencies {
     implementation libs.lifecycle.livedata
     implementation libs.room.runtime
     annotationProcessor libs.room.compiler
+    coreLibraryDesugaring libs.desugar
+    implementation libs.gson
+    implementation libs.okhttp.client
+    implementation libs.okhttp.sse
+    implementation libs.camera.camera2
+    implementation libs.camera.lifecycle
+    implementation libs.camera.view
+    implementation libs.recyclerview
     testImplementation libs.junit
+    testImplementation libs.robolectric
+    androidTestImplementation libs.test.runner
+    androidTestImplementation libs.test.junit
 }
