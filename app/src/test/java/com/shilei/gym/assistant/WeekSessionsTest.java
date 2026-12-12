@@ -59,7 +59,7 @@ public class WeekSessionsTest {
         Draft d = p.blank(v.header().answers, v.header().zone);
         for (int i : new int[] {0, 2}) {
             d.plans[i] = p.newPlan(i);
-            d.plans[i].entries.add(p.entry("push-up", 3, 8, 10, 60, null));
+            d.plans[i].entries.add(p.entry(i, "push-up", 3, 8, 10, 60, null));
         }
         return d;
     }
@@ -101,7 +101,7 @@ public class WeekSessionsTest {
         View v = form();
         View first = preview(v, manual(v));
         Draft changed = WeekPlanner.derive(first.draft());
-        changed.plans[2].entries.add(planner(first).entry("push-up", 1, 5, 8, 45, null));
+        changed.plans[2].entries.add(planner(first).entry(2, "push-up", 1, 5, 8, 45, null));
         View latest = preview(first, changed);
         assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, first));
         State saved = sessions.applyWeek(state, latest);
@@ -211,6 +211,104 @@ public class WeekSessionsTest {
         });
         assertThrows(IllegalArgumentException.class, () -> planner(reviewed));
         assertEquals(2, repo.read().plan("2026-12-30").entries.size());
+    }
+
+    @Test public void elapsedUntrainedAndAbandonedDaysStayLockedWithoutUsingTargets() {
+        state = repo.write(state, s -> {
+            for (String date : List.of("2026-12-28", "2026-12-29")) {
+                Plan p = Training.editPlan(s, date);
+                p.entries.add(Training.entry(s, "push-up", 2, null, 10, 60));
+                Training.applyPlan(s, p);
+            }
+            Training.Time time = new Training.Time(clock.millis() + 86400000L, 1000, 1, "UTC");
+            Session started = Training.start(s, s.plan("2026-12-29"), time);
+            Training.abandon(s, started.id, time);
+        });
+        View v = answer(form(), new Answer(STYLE, "胸、背、肩、腿分日"));
+        WeekPlanner p = new WeekPlanner(state, v.survey(), Clock.offset(clock, Duration.ofDays(1)));
+        Draft d = p.blank(v.header().answers, v.header().zone);
+        assertEquals(0, p.planned(d));
+        assertTrue(p.locked.containsAll(List.of(0, 1)));
+        assertTrue(p.missing(d).contains("胸部"));
+        WeekProtocol.Input request = p.input(d, null, null);
+        assertEquals(2, request.remaining());
+        assertEquals(Set.of(2, 4), request.editable().keySet());
+    }
+
+    @Test public void venuesStayLocalAndOnlyRemainingGroupsAreScheduled() {
+        Venue home = new Venue();
+        home.name = "私有地址甲";
+        home.profile = Training.profile(state);
+        home.profile.gear.forEach(g -> g.enabled = "徒手".equals(g.name));
+        Venue gym = new Venue();
+        gym.name = "私有地址乙";
+        gym.profile = Training.profile(state);
+        gym.profile.gear.forEach(g -> g.enabled = "哑铃".equals(g.name));
+        state = repo.write(state, s -> {
+            com.shilei.gym.training.Equipment.save(s, home);
+            com.shilei.gym.training.Equipment.save(s, gym);
+            com.shilei.gym.training.Equipment.activate(s, home.id);
+            Plan p = Training.editPlan(s, "2026-12-28");
+            p.entries.add(Training.entry(s, "push-up", 3, null, 10, 75));
+            Training.applyPlan(s, p);
+            Training.Time time = new Training.Time(clock.millis(), 1000, 1, "UTC");
+            Session started = Training.start(s, p, time);
+            Training.complete(s, started.id, started.focusSetId, null, 9, time);
+            Training.finish(s, started.id, true, time);
+        });
+        Answer schedule = new Answer(AVAILABILITY, "4");
+        schedule.days.addAll(Arrays.asList(0, 1, 2, 4));
+        schedule.required.add(2);
+        View v = answer(form(), schedule);
+        Answer gear = new Answer(EQUIPMENT);
+        gear.items.addAll(Arrays.asList("徒手", "哑铃"));
+        gear.overrides.put(1, WeekVenues.PREFIX + home.id);
+        gear.overrides.put(2, WeekVenues.PREFIX + gym.id);
+        gear.overrides.put(4, WeekVenues.PREFIX + home.id);
+        v = answer(v, gear);
+        v = answer(v, new Answer(STYLE, "胸、背、肩、腿分日"));
+        WeekPlanner p = planner(v);
+        Draft d = p.blank(v.header().answers, v.header().zone);
+        WeekProtocol.Input in = p.input(d, null, null);
+        assertEquals(3, in.remaining());
+        assertFalse(in.editable().containsKey(0));
+        assertEquals("肩部", in.editable().get(2).focus());
+        assertEquals(Set.of("哑铃"), in.editable().get(2).gear());
+        assertEquals(Set.of("徒手"), in.editable().get(4).gear());
+        assertEquals(Set.of(1, 2, 4), in.required());
+        String wire = CoachTask.JSON.toJson(in);
+        assertFalse(wire.contains("私有地址") || wire.contains(gym.id) || wire.contains(home.id));
+        Map<Integer,List<WeekProtocol.Item>> response = new TreeMap<>();
+        for (int index : in.required()) {
+            WeekProtocol.Day day = in.editable().get(index);
+            String code = in.choices().entrySet().stream().filter(e -> e.getValue().muscle().equals(day.focus())
+                    && day.gear().contains(e.getValue().gear())).findFirst().get().getKey();
+            response.put(index, List.of(new WeekProtocol.Item(code, 2, 8, 10, 45)));
+        }
+        p.expand(d, response);
+        assertTrue(p.missing(d).isEmpty());
+        assertEquals("肩部", p.input(d, 2, null).editable().get(2).focus());
+        Draft duplicate = WeekPlanner.derive(d);
+        duplicate.plans[4].entries.clear();
+        duplicate.plans[4].entries.add(p.entry(4, "push-up", 2, 8, 10, 45, null));
+        assertThrows(IllegalArgumentException.class, () -> p.validate(duplicate));
+        State result = sessions.applyWeek(state, preview(v, d));
+        assertEquals(gym.id, result.plan("2026-12-30").venueId);
+        assertEquals(home.id, result.plan("2027-01-01").venueId);
+        assertEquals("练肩日", result.plan("2026-12-30").title);
+        assertEquals(state.plan("2026-12-28").id, result.plan("2026-12-28").id);
+        assertTrue(State.require(result.venues, home.id).active);
+    }
+
+    @Test public void fourSplitDoesNotRelaxUnreachableShoulderDayOrLeakUnselectedGear() {
+        Answer days = new Answer(AVAILABILITY, "4");
+        days.days.addAll(Arrays.asList(0, 1, 2, 3));
+        View v = answer(form(), days);
+        v = answer(v, new Answer(STYLE, "胸、背、肩、腿分日"));
+        WeekPlanner p = planner(v);
+        Draft d = p.blank(v.header().answers, v.header().zone);
+        assertThrows(IllegalArgumentException.class, () -> p.input(d, null, null));
+        assertTrue(repo.read().plans.isEmpty());
     }
 
     @Test public void fullAndSingleDayProtocolUseOnlyWhitelistedInputs() {

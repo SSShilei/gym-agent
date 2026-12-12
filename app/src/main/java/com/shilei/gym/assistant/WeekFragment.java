@@ -226,11 +226,32 @@ public final class WeekFragment extends ToolsFragment {
         for (Map.Entry<Integer,String> override : a.overrides.entrySet()) {
             String detail = override.getValue();
             if (a.key == EXISTING) detail = "移至" + DAYS[Integer.parseInt(detail)];
+            if (a.key == EQUIPMENT) detail = WeekVenues.name(seen, detail);
             value += "\n" + DAYS[override.getKey()] + " · " + detail;
         }
         return value;
     }
-    private void submit(Answer answer) { vm.answer(session, answer, summary(answer)); }
+    private void submit(Answer answer) {
+        vm.answer(session, answer, answer.key == EQUIPMENT
+                ? "已核对器械与每日场地 · " + String.join("、", answer.items) : summary(answer));
+    }
+
+    private void preferences(Key key) {
+        Map<String,Set<Integer>> hints = new LinkedHashMap<>();
+        for (int i = 0; i < 7; i++) {
+            CoachTask scope = new CoachTask();
+            scope.day = session.survey().date(i).toString();
+            for (Preference p : scope.preferences(seen)) {
+                String label;
+                if (key == GOAL && "goal".equals(p.key) && GOAL.choices.contains(p.value)) label = p.value;
+                else if (key == EQUIPMENT && "venue".equals(p.key))
+                    label = WeekVenues.name(seen, WeekVenues.PREFIX + p.value);
+                else continue;
+                hints.computeIfAbsent(label, ignored -> new TreeSet<>()).add(i);
+            }
+        }
+        hints.forEach((label, days) -> info("长期偏好 · " + names(days) + " · " + label + "\n仅供参考，请自行选择。"));
+    }
 
     private void question(Key key) {
         int total = conflicts().isEmpty() ? 8 : 9;
@@ -238,6 +259,7 @@ public final class WeekFragment extends ToolsFragment {
         heading(key.prompt);
         Answer old = session.survey().get(key);
         if (old != null) info("原答案  " + summary(old));
+        if (key == GOAL || key == EQUIPMENT) preferences(key);
         switch (key) {
             case WEEK -> {
                 LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -295,6 +317,7 @@ public final class WeekFragment extends ToolsFragment {
             }
             case EQUIPMENT, EXCLUSIONS -> equipment(key, old);
             case STYLE -> {
+                text("四分化按每天首个动作确定主练部位。已有安排优先，新排日期先覆盖未练部位。");
                 for (String s : key.choices) {
                     if ("自定义安排".equals(s) || "沿用模板".equals(s)) continue;
                     button(s, false, () -> submit(new Answer(key, s)));
@@ -346,20 +369,24 @@ public final class WeekFragment extends ToolsFragment {
     private void equipment(Key key, Answer old) {
         boolean gear = key == EQUIPMENT;
         Map<String,CheckBox> boxes = new LinkedHashMap<>();
-        Set<String> available = new LinkedHashSet<>();
-        for (Exercise x : Training.search(seen, "", "", ""))
-            if (seen.exercises.stream().noneMatch(e -> e.id.equals(x.id))) available.add(x.equipment);
+        Set<String> available = WeekVenues.available(seen);
+        Map<Integer,Spinner> locations = new TreeMap<>();
+        List<String> codes = new ArrayList<>(Arrays.asList("", "徒手"));
+        List<String> names = new ArrayList<>(Arrays.asList("按当前场地", "仅徒手"));
+        for (Venue venue : seen.venues) {
+            codes.add(WeekVenues.PREFIX + venue.id);
+            names.add(venue.name + (venue.active ? " · 当前" : ""));
+        }
         for (String name : available)
             boxes.put(name, add(checkbox(name, old == null ? gear : old.items.contains(name))));
         Answer a = new Answer(key);
         if (gear) {
-            text("按当前场地可用器械筛选。居家日只用徒手。");
+            text("可勾选多个场地的器械。每天仅使用对应场地已启用的器械。场地名称只保留在本机。");
             for (int i : session.survey().get(AVAILABILITY).days) {
-                CheckBox home = add(checkbox(day(i) + " · 居家徒手", old != null && old.overrides.containsKey(i)));
-                if (home.isChecked()) a.overrides.put(i, "徒手");
-                home.setOnCheckedChangeListener((button, checked) -> {
-                    if (checked) a.overrides.put(i, "徒手"); else a.overrides.remove(i);
-                });
+                text(day(i) + " · 场地");
+                Spinner field = spinner(names, null);
+                field.setSelection(Math.max(0, codes.indexOf(old == null ? "" : old.overrides.get(i))));
+                locations.put(i, field);
             }
         } else {
             List<Exercise> all = Training.exercises(new State());
@@ -386,6 +413,11 @@ public final class WeekFragment extends ToolsFragment {
             button("没有排除项", false, () -> submit(new Answer(EXCLUSIONS)));
         }
         button(gear ? "保存器械" : "保存排除项", true, () -> {
+            locations.forEach((i, spinner) -> {
+                String code = codes.get(spinner.getSelectedItemPosition());
+                if (code.isEmpty()) code = WeekVenues.current(seen);
+                if (!code.isEmpty()) a.overrides.put(i, code);
+            });
             boxes.forEach((id, box) -> { if (box.isChecked()) a.items.add(id); else a.items.remove(id); });
             submit(a);
         });
@@ -424,8 +456,9 @@ public final class WeekFragment extends ToolsFragment {
         safely(() -> {
             WeekPlanner p = planner();
             Draft d = p.blank(session.header().answers, session.header().zone);
-            for (int i : p.editable)
-                text(day(i) + " · 最多 " + p.limits[i] + " 分钟（含长期偏好限制）");
+            for (int i : p.editable) if (session.survey().get(AVAILABILITY).days.contains(i))
+                text(day(i) + " · " + p.venue(i) + "\n最多 " + p.limits[i] + " 分钟（含长期偏好限制）"
+                        + " · " + String.join("、", p.gear(d, i)));
             if (p.planned(d) == d.target) {
                 button("保留的训练已足够 · 直接预览", true,
                         () -> vm.save(session, p, d, "本地预览，未发起请求"));
@@ -517,11 +550,14 @@ public final class WeekFragment extends ToolsFragment {
                 else if ("新增".equals(status)) added++; else replaced++;
                 if (old != null && plan == null) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
             }
-            heading(day(i) + " · " + (draft.applied && selected ? "已写入" : status));
+            heading(day(i) + " · " + status);
+            if (p.locked.contains(i) && !p.retainedTraining(i))
+                text("无计入本周目标的训练，保留原安排。");
             text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
             if (draft.applied || !p.editable.contains(i)) continue;
             if (selected && old != null) info("原安排\n" + describe(old));
             if (selected && plan != null) {
+                text("训练场地 · " + p.venue(i));
                 try { text("预计 " + (p.seconds(draft, i) + 59) / 60 + " 分钟 · 上限 " + p.limit(draft, i) + " 分钟"); }
                 catch (RuntimeException error) { text("请检查组数、器械和热身设置"); }
             }
@@ -535,13 +571,8 @@ public final class WeekFragment extends ToolsFragment {
             } else text("换日两端一起写入，修改请返回条件核对。");
         }
         if (draft.applied) return;
-        if (session.survey().value(STYLE).contains("胸、背")) {
-            Set<String> missing = new LinkedHashSet<>(Arrays.asList("胸部", "背部", "肩部", "腿部"));
-            for (int i = 0; i < 7; i++) {
-                Plan plan = draft.selected.contains(i) ? draft.plans[i] : seen.plan(p.day(i));
-                if (plan != null) for (Entry entry : plan.entries) for (Exercise x : Training.exercises(new State()))
-                    if (x.id.equals(entry.exerciseId)) missing.remove(x.muscle);
-            }
+        if (p.split()) {
+            Set<String> missing = p.missing(draft);
             if (!missing.isEmpty()) info("本周未排部位 · " + String.join("、", missing));
         }
         String explanation = "本周按" + session.survey().value(STYLE) + "安排，保留已锁定及未授权修改的日期。"
@@ -642,12 +673,12 @@ public final class WeekFragment extends ToolsFragment {
                         revise(p, d, index, next -> {
                             Integer grams = load == null || load.length() == 0 ? null :
                                     new BigDecimal(load.getText().toString()).movePointRight(3).intValueExact();
-                            Entry edited = p.entry(x.id, value(sets), value(min), value(max), value(pause), grams);
+                            Entry edited = p.entry(index, x.id, value(sets), value(min), value(max), value(pause), grams);
                             if (next.plans[index] == null) next.plans[index] = p.newPlan(index);
                             List<Entry> entries = next.plans[index].entries;
                             if (old == null) entries.add(edited);
                             else entries.set(entries.indexOf(State.require(entries, old.id)), edited);
-                            Training.validatePlan(seen, next.plans[index]);
+                            Training.validatePlan(WeekVenues.at(seen, next.plans[index].venueId), next.plans[index]);
                         }, "更新 " + x.name));
         if (old != null) dialog.setNeutralButton("移除", (dialog1, which) -> revise(p, d, index, next -> {
             next.plans[index].entries.removeIf(e -> e.id.equals(old.id));
