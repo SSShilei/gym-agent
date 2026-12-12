@@ -60,6 +60,7 @@ public final class Training {
         for (Gear g : p.gear) g.levels = new ArrayList<>(new TreeSet<>(g.levels));
         p.warmupPercent = new ArrayList<>(new TreeSet<>(p.warmupPercent));
         p.revision++;
+        Equipment.syncInactive(s, p);
         s.profiles.clear();
         s.profiles.add(p);
         Venue venue = Equipment.current(s);
@@ -84,6 +85,7 @@ public final class Training {
             return;
         }
         check(e.revision == 1, "自建动作已不存在");
+        Equipment.syncInactive(s, profile(s));
         s.exercises.add(e);
     }
 
@@ -423,6 +425,7 @@ public final class Training {
         Session w = active(s, sessionId);
         Entry old = State.require(w.entries, entryId);
         Entry next = describe(s, exerciseId);
+        checkFrozen(w, next.equipment);
         next.sourceId = old.sourceId;
         next.supersetId = old.supersetId;
         checkValues(next, null, count);

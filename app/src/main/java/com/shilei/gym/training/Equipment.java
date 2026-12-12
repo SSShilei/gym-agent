@@ -56,6 +56,9 @@ public final class Equipment {
     public static List<Exercise> alternatives(State s, Entry entry, Set<String> excluded) {
         List<Exercise> options = Training.search(s, "", "", "");
         Exercise original = State.require(Training.exercises(s), entry.exerciseId);
+        Session active = s.active();
+        if (active != null && active.frozenProfile != null && active.entries.stream().anyMatch(e -> e.id.equals(entry.id)))
+            options.removeIf(x -> !available(active.frozenProfile, x.equipment));
         options.removeIf(x -> x.id.equals(entry.exerciseId) || excluded.contains(x.id)
                 || excluded.contains(x.equipment));
         List<String> preferred = entry.alternatives == null ? Collections.emptyList() : entry.alternatives;
@@ -118,6 +121,26 @@ public final class Equipment {
         return new Plates(result, reachable.lowerKey(grams), reachable.higherKey(grams), reachable.containsKey(grams));
     }
 
+    /** New gear is local to the edited venue. Other venues get a disabled, independent copy. */
+    private static boolean completeProfile(Profile target, Profile known) {
+        Set<String> names = new HashSet<>();
+        for (Gear g : target.gear) names.add(g.name);
+        List<Gear> missing = new ArrayList<>();
+        for (Gear g : known.gear) if (names.add(g.name)) {
+            Gear copy = Training.copy(g, Gear.class);
+            copy.enabled = false;
+            missing.add(copy);
+        }
+        check(names.size() <= 200, "器械数量过多");
+        target.gear.addAll(missing);
+        return !missing.isEmpty();
+    }
+
+    static void syncInactive(State state, Profile known) {
+        for (Venue v : state.venues)
+            if (!v.active && completeProfile(v.profile, known)) v.revision++;
+    }
+
     static void validate(State s, Venue venue) {
         inventory(venue);
         check(venue.name != null && !venue.name.trim().isEmpty() && venue.name.length() <= 100, "场地名称无效");
@@ -128,6 +151,7 @@ public final class Equipment {
 
     public static void save(State s, Venue venue) {
         Venue next = Training.copy(venue, Venue.class);
+        completeProfile(next.profile, Training.profile(s));
         validate(s, next);
         for (int i = 0; i < s.venues.size(); i++) {
             Venue current = s.venues.get(i);
@@ -193,6 +217,8 @@ public final class Equipment {
             State.require(library, f.exerciseId);
             check(exercises.add(f.exerciseId), "动作收藏重复");
         }
+        // Older V2 datasets may predate synchronization. Repair the detached import, not session snapshots.
+        syncInactive(s, Training.profile(s));
         boolean active = false;
         for (Venue venue : s.venues) {
             item(venue, ids);
@@ -211,8 +237,9 @@ public final class Equipment {
 
     public static void activate(State s, String venueId) {
         Venue venue = State.require(s.venues, venueId);
-        validate(s, venue);
         check(s.active() == null, "请先结束当前训练再切换场地");
+        completeProfile(venue.profile, Training.profile(s));
+        validate(s, venue);
         if (current(s) == null && !s.profiles.isEmpty()) {
             Venue old = new Venue();
             old.name = "默认场地";
