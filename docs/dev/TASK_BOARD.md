@@ -1,6 +1,6 @@
 # 首版开发与验收看板
 
-截至 2026-12-13，已交付本地 Debug 试用包。真实设备、模型和发布条件仍需验证。以下结果区分模块测试、合并后全量测试和未执行的实测。
+截至 2026-12-13，Debug 试用包已安装，Android 17 真机的 4 项仪器测试通过。真实模型、其他系统版本和完整发布条件仍需验证。
 
 ## 开发进度
 
@@ -25,8 +25,23 @@
 
 - 第一条命令成功，91 个任务执行。JUnit 报告共 58 项，0 失败、0 错误、0 跳过。核心 10 项，应用 48 项。应用包括训练 10、身体 2、饮食 5、视觉协议 4、教练协议 9、草案集成 5、Room 5、跨模块 2、训练 UI 3、身体饮食与工具 UI 3。涉及 Android 的本地用例运行于 Robolectric API 34。
 - Lint 为 0 错误、9 警告，均为 Gradle、AGP 或依赖可更新提示。构建另有 Gradle 和旧系统兼容 API 的弃用提示。调试 APK 和设备测试 APK 均已构建。应用包位于 app/build/outputs/apk/debug/app-debug.apk。apksigner verify --verbose 验证 v2 签名成功，aapt dump badging 确认 com.shilei.gym.debug、versionCode 2、API 24 至目标 36。业务权限为相机和联网。
-- 第二条命令未通过。离线尝试缺少设备测试插件，联网补齐构建依赖后重试得到 No connected devices。adb devices 为空，未安装 Android 模拟器和系统镜像。构建测试 APK 不代表在设备上通过。
+- 首次执行第二条命令时没有连接设备。接入手机后使用已安装的调试包和独立测试包，直接运行 AndroidJUnitRunner，结果见下节。
 - 独立代码审查与复验已完成。修复过大单行记录、凭据操作乱序、导入条目 ID 校验、旧偏好覆盖、旧任务误清理、恢复后预算与工具 ID、休息编辑丢输入、逐条修复禁用器械、跨午夜日期、弹窗生命周期与旧版导航栏对比度。测试使用合成记录和固定响应。未修改参考项目。
+
+## 2026-12-13 真机回归
+
+Android 17（API 37），1080 × 2376，逻辑密度 480 dpi。主应用 0.1.0-debug，versionCode 2。独立安装应用和测试包后执行以下命令。运行器会重启应用进程，进行中的未提交输入可能丢失，应先退出编辑。
+
+~~~powershell
+adb shell am instrument -w -e class com.shilei.gym.OfflineFlowTest,com.shilei.gym.DeviceUiTest com.shilei.gym.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am start -W -n com.shilei.gym.debug/com.shilei.gym.MainActivity
+.\gradlew.bat :agent-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --offline --rerun-tasks --continue -q
+~~~
+
+- 真机返回 OK (4 tests)，耗时 6.171 秒。两项共享用例在随机命名的 Room 测试库上验证重复动作替换、重新打开数据库、合成跨日与重启时钟、重复确认、餐次、测量、备份往返及损坏文件拒绝。
+- 新增两项真机页面用例。启动 Activity 前注入内存 Room 库，切换四个底栏入口并打开记餐入口。用合成计划开练、编辑重量和次数、完成一组，重建 Activity、最小化、继续，核对场次 ID 和休息对应的组 ID。未向正常业务库添加测试记录。
+- 测试后正常首页冷启动成功，单次 TotalTime 为 393 毫秒，原有计划入口可见。本地 58 项全部通过，两项共享用例在本地和手机各运行一次。Lint 为 0 错误、9 条版本更新提示。
+- 本轮没有切换系统网络、锁屏、重启设备、强制回收训练中进程或调用真实模型。页面用例通过 View 点击和赋值执行，未测试实体触控、输入法遮挡或相机实拍。
 
 ## 交付检查
 
