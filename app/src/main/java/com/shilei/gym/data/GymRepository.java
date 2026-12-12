@@ -18,10 +18,39 @@ public final class GymRepository {
     public State write(State seen, Consumer<State> action) {
         return transaction(Objects.requireNonNull(seen), Objects.requireNonNull(action), null);
     }
+    /** A lost UI acknowledgement may retry against an older version, never another dataset. */
+    public State confirm(State seen, String kind, String id, Consumer<State> action) {
+        return db.runInTransaction(() -> {
+            State latest = read();
+            if (!seen.dataset.equals(latest.dataset)) throw new IllegalStateException("数据集已变化");
+            if (latest.local(kind, id) != null) return latest;
+            return write(seen, s -> {
+                action.accept(s);
+                if (s.local(kind, id) == null) throw new IllegalStateException("提交缺少回执");
+            });
+        });
+    }
     public State replace(State seen, State restored) {
         return transaction(Objects.requireNonNull(seen), null, Objects.requireNonNull(restored));
     }
     public List<WorkFact> recent(String exercise, long since) { return dao.recent(exercise, since); }
+
+    /** A checkpoint is local-only and must not invalidate its own source revision. */
+    public void checkpoint(State seen, Local task, java.util.function.BooleanSupplier valid) {
+        db.runInTransaction(() -> {
+            List<GymRow> rows = dao.rows();
+            State current = decode(rows);
+            if (!valid.getAsBoolean() || !current.dataset.equals(seen.dataset) || current.version != seen.version)
+                throw new IllegalStateException("来源记录已变更");
+            current.local.removeIf(l -> "coachTask".equals(l.kind));
+            if (task != null) {
+                if (!"coachTask".equals(task.kind)) throw new IllegalArgumentException();
+                current.local.add(task);
+            }
+            persist(rows, current);
+            if (!valid.getAsBoolean()) throw new IllegalStateException("任务已取消");
+        });
+    }
 
     private State transaction(State seen, Consumer<State> action, State restored) {
         return db.runInTransaction(() -> {
@@ -37,6 +66,8 @@ public final class GymRepository {
             }
             if (action != null) {
                 action.accept(current);
+                current.local.removeIf(l -> "coachTask".equals(l.kind)
+                        || (l.expiresAt > 0 && l.expiresAt <= System.currentTimeMillis()));
                 current.version++;
             }
             if (rows.isEmpty() || seen != null) persist(rows, current);
