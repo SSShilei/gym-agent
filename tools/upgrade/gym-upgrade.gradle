@@ -1,0 +1,14 @@
+// Opt-in verification only. Use the very same init script with both source trees.
+def fixture = gradle.startParameter.initScripts.find { it.name == 'gym-upgrade.gradle' }.canonicalFile.parentFile
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        project.androidComponents.finalizeDsl { cfg ->
+            if (!(cfg.defaultConfig.versionCode in [2, 3])) {
+                throw new GradleException("This fixture requires the V1 or V2 project.")
+            }
+            cfg.buildTypes.getByName("debug").applicationIdSuffix = ".v2verify"
+            cfg.sourceSets.getByName("debug").res.srcDir(new File(fixture, "res"))
+            cfg.sourceSets.getByName("androidTest").java.srcDir(new File(fixture, "verify" + cfg.defaultConfig.versionCode))
+        }
+    }
+}
