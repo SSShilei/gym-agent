@@ -62,6 +62,11 @@ public final class Training {
         p.revision++;
         s.profiles.clear();
         s.profiles.add(p);
+        Venue venue = Equipment.current(s);
+        if (venue != null) {
+            venue.profile = copy(p, Profile.class);
+            venue.revision++;
+        }
     }
 
     public static void saveExercise(State s, Exercise input) {
@@ -116,7 +121,7 @@ public final class Training {
         return e;
     }
 
-    private static int snap(Gear gear, int desired) {
+    static int snap(Gear gear, int desired) {
         if (gear.levels.isEmpty()) {
             if (gear.stepGrams == 0) return -1;
             return gear.minGrams + Math.max(0, desired - gear.minGrams) / gear.stepGrams * gear.stepGrams;
@@ -300,6 +305,8 @@ public final class Training {
 
     static Session begin(State s, Plan p, Time time, Integer weightGrams) {
         validatePlan(s, p);
+        Venue venue = Equipment.current(s);
+        check(p.venueId == null || venue != null && p.venueId.equals(venue.id), "请切换到计划指定的场地");
         Workout.weigh(s, time, weightGrams);
         Session w = new Session();
         w.frozenProfile = profile(s);
@@ -307,6 +314,7 @@ public final class Training {
         w.startedAt = time.wall;
         w.zone = time.zone;
         w.snapshot = copy(p, Plan.class);
+        if (venue != null) w.snapshot.venueId = venue.id;
         for (Entry original : p.entries) {
             Entry e = copy(original, Entry.class);
             e.sourceId = original.id;
@@ -498,6 +506,7 @@ public final class Training {
         check(pending.isEmpty() || skipRemaining, "请确认是否跳过剩余组");
         for (SetRow row : pending) row.status = Status.SKIPPED;
         end(w, Phase.COMPLETED, now);
+        Planning.advance(s, w);
         return w;
     }
 
@@ -534,6 +543,8 @@ public final class Training {
     public static void validateBackup(State s) {
         try {
             TrainingChecks.checkBackup(s);
+            Planning.checkBackup(s);
+            Equipment.checkBackup(s);
         } catch (NullPointerException | java.time.DateTimeException malformed) {
             throw new IllegalArgumentException("备份中的训练记录不完整");
         }
