@@ -122,6 +122,7 @@ public final class Equipment {
         inventory(venue);
         check(venue.name != null && !venue.name.trim().isEmpty() && venue.name.length() <= 100, "场地名称无效");
         checkProfile(venue.profile);
+        if (!venue.plates.isEmpty()) loads(venue, gear(venue.profile, "杠铃"));
         for (Exercise exercise : Training.exercises(s)) gear(venue.profile, exercise.equipment);
     }
 
@@ -143,11 +144,43 @@ public final class Equipment {
         s.venues.add(next);
     }
 
+    /** Freeze reachable barbell loads for a session, leaving the editable venue profile intact. */
+    static Profile reachable(State s) {
+        Profile profile = Training.profile(s);
+        Venue venue = current(s);
+        if (venue == null || venue.plates.isEmpty()) return profile;
+        Gear bar = gear(profile, "杠铃");
+        bar.levels = loads(venue, bar);
+        bar.stepGrams = 0;
+        return profile;
+    }
+
+    private static List<Integer> loads(Venue v, Gear bar) {
+        TreeSet<Integer> all = new TreeSet<>();
+        all.add(v.barGrams);
+        for (Map.Entry<Integer,Integer> item : v.plates.entrySet()) {
+            for (int pair = 0; pair < item.getValue() / 2; pair++) {
+                for (int total : new ArrayList<>(all.descendingSet())) {
+                    int next = total + 2 * item.getKey();
+                    if (next <= 5_000_000) all.add(next);
+                }
+                check(all.size() <= 1000, "可达重量超过 1000 档，请减少杠片种类");
+            }
+        }
+        all.removeIf(n -> n < bar.minGrams || (!bar.levels.isEmpty() && !bar.levels.contains(n)));
+        return new ArrayList<>(all);
+    }
+
     public static List<String> conflicts(State s, String venueId) {
         Venue venue = State.require(s.venues, venueId);
         List<String> warnings = new ArrayList<>();
-        for (Plan p : s.plans) for (Entry e : p.entries)
+        List<Integer> weights = venue.plates.isEmpty() ? null : loads(venue, gear(venue.profile, "杠铃"));
+        for (Plan p : s.plans) for (Entry e : p.entries) {
             if (!available(venue.profile, e.equipment)) warnings.add(p.day + " · " + e.name);
+            else if ("杠铃".equals(e.equipment) && weights != null
+                    && e.sets.stream().anyMatch(r -> r.grams != null && !weights.contains(r.grams)))
+                warnings.add(p.day + " · " + e.name + " 杠片不足");
+        }
         return warnings;
     }
 

@@ -127,13 +127,18 @@ public final class Training {
             return gear.minGrams + Math.max(0, desired - gear.minGrams) / gear.stepGrams * gear.stepGrams;
         }
         TreeSet<Integer> available = new TreeSet<>(gear.levels);
+        available.removeIf(n -> n < gear.minGrams);
+        if (available.isEmpty()) return -1;
         Integer lower = available.floor(desired);
         return lower == null ? available.first() : lower;
     }
 
     /** Recalculate only pending auto rows. Never recreate a skipped suggestion. */
     public static void warmup(State s, Entry e) {
-        Profile p = profile(s);
+        warmup(Equipment.reachable(s), e);
+    }
+
+    private static void warmup(Profile p, Entry e) {
         Gear g = gear(p, e.equipment);
         Set<Integer> kept = new HashSet<>();
         List<SetRow> reusable = new ArrayList<>();
@@ -184,6 +189,7 @@ public final class Training {
         check(!history.isEmpty(), "还没有已完成的训练");
         plan.entries.clear();
         plan.source = "copy";
+        plan.templateId = plan.scheduleId = plan.rotationSlotId = plan.venueId = plan.title = null;
         for (Entry actual : history.get(0).entries) {
             // Copy every work target, including unfinished targets skipped on finish.
             if (actual.sets.stream().noneMatch(r -> !r.warmup)) continue;
@@ -307,9 +313,17 @@ public final class Training {
         validatePlan(s, p);
         Venue venue = Equipment.current(s);
         check(p.venueId == null || venue != null && p.venueId.equals(venue.id), "请切换到计划指定的场地");
+        Profile frozen = Equipment.reachable(s);
+        if (venue != null && !venue.plates.isEmpty()) for (Entry e : p.entries) {
+            if (!"杠铃".equals(e.equipment)) continue;
+            for (SetRow row : e.sets) {
+                check(row.grams == null || gear(frozen, e.equipment).levels.contains(row.grams),
+                        e.name + " 配片不可达，请先修改目标");
+            }
+        }
         Workout.weigh(s, time, weightGrams);
         Session w = new Session();
-        w.frozenProfile = profile(s);
+        w.frozenProfile = frozen;
         w.day = time.day();
         w.startedAt = time.wall;
         w.zone = time.zone;
@@ -456,7 +470,7 @@ public final class Training {
         r.restSeconds = target.restSeconds;
         r.edited = true;
         if (recalculate) {
-            warmup(s, e);
+            warmup(w.frozenProfile == null ? Equipment.reachable(s) : w.frozenProfile, e);
             if (e.id.equals(w.focusEntryId) && e.sets.stream().noneMatch(row -> row.id.equals(w.focusSetId)))
                 Workout.select(w, e);
         }

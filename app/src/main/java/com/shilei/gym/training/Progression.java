@@ -65,8 +65,12 @@ public final class Progression {
                 return keep(target, "递减组请手动调整", sessionId);
             if (log.status != Status.DONE || log.actualCount == null || !countsOnly && weight == null)
                 return keep(target, "缺组或实绩不完整", sessionId);
-            if (!Objects.equals(log.actualGrams, weight) || !Objects.equals(row.grams, weight))
+            if (!Objects.equals(log.actualGrams, weight) || row.grams != null && !Objects.equals(row.grams, weight))
                 return keep(target, "本次目标与实际重量档位不一致", sessionId);
+            if (row.grams == null && weight != null) {
+                row.grams = weight;
+                changed = true;
+            }
             if (target.targetScale != null) {
                 if (!target.targetScale.equals(log.effortScale) || log.effortHalf == null)
                     return keep(target, "缺少同量表的用力记录", sessionId);
@@ -97,7 +101,7 @@ public final class Progression {
             }
             reason = target.timed ? "达标，增加一秒" : "自重达标，增加一次";
         } else {
-            Integer next = Equipment.step(Training.profile(s), target.equipment, weight, 1);
+            Integer next = Equipment.step(Equipment.reachable(s), target.equipment, weight, 1);
             if (next == null) return keep(target, "没有下一可达档位", sessionId);
             for (SetRow row : planned) {
                 row.grams = next;
