@@ -29,6 +29,8 @@ public abstract class GymDatabase extends RoomDatabase {
         }
     };
 
+    /** Device UI tests inject an in-memory database and must not touch production files or alarms. */
+    public boolean persistent() { return "gym.db".equals(getOpenHelper().getDatabaseName()); }
     public abstract GymDao dao();
     private static GymDatabase instance;
 

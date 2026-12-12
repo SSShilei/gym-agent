@@ -103,10 +103,20 @@ public final class GymRepository {
                 throw new IllegalStateException("内容已更新，请刷新后再确认");
             if (restored != null) {
                 if (current.active() != null) throw new IllegalStateException("请先结束当前训练");
+                if (current.protection != seen.protection)
+                    throw new IllegalStateException("预览后会话有更新，请重新选择文件并核对");
                 ConversationStore.clear(dao, current.dataset);
                 restored.dataset = Models.id();
                 restored.version = 0;
                 restored.local.clear();
+                restored.protection = 0;
+                restored.conversationCount = 0;
+                for (String day : restored.startedDays) {
+                    Local marker = new Local();
+                    marker.kind = "started";
+                    marker.id = marker.day = day;
+                    restored.local.add(marker);
+                }
                 for (Session w : restored.sessions) {
                     if (w.phase != Phase.COMPLETED) throw new IllegalArgumentException("只能恢复已完成场次");
                     if (restored.local("started", w.day) != null) continue;
@@ -136,6 +146,7 @@ public final class GymRepository {
         boolean meta = false;
         for (GymRow r : rows) {
             switch (r.kind) {
+                case "protection" -> s.protection = Long.parseLong(r.json);
                 case "dataset" -> { s.dataset = r.id; s.version = Long.parseLong(r.json); meta = true; }
                 case "exercise" -> s.exercises.add(gson.fromJson(r.json, Exercise.class));
                 case "profile" -> s.profiles.add(gson.fromJson(r.json, Profile.class));
@@ -160,6 +171,7 @@ public final class GymRepository {
                 }
             }
         }
+        s.conversationCount = dao.conversationCount(s.dataset);
         if (!meta && !rows.isEmpty()) throw new IllegalStateException("缺少数据集信息");
         return s;
     }
@@ -171,6 +183,13 @@ public final class GymRepository {
         header.id = s.dataset;
         header.json = String.valueOf(s.version);
         next.put(key(header), header);
+        if (s.protection > 0) {
+            GymRow guard = new GymRow();
+            guard.kind = "protection";
+            guard.id = "local";
+            guard.json = String.valueOf(s.protection);
+            next.put(key(guard), guard);
+        }
         for (Exercise e : s.exercises) add(next, "exercise", e, null, null);
         for (Profile p : s.profiles) add(next, "profile", p, null, "profile");
         for (Plan p : s.plans) add(next, "plan", p, Objects.requireNonNull(p.day), "plan/" + p.day);

@@ -57,6 +57,7 @@ public final class ConversationStore {
         db.runInTransaction(() -> {
             check(dataset, id, expected);
             remove(dao, dataset, id);
+            protect();
         });
     }
 
@@ -81,8 +82,14 @@ public final class ConversationStore {
         return row;
     }
 
+    private void protect() {
+        dao.ensureProtection();
+        dao.bumpProtection();
+    }
+
     private void save(String dataset, String id, long expected, Conversation c) {
         remove(dao, dataset, id);
+        protect();
         c.thread.sequence = expected + 1;
         c.thread.id = id;
         dao.insert(bind(c.thread, dataset, id));
@@ -113,13 +120,13 @@ public final class ConversationStore {
             }
             Conversation c = check(now.dataset, id, expected);
             if (expected <= 0) throw new IllegalArgumentException("会话不存在");
-            State result = gym.write(seen, s -> apply.accept(s, c));
+            gym.write(seen, s -> apply.accept(s, c));
             save(now.dataset, id, expected, c);
             ReceiptRow receipt = new ReceiptRow();
             receipt.id = commitId;
             receipt.payload = fingerprint;
             dao.insert(bind(receipt, now.dataset, id));
-            return result;
+            return gym.read();
         });
     }
 }

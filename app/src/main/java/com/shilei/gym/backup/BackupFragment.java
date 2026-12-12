@@ -36,19 +36,19 @@ public final class BackupFragment extends ToolsFragment {
 
     @Override public void onViewCreated(@NonNull View view, Bundle state) {
         files = new ViewModelProvider(this).get(Files.class);
+        gym.refresh();
         heading("保管一份本地副本");
-        text("明文 JSON 包含计划、已完成训练、测量、餐次、自建项目、器械和确认偏好。请妥善保管。进行中与放弃的训练、密钥、图片和临时任务不会导出。");
+        text("明文 JSON 包含日期计划、开练日期、训练配置、模板与周期、场地、收藏、已完成训练、测量、目标、餐次、食谱、条码、自建项目、器械和确认偏好。请妥善保管。进行中与放弃的训练、密钥、图片和临时任务不会导出。");
         button("导出私人记录", true, () -> {
             State current = gym.state().getValue();
             if (current == null || files.busy) return;
-            confirm("导出明文文件", current.active() == null ? "请选择安全的保存位置。" :
-                    "本次训练还在进行，此次导出不会包含它。", "选择位置", () -> {
+            confirm("导出明文文件", BackupCodec.exclusions(current) + "请选择安全的保存位置。", "选择位置", () -> {
                 files.frozen = current;
                 export.launch("gym-" + LocalDate.now() + ".json");
             });
         });
         heading("从文件替换");
-        text("先核对内容并预览变化。确认后将整体替换本机数据，无法撤销。仅支持本应用导出的版本 1 文件，最大 8 MiB。");
+        text("先核对内容并预览变化。确认后将整体替换本机数据，无法撤销。支持本应用导出的版本 1 和 2 文件，最大 8 MiB。");
         button("选择备份并预览", false, () -> {
             State current = gym.state().getValue();
             if (current == null || files.busy) return;
