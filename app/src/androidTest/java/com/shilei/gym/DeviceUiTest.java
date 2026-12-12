@@ -102,6 +102,8 @@ public class DeviceUiTest {
         destination(R.id.settings);
         scenario.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
         destination(R.id.today);
+        scenario.onActivity(a -> ((androidx.recyclerview.widget.RecyclerView) a.findViewById(R.id.list))
+                .scrollToPosition(3));
         click("饮食日记");
         destination(R.id.diary);
         click("记一餐");
@@ -119,13 +121,13 @@ public class DeviceUiTest {
         await("isolated dataset", a -> state(a) != null && saved.dataset.equals(state(a).dataset));
         click("开始训练");
         destination(R.id.workout);
-        await("first working set", a -> a.findViewById(R.id.confirm_set) != null);
+        await("first working set", a -> a.findViewById(R.id.count) != null);
         scenario.onActivity(a -> {
             assertFalse(a.findViewById(R.id.tabs).isShown());
             ((EditText) a.findViewById(R.id.weight)).setText("32.5");
             ((EditText) a.findViewById(R.id.count)).setText("8");
-            assertTrue(a.findViewById(R.id.confirm_set).performClick());
         });
+        click("完成");
         await("rest started", a -> state(a).active() != null && state(a).active().rest != null);
         var session = repo.read().active();
         var first = session.entries.get(0).sets.get(0);

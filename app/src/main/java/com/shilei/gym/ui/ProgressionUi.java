@@ -117,6 +117,9 @@ final class ProgressionUi {
             page.label(editor.box, "依据 " + source.day + " 的实绩", 14, false);
         }
         page.label(editor.box, suggestion.reason(), 17, true);
+        if (Training.exercises(new State()).stream().anyMatch(x -> x.id.equals(target.exerciseId)))
+            page.button(editor.box, "请教练解释进阶依据", false, () ->
+                    com.shilei.gym.assistant.Insights.progression(page, seen, suggestion));
         List<Runnable> changes = new ArrayList<>();
         int i = 0;
         for (SetRow row : suggestion.entry().sets) if (!row.warmup) {
