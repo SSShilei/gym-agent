@@ -1,0 +1,287 @@
+package com.shilei.gym.assistant;
+
+import static com.shilei.gym.assistant.CoachTask.JSON;
+import static com.shilei.gym.assistant.WeekPlanner.check;
+import static com.shilei.gym.agent.WeekSurvey.Key.*;
+import static com.shilei.gym.data.Conversation.*;
+import com.shilei.gym.agent.WeekSurvey;
+import com.shilei.gym.agent.WeekSurvey.*;
+import com.shilei.gym.assistant.WeekPlanner.Draft;
+import com.shilei.gym.data.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.*;
+
+/** Persistent assistant sessions. No prompt, request, raw model response or credential is retained. */
+public final class WeekSessions {
+    static final AtomicBoolean BUSY = new AtomicBoolean();
+    public static boolean isRunning() { return BUSY.get(); }
+
+    static final class Header {
+        String title = "安排一周", zone, monday, current, run, status = "答题";
+        Key question = WEEK;
+        int schema = WeekSurvey.VERSION;
+        long created, updated, answers;
+        boolean archived;
+    }
+    static final class Run {
+        String id = Models.id(), status = "生成中", config = "single-1";
+        long version, consent, deadline;
+        int requests, prompt, completion, unknown;
+    }
+    record Message(String role, String text, String draftId, long consent) {}
+    record Summary(String id, long revision, Header header) {}
+    record View(String dataset, String id, long revision, Header header, WeekSurvey survey,
+                Draft draft, List<Message> messages, List<Draft> versions) {}
+
+    private final ConversationStore store;
+    private final Clock clock;
+    private final LongSupplier permission;
+
+    WeekSessions(GymDatabase db, Clock clock, LongSupplier permission) {
+        store = new ConversationStore(db);
+        this.clock = clock;
+        this.permission = permission;
+    }
+
+    private static Header header(Conversation c) {
+        return JSON.fromJson(c.thread.payload, Header.class);
+    }
+    private static WeekSurvey survey(Conversation c) {
+        List<Answer> list = new ArrayList<>();
+        for (AnswerRow row : c.answers) list.add(JSON.fromJson(row.payload, Answer.class));
+        return new WeekSurvey(list);
+    }
+    private static void append(Conversation c, String role, String text, Draft d) {
+        MessageRow message = new MessageRow();
+        message.payload = JSON.toJson(new Message(role, text, d == null ? null : d.id, d == null ? 0 : d.consent));
+        c.messages.add(message);
+    }
+    private void persist(Conversation c, Header h) {
+        h.updated = clock.millis();
+        c.thread.payload = JSON.toJson(h);
+    }
+    List<Summary> list(String dataset) {
+        List<Summary> result = new ArrayList<>();
+        for (ThreadRow row : store.list(dataset))
+            result.add(new Summary(row.id, row.sequence, JSON.fromJson(row.payload, Header.class)));
+        result.sort(Comparator.comparingLong((Summary row) -> row.header.updated).reversed());
+        return result;
+    }
+
+    View create(State s) {
+        String id = Models.id();
+        return view(store.edit(s.dataset, id, 0, c -> {
+            Header h = new Header();
+            h.zone = clock.getZone().getId();
+            h.created = clock.millis();
+            persist(c, h);
+            append(c, "教练", WEEK.prompt, null);
+        }));
+    }
+    View open(String dataset, String id) {
+        Conversation c = store.read(dataset, id);
+        check(c != null, "会话已删除");
+        if (header(c).run != null && !isRunning()) {
+            c = store.edit(dataset, id, c.thread.sequence, current ->
+                    stop(current, "上次请求未完成，原单次额度不再续用。请核对后重新发送。"));
+        }
+        return view(c);
+    }
+    private View view(Conversation c) {
+        Header h = header(c);
+        Draft draft = null;
+        List<Draft> versions = new ArrayList<>();
+        for (DraftRow row : c.drafts) {
+            Draft d = JSON.fromJson(row.payload, Draft.class);
+            if (d.consent != 0 && d.consent != permission.getAsLong()) continue;
+            versions.add(d);
+            if (row.id.equals(h.current)) draft = d;
+        }
+        List<Message> messages = new ArrayList<>();
+        for (int i = Math.max(0, c.messages.size() - 20); i < c.messages.size(); i++) {
+            Message message = JSON.fromJson(c.messages.get(i).payload, Message.class);
+            if (message.consent == 0 || message.consent == permission.getAsLong()) messages.add(message);
+        }
+        return new View(c.thread.dataset, c.thread.id, c.thread.sequence, h, survey(c), draft, messages, versions);
+    }
+
+    private View edit(View v, BiConsumer<Conversation, Header> change) {
+        return view(store.edit(v.dataset, v.id, v.revision, c -> {
+            Header h = header(c);
+            check(!h.archived, "归档会话只读，请先恢复");
+            change.accept(c, h);
+            persist(c, h);
+        }));
+    }
+    View rename(View v, String title) {
+        check(!title.trim().isEmpty() && title.length() <= 50, "会话名需为 1 至 50 字");
+        return edit(v, (c, h) -> h.title = title.trim());
+    }
+    View archive(View v) {
+        return view(store.edit(v.dataset, v.id, v.revision, c -> {
+            Header h = header(c);
+            check(h.run == null, "请先取消正在运行的任务");
+            h.archived = !h.archived;
+            persist(c, h);
+        }));
+    }
+    void delete(View v) { store.delete(v.dataset, v.id, v.revision); }
+    void deleteAll(String dataset, List<Summary> entries) {
+        for (Summary row : entries) store.delete(dataset, row.id, row.revision);
+    }
+
+    View answer(View v, State s, Answer answer, String visible) {
+        check(s.dataset.equals(v.dataset), "数据集已变化");
+        return edit(v, (c, h) -> {
+            check(h.run == null, "请先取消生成");
+            WeekSurvey form = survey(c);
+            LocalDate today = LocalDate.now(clock);
+            boolean modified = form.get(answer.key) != null;
+            Set<Integer> conflicts = WeekPlanner.conflicts(s, form, today);
+            form.submit(answer, today, conflicts, clock.millis());
+            if (answer.key == WEEK) {
+                h.zone = clock.getZone().getId();
+                h.monday = answer.value;
+            }
+            h.answers++;
+            h.current = null;
+            c.answers.clear();
+            for (Answer item : form.all()) {
+                AnswerRow row = new AnswerRow();
+                row.id = v.id + "-" + item.key;
+                row.payload = JSON.toJson(item);
+                row.sequence = item.key.ordinal();
+                c.answers.add(row);
+            }
+            append(c, "我", (modified ? "已修改 · " : "") + visible, null);
+            h.question = form.next(!WeekPlanner.conflicts(s, form, today).isEmpty());
+            h.status = h.question == null ? "核对" : "答题";
+            append(c, "教练", h.question == null ? "请核对条件。你也可以手动排课。" : h.question.prompt, null);
+        });
+    }
+
+    View review(View v) {
+        return edit(v, (c, h) -> {
+            check(h.run == null, "请先取消生成");
+            h.current = null;
+            h.status = "核对";
+        });
+    }
+    View explain(View v, String explanation) {
+        return edit(v, (c, h) -> {
+            append(c, "我", "为什么这样安排？", null);
+            append(c, "本地分析", explanation, v.draft);
+        });
+    }
+    View start(View v, Run run, String text) {
+        return edit(v, (c, h) -> {
+            check(h.run == null && run.consent > 0 && run.consent == permission.getAsLong(), "授权无效");
+            h.run = run.id;
+            h.status = "生成中";
+            RunRow row = new RunRow();
+            row.id = run.id;
+            row.sequence = c.runs.size() + 1;
+            row.payload = JSON.toJson(run);
+            c.runs.add(row);
+            append(c, "我", text, null);
+        });
+    }
+    private static RunRow running(Conversation c, Header h) {
+        for (RunRow row : c.runs) if (row.id.equals(h.run)) return row;
+        throw new IllegalStateException("请求已失效");
+    }
+    private void stop(Conversation c, String reason) {
+        Header h = header(c);
+        RunRow row = running(c, h);
+        Run run = JSON.fromJson(row.payload, Run.class);
+        run.status = "未完成";
+        row.payload = JSON.toJson(run);
+        h.run = null;
+        h.status = h.current == null ? "核对" : "待确认";
+        append(c, "教练", reason, null);
+        persist(c, h);
+    }
+    View fail(View v, String reason) {
+        return view(store.edit(v.dataset, v.id, v.revision, c -> stop(c, reason)));
+    }
+
+    View preview(View v, Draft d, String reason, Run run, BooleanSupplier valid) {
+        return edit(v, (c, h) -> {
+            check(valid.getAsBoolean() && Objects.equals(h.current, d.parentId)
+                    && h.answers == d.answers, "草案已变化，请刷新");
+            check(d.consent == 0 || d.consent == permission.getAsLong(), "本次授权已撤销");
+            if (run != null) {
+                check(run.id.equals(h.run) && clock.millis() < run.deadline && run.consent == d.consent, "请求已失效");
+                run.status = "已完成";
+                running(c, h).payload = JSON.toJson(run);
+                h.run = null;
+            } else check(h.run == null, "请求尚未完成");
+            h.status = "待确认";
+            h.current = d.id;
+            DraftRow row = new DraftRow();
+            row.id = d.id;
+            row.sequence = c.drafts.size() + 1;
+            d.preview = row.sequence;
+            row.payload = JSON.toJson(d);
+            c.drafts.add(row);
+            append(c, "教练", reason, d);
+            check(valid.getAsBoolean(), "本次任务已取消");
+        });
+    }
+
+    State applyWeek(State seen, View v) {
+        Draft displayed = Objects.requireNonNull(v.draft);
+        check(seen.dataset.equals(v.dataset), "数据集已变化");
+        String signature = displayed.id + "/" + displayed.preview + "/" + displayed.selected;
+        return store.applyWeek(seen, v.id, v.revision, displayed.commitId, signature, (s, c) -> {
+            Header h = header(c);
+            check(!h.archived && h.run == null && displayed.id.equals(h.current)
+                    && "待确认".equals(h.status), "仅能提交当前草案");
+            DraftRow row = c.drafts.stream().filter(x -> x.id.equals(h.current)).findFirst().orElseThrow(
+                    () -> new IllegalStateException("找不到草案"));
+            Draft draft = JSON.fromJson(row.payload, Draft.class);
+            check(!draft.applied && draft.answers == h.answers && draft.commitId.equals(displayed.commitId)
+                    && draft.preview == displayed.preview && draft.selected.equals(displayed.selected)
+                    && draft.target == displayed.target && !draft.selected.isEmpty(), "预览已失效或未选择日期");
+            check(draft.consent == 0 || draft.consent == permission.getAsLong(), "本次授权已撤销");
+            WeekPlanner planner = new WeekPlanner(s, survey(c), clock);
+            planner.apply(draft);
+            draft.applied = true;
+            row.payload = JSON.toJson(draft);
+            h.status = "已应用";
+            append(c, "我", "已确认写入 " + draft.selected.size() + " 天", draft);
+            persist(c, h);
+            check(draft.consent == 0 || draft.consent == permission.getAsLong(), "授权已变化");
+        });
+    }
+
+    /** Called on the settings worker after a credential, consent or model change. */
+    public static void revoke(GymDatabase db, long currentConsent) {
+        db.runInTransaction(() -> {
+            WeekSessions service = new WeekSessions(db, Clock.systemDefaultZone(), () -> currentConsent);
+            String dataset = new GymRepository(db).read().dataset;
+            for (Summary summary : service.list(dataset)) {
+                Conversation c = service.store.read(dataset, summary.id);
+                if (c.runs.isEmpty() && c.drafts.isEmpty()) continue;
+                service.store.edit(dataset, summary.id, summary.revision, data -> {
+                    Header h = header(data);
+                    data.runs.removeIf(r -> JSON.fromJson(r.payload, Run.class).consent != currentConsent);
+                    data.drafts.removeIf(r -> {
+                        Draft d = JSON.fromJson(r.payload, Draft.class);
+                        return d.consent != 0 && d.consent != currentConsent;
+                    });
+                    data.messages.removeIf(r -> {
+                        Message m = JSON.fromJson(r.payload, Message.class);
+                        return m.consent != 0 && m.consent != currentConsent;
+                    });
+                    if (h.run != null && data.runs.stream().noneMatch(r -> r.id.equals(h.run))) h.run = null;
+                    if (h.current != null && data.drafts.stream().noneMatch(r -> r.id.equals(h.current))) h.current = null;
+                    if (h.current == null && h.run == null && h.question == null) h.status = "核对";
+                    service.persist(data, h);
+                });
+            }
+        });
+    }
+}
