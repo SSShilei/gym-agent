@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Gym Agent</string>
     <string name="today">今天</string>
-    <string name="empty_plan">今天还没有训练计划</string>
+    <string name="empty_plan">还没有计划，选择动作开始安排。</string>
 </resources>

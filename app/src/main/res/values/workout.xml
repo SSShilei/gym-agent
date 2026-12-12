@@ -1,0 +1,7 @@
+<resources>
+    <string name="confirm_set">完成</string>
+    <string name="set_minimize">最小化训练</string>
+    <string name="set_grams">实绩 kg</string>
+    <string name="set_seconds">秒</string>
+    <string name="set_reps">次数</string>
+</resources>

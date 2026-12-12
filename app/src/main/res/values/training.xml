@@ -1,0 +1,22 @@
+<resources>
+    <color name="pine">#123C35</color>
+    <color name="lime">#C4F573</color>
+    <color name="fog">#F1F5F1</color>
+    <color name="muted">#50665E</color>
+    <color name="ink">#132D27</color>
+    <color name="accent_green">#147249</color>
+    <string name="training_back">返回</string>
+    <string name="training_rest_minus">减 15 秒</string>
+    <string name="training_rest_plus">加 15 秒</string>
+    <string name="training_rest_skip">跳过</string>
+    <style name="RestAction" parent="Widget.Material3.Button.TextButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingLeft">2dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/lime</item>
+    </style>
+</resources>

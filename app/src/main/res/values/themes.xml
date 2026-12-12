@@ -1,4 +1,23 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.GymAgent" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.GymAgent" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/pine</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/lime</item>
+        <item name="colorOnPrimaryContainer">@color/ink</item>
+        <item name="colorSecondary">#26694A</item>
+        <item name="colorSecondaryContainer">#D9F3C0</item>
+        <item name="colorOnSecondaryContainer">@color/ink</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#E5EEE7</item>
+        <item name="colorOnSurface">@color/ink</item>
+        <item name="colorOnSurfaceVariant">@color/muted</item>
+        <item name="colorOutline">#74867D</item>
+        <item name="colorOutlineVariant">#D5E2DA</item>
+        <item name="android:colorBackground">@color/fog</item>
+        <item name="android:windowBackground">@color/fog</item>
+        <item name="android:statusBarColor">@color/fog</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>
