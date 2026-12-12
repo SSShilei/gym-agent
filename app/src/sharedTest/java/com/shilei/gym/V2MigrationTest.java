@@ -1,0 +1,185 @@
+package com.shilei.gym;
+
+import static org.junit.Assert.*;
+import static com.shilei.gym.data.Models.*;
+import static com.shilei.gym.training.Training.*;
+import android.content.Context;
+import android.database.sqlite.SQLiteDatabase;
+import androidx.room.Room;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.google.gson.Gson;
+import com.shilei.gym.backup.BackupCodec;
+import com.shilei.gym.body.Body;
+import com.shilei.gym.data.*;
+import com.shilei.gym.nutrition.Nutrition;
+import com.shilei.gym.training.*;
+import java.io.*;
+import java.math.BigDecimal;
+import java.time.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class V2MigrationTest {
+    private final String name = "v2-test-" + Models.id();
+    private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private GymDatabase db;
+    private final String day = "2026-05-02";
+    private final Time time = new Time(Instant.parse("2026-05-02T23:59:45Z").toEpochMilli(), 25000, 2, "UTC");
+
+    private GymRepository open() {
+        db = Room.databaseBuilder(app, GymDatabase.class, name).allowMainThreadQueries()
+                .addMigrations(GymDatabase.MIGRATION_1_2).build();
+        return new GymRepository(db);
+    }
+    @After public void close() {
+        if (db != null) db.close();
+        app.deleteDatabase(name);
+    }
+
+    private void save(SQLiteDatabase old, String kind, Item item, String date, String slot) {
+        old.execSQL("INSERT INTO records VALUES (?,?,?,?,?)",
+                new Object[]{kind, item.id, new Gson().toJson(item), date, slot});
+    }
+
+    @Test public void upgradeFromExportedSchemaRetainsActiveAndPrivateBusinessData() {
+        State s = new State();
+        Plan p = editPlan(s, day);
+        p.entries.add(entry(s, "bench-press", 2, 30000, 8, 90));
+        Session w = start(s, applyPlan(s, p), time);
+        complete(s, w.id, w.focusSetId, null, 8, time);
+        w.frozenProfile = null;
+        w.focusSetId = w.focusEntryId = w.lastSetId = null;
+        w.timerVersion = w.undoRevision = null;
+        try (SQLiteDatabase old = app.openOrCreateDatabase(name, 0, null)) {
+            // Exact v1 DDL and identity from app/schemas.
+            old.execSQL("CREATE TABLE IF NOT EXISTS `records` (`kind` TEXT NOT NULL, `id` TEXT NOT NULL, `json` TEXT NOT NULL, `day` TEXT, `slot` TEXT, PRIMARY KEY(`kind`, `id`))");
+            old.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_records_slot` ON `records` (`slot`)");
+            old.execSQL("CREATE INDEX IF NOT EXISTS `index_records_kind_day` ON `records` (`kind`, `day`)");
+            old.execSQL("CREATE TABLE IF NOT EXISTS `work` (`setId` TEXT NOT NULL, `sessionId` TEXT, `exerciseId` TEXT, `load` TEXT, `timed` INTEGER NOT NULL, `endedAt` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `count` INTEGER NOT NULL, `grams` INTEGER, PRIMARY KEY(`setId`))");
+            old.execSQL("CREATE INDEX IF NOT EXISTS `index_work_exerciseId_endedAt` ON `work` (`exerciseId`, `endedAt`)");
+            old.execSQL("CREATE INDEX IF NOT EXISTS `index_work_sessionId` ON `work` (`sessionId`)");
+            old.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
+            old.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e4262e0896bdb9d39311b77babf3a7b9')");
+            old.setVersion(1);
+            old.execSQL("INSERT INTO records VALUES ('dataset',?,'42',null,'dataset')", new Object[]{s.dataset});
+            save(old, "plan", p, day, "plan/" + day);
+            save(old, "session", w, day, "active");
+            save(old, "local/started", s.local("started", day), day, null);
+            save(old, "local/coachTask", new Local(), null, null);
+            for (int i = 0; i < 2; i++)
+                save(old, "measurement", Body.create("腰围", day, new BigDecimal(76 + i), time.wall() + i), day, null);
+            Meal meal = Nutrition.draft(day, "午餐");
+            meal.portions.add(Nutrition.portion(Nutrition.search(s, "白米饭").get(0), BigDecimal.TEN, "g", false));
+            save(old, "meal", meal, day, null);
+            Exercise custom = exercises(s).get(0);
+            custom.id = Models.id();
+            save(old, "exercise", custom, null, null);
+            Preference preference = new Preference();
+            preference.key = "minutes";
+            preference.value = "45";
+            preference.fromDay = day;
+            preference.scope = "all";
+            preference.source = "manual";
+            save(old, "preference", preference, null, null);
+        }
+        GymRepository repo = open();
+        State result = repo.read();
+        assertEquals(42, result.version);
+        assertEquals(s.dataset, result.dataset);
+        assertEquals(w.id, result.active().id);
+        assertEquals(p.id, result.plan(day).id);
+        assertNull(result.active().entries.get(0).sets.get(0).actualGrams);
+        assertEquals(60, remaining(result.active().rest, new Time(time.wall() + 30000, 55000, 2, "UTC")));
+        assertEquals(1, result.local.size());
+        assertNotNull(result.local("started", day));
+        assertEquals(2, result.measurements.size());
+        assertEquals(1, result.meals.size());
+        assertEquals(1, result.exercises.size());
+        assertEquals("45", result.preferences.get(0).value);
+        repo.write(result, data -> finish(data, w.id, true, new Time(time.wall() + 60000, 85000, 2, "UTC")));
+        db.close();
+        assertEquals(1, open().read().sessions.size());
+    }
+
+    @Test public void restoreGuardTracksMessageAnswerAndMediaWithoutInvalidatingOwnEvidence() {
+        GymRepository repo = open();
+        ConversationStore store = new ConversationStore(db);
+        State original = repo.read();
+        String dataset = original.dataset;
+        store.edit(dataset, "session", 0, c -> c.answers.add(new Conversation.AnswerRow()));
+        State preview = repo.read();
+        assertEquals(original.version, preview.version);
+        store.edit(dataset, "session", 1, c -> c.messages.add(new Conversation.MessageRow()));
+        assertThrows(IllegalStateException.class, () -> repo.replace(preview, new State()));
+        State second = repo.read();
+        store.edit(dataset, "session", 2, c -> c.answers.get(0).payload = "updated");
+        assertThrows(IllegalStateException.class, () -> repo.replace(second, new State()));
+        State photo = repo.write(repo.read(), s -> {
+            Local image = new Local();
+            image.kind = "media";
+            image.payload = "old";
+            s.local.add(image);
+        });
+        State changed = repo.write(photo, s -> s.local.get(0).payload = "new");
+        assertThrows(IllegalStateException.class, () -> repo.replace(photo, new State()));
+        assertEquals("updated", store.read(dataset, "session").answers.get(0).payload);
+        assertEquals("new", repo.read().local.get(0).payload);
+        State fresh = repo.replace(changed, new State());
+        assertTrue(store.list(dataset).isEmpty());
+        assertThrows(IllegalStateException.class, () -> store.edit(dataset, "session", 0, c -> fail()));
+        assertNotEquals(dataset, fresh.dataset);
+    }
+
+    @Test public void weekTransactionRollbackReceiptAndStaleDataset() {
+        GymRepository repo = open();
+        ConversationStore store = new ConversationStore(db);
+        State original = repo.read();
+        store.edit(original.dataset, "session", 0, c -> c.thread.payload = "draft");
+        assertThrows(IllegalStateException.class, () -> store.applyWeek(original, "session", 1, "receipt", "A",
+                (s, c) -> {
+                    s.plans.add(editPlan(s, day));
+                    c.thread.payload = "changed";
+                    throw new IllegalStateException("冲突");
+                }));
+        assertTrue(repo.read().plans.isEmpty());
+        assertEquals("draft", store.read(original.dataset, "session").thread.payload);
+        State result = store.applyWeek(original, "session", 1, "receipt", "A",
+                (s, c) -> { s.plans.add(editPlan(s, day)); c.thread.payload = "applied"; });
+        State retry = store.applyWeek(original, "session", 1, "receipt", "A", (s, c) -> fail());
+        assertEquals(result.version, retry.version);
+        assertThrows(IllegalStateException.class, () ->
+                store.applyWeek(original, "session", 1, "receipt", "B", (s, c) -> fail()));
+        repo.replace(retry, new State());
+        assertThrows(IllegalStateException.class, () ->
+                store.applyWeek(original, "session", 1, "receipt", "A", (s, c) -> fail()));
+    }
+
+    @Test public void legacyAndCurrentBackupsRetainOnlyConfirmedDataAndStartedDays() throws Exception {
+        String old = "{\"format\":1,\"exerciseLibrary\":1,\"foodLibrary\":1,\"exercises\":[],"
+                + "\"profiles\":[],\"plans\":[],\"sessions\":[],\"measurements\":[],\"foods\":[],\"meals\":[],\"preferences\":[]}";
+        State restored = BackupCodec.decode(new ByteArrayInputStream(old.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertTrue(restored.legacyBackup);
+        assertTrue(restored.startedDays.contains(LocalDate.now().toString()));
+        State data = new State();
+        Split free = Splits.get(data, "free");
+        assertTrue(free.selected.isEmpty());
+        free.selected.add("plank");
+        free.selected.add("bench-press");
+        Splits.save(data, free);
+        Session active = Splits.start(data, "free", time, null);
+        abandon(data, active.id, time);
+        Local media = new Local();
+        media.kind = "media";
+        media.payload = "private-media-name";
+        data.local.add(media);
+        byte[] bytes = BackupCodec.encode(data);
+        assertFalse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains(media.payload));
+        GymRepository repo = open();
+        State saved = repo.replace(repo.read(), BackupCodec.decode(new ByteArrayInputStream(bytes)));
+        assertTrue(saved.sessions.isEmpty());
+        assertNotNull(saved.local("started", day));
+        assertEquals(free.selected, Splits.get(saved, "free").selected);
+    }
+}

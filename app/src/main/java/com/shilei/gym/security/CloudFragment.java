@@ -106,11 +106,13 @@ public final class CloudFragment extends ToolsFragment {
     private void change(State seen, Change change) {
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         var owner = gym;
-        var repository = new com.shilei.gym.data.GymRepository(
-                com.shilei.gym.data.GymDatabase.open(requireContext()));
+        var db = com.shilei.gym.data.GymDatabase.open(requireContext());
+        var repository = new com.shilei.gym.data.GymRepository(db);
+        Vault config = new Vault(requireContext().getApplicationContext());
         CREDENTIALS.execute(() -> {
             try {
                 change.run();
+                com.shilei.gym.assistant.WeekSessions.revoke(db, config.version());
                 State current = repository.read();
                 if (current.dataset.equals(seen.dataset)) repository.write(current,
                         s -> s.local.removeIf(l -> "preferenceCandidate".equals(l.kind)));
