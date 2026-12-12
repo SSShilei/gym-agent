@@ -53,6 +53,7 @@ public final class CoachFragment extends ToolsFragment {
             return;
         }
         if (!screen.message().isEmpty()) text(screen.message());
+        button("安排一周 · 历史会话", true, () -> NavHostFragment.findNavController(this).navigate(R.id.weekly));
         if (!vm.vault.enabled()) {
             heading("按需使用 AI 教练");
             text("使用自己的 DeepSeek 密钥生成今日计划或复盘上一次训练。发送前可以核对本次授权。");
@@ -78,7 +79,7 @@ public final class CoachFragment extends ToolsFragment {
             Coach.Result result = task.result;
             heading(switch (result.kind) {
                 case "draft" -> task.day + " · 计划预览 " + task.preview;
-                case "review" -> "上次训练复盘";
+                case "review" -> task.fourWeeks ? "近四周复盘" : "上次训练复盘";
                 case "question" -> "还需补充";
                 default -> "条件冲突";
             });
@@ -129,6 +130,13 @@ public final class CoachFragment extends ToolsFragment {
             text("按结束时间选择最近一次已完成训练，只读分析内置动作的有效工作组。");
             button("复盘上次训练", false, () -> authorize(CoachTask.create(seen, vm.vault.version(),
                     "概括这次训练的实绩和下一次可关注的事项。", true, false, false, 0, Collections.emptyList())));
+            button("回顾近四周", false, () -> {
+                CoachTask review = CoachTask.create(seen, vm.vault.version(),
+                        "只读总结近四周频次、内置动作工作组和未达目标的可比记录。指出证据不足，不安排训练。",
+                        true, false, false, 0, Collections.emptyList());
+                review.fourWeeks = true;
+                authorize(review);
+            });
         }
     }
 
