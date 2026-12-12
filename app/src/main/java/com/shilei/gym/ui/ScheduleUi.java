@@ -18,8 +18,8 @@ final class ScheduleUi {
         State seen = page.data;
         Editor panel = new Editor(page, "排课规则");
         page.label(panel.box, "固定周按星期重复。轮换随有效训练完成推进，休息和自由训练不占位。", 15, false);
-        page.button(panel.box, "新建固定周或多周周期", true, () -> setup(page, monday, false));
-        page.button(panel.box, "新建轮换", false, () -> setup(page, monday, true));
+        page.button(panel.box, "新建固定周或多周周期", true, () -> { panel.sheet.dismiss(); setup(page, monday, false); });
+        page.button(panel.box, "新建轮换", false, () -> { panel.sheet.dismiss(); setup(page, monday, true); });
         for (Schedule rule : seen.schedules) {
             boolean rotation = "rotation".equals(rule.mode);
             String state = rule.enabled ? "生效中" : "已停用";
@@ -106,7 +106,8 @@ final class ScheduleUi {
                 percents.add(edit.count("目标比例 % · 减量可填 80", old.percent));
             }
             LinearLayout line = page.line(edit.box);
-            if (!rotation) page.label(line, DAYS[i % 7], 15, false);
+            if (!rotation) page.label(line, DAYS[i % 7], 15, false)
+                    .setLayoutParams(new LinearLayout.LayoutParams(page.dp(64),-2));
             Spinner choice = edit.choice(line, options);
             for (int j = 0; j < all.size(); j++)
                 if (all.get(j).id.equals(old.templateId)) choice.setSelection(j + (rotation ? 0 : 1));
@@ -140,6 +141,8 @@ final class ScheduleUi {
             State trial = new State();
             trial.templates.addAll(seen.templates);
             if (seen.schedules.contains(original)) trial.schedules.add(original);
+            trial.exercises.addAll(seen.exercises);
+            trial.profiles.addAll(seen.profiles);
             Planning.save(trial, next);
             for (Schedule r : seen.schedules)
                 if (!r.id.equals(next.id) && r.enabled && (r.endDay == null || next.startDay.compareTo(r.endDay) <= 0)

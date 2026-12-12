@@ -22,6 +22,12 @@ public final class WeekFragment extends TrainingPage {
         boolean favorites, recent, map;
     }
     private Planner planner;
+    private android.widget.ScrollView details;
+
+    @Override public void onDestroyView() {
+        details=null;
+        super.onDestroyView();
+    }
     @Override public void onViewCreated(@NonNull View view,Bundle saved) {
         planner=new ViewModelProvider(this).get(Planner.class);
         if (saved!=null) {
@@ -32,6 +38,20 @@ public final class WeekFragment extends TrainingPage {
             planner.favorites=saved.getBoolean("favorites");
             planner.recent=saved.getBoolean("recent");
         } else if ("templates".equals(id)) { planner.tab="模板"; id=null; }
+        var config=getResources().getConfiguration();
+        if (config.screenWidthDp>=600 || config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            LinearLayout root=page.getRoot();
+            int position=root.indexOfChild(page.list);
+            var params=page.list.getLayoutParams();
+            root.removeView(page.list);
+            var columns=new LinearLayout(requireContext());
+            root.addView(columns,position,params);
+            columns.addView(page.list,new LinearLayout.LayoutParams(0,-1,1.1f));
+            details=new android.widget.ScrollView(requireContext());
+            details.setPadding(0,0,dp(16),dp(16));
+            details.setClipToPadding(false);
+            columns.addView(details,new LinearLayout.LayoutParams(0,-1,1));
+        }
         super.onViewCreated(view,saved);
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
@@ -45,6 +65,10 @@ public final class WeekFragment extends TrainingPage {
     }
     @Override protected void render() {
         title("计划",false);
+        if (details!=null) {
+            details.removeAllViews();
+            details.setVisibility("本周".equals(planner.tab)?View.VISIBLE:View.GONE);
+        }
         button(page.top,"安排一周",false,() -> go(R.id.weekly,day,null));
         card(box -> {
             box.setPadding(dp(4),dp(4),dp(4),dp(4));
@@ -92,10 +116,11 @@ public final class WeekFragment extends TrainingPage {
             String label="周"+"一二三四五六日".charAt(i)+"  "+date.getMonthValue()+"/"+date.getDayOfMonth();
             Plan plan=show;
             String warning=reason;
+            if (details!=null && day.equals(key)) detail(key,status,plan,completed,warning);
             card(box -> {
                 box.setPadding(dp(12),dp(8),dp(12),dp(8));
                 var header=line(box);
-                button(header,label,date.equals(LocalDate.now()),() -> go(R.id.plan,key,null));
+                button(header,label,details==null?date.equals(LocalDate.now()):day.equals(key),() -> open(key));
                 label(header,status,14,true).setGravity(android.view.Gravity.CENTER);
                 button(header,"安排",false,() -> options(key,plan,completed));
                 if(plan!=null) {
@@ -106,7 +131,7 @@ public final class WeekFragment extends TrainingPage {
                 if(warning!=null) label(box,warning,14,false);
                 if (status.equals("预计")) button(box,"查看预计安排",false,() -> preview(this,plan));
                 else if (completed!=null) button(box,"查看训练报告",false,() -> go(R.id.report,key,completed.id));
-                box.setOnClickListener(v -> go(R.id.plan,key,null));
+                box.setOnClickListener(v -> open(key));
             });
         }
         card(box -> {
@@ -114,6 +139,36 @@ public final class WeekFragment extends TrainingPage {
             if(muscles.isEmpty()) label(box,"还没有确认计划",15,false);
             muscles.forEach((k,n) -> label(box,k+"    "+n+" 组",15,false));
         });
+    }
+
+    private void open(String key) {
+        if (details==null) go(R.id.plan,key,null);
+        else {
+            day=key;
+            details.scrollTo(0,0);
+            redraw();
+        }
+    }
+
+    private void detail(String key,String status,Plan plan,Session completed,String warning) {
+        var card=com.shilei.gym.databinding.TrainingCardBinding.inflate(getLayoutInflater(),details,false);
+        details.addView(card.getRoot());
+        var box=card.content;
+        label(box,"当日详情",20,true);
+        label(box,key+"  ·  "+status,15,false);
+        if (warning!=null) label(box,warning,14,false);
+        if (plan!=null) {
+            if (plan.title!=null) label(box,plan.title,18,true);
+            if (completed!=null || status.equals("进行中")) label(box,"开练时的目标",14,false);
+            for (Entry e:plan.entries) {
+                label(box,e.name+" · "+groups(e)+" 组",16,true);
+                for (SetRow r:e.sets) label(box,(r.warmup?"热身  ":"")+amount(e,r.grams,r.count)+" · 休 "+r.restSeconds+" 秒",14,false);
+            }
+        }
+        if ("预计".equals(status)) button(box,"核对预计安排",true,() -> preview(this,plan));
+        if (completed!=null) button(box,"打开训练报告",true,() -> go(R.id.report,key,completed.id));
+        button(box,"编辑当天计划",true,() -> go(R.id.plan,key,null));
+        button(box,"调整安排",false,() -> options(key,plan,completed));
     }
 
     private static int groups(Entry e) {
@@ -193,6 +248,8 @@ public final class WeekFragment extends TrainingPage {
             var line=line(box);
             button(line,t.id.startsWith("seed-")?"编辑副本":"编辑",false,() -> TemplateUi.edit(this,t));
             button(line,"预览排课",true,() -> preview(this,Planning.preview(data,t.id,day)));
+            if (data.plans.stream().anyMatch(p -> t.id.equals(p.templateId) && p.day.compareTo(LocalDate.now().toString())>=0))
+                button(box,"同步已排日期",false,() -> TemplateSync.show(this,t.id));
         });
     }
 }
