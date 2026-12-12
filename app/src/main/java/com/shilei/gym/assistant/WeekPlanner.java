@@ -34,6 +34,9 @@ final class WeekPlanner {
     final int[] limits = new int[7];
     final int target;
     private final Map<Integer,Set<String>> equipment = new TreeMap<>();
+    private final String[] venueIds = new String[7];
+    private final State[] daily = new State[7];
+    private final Map<String,String> muscles = new HashMap<>();
     private final LocalDate today;
 
     static boolean locked(State s, String day, LocalDate today) {
@@ -82,7 +85,10 @@ final class WeekPlanner {
         }
 
         Set<String> builtIn = new HashSet<>();
-        for (Exercise x : Training.exercises(new State())) builtIn.add(x.id);
+        for (Exercise x : Training.exercises(new State())) {
+            builtIn.add(x.id);
+            muscles.put(x.id, x.muscle);
+        }
         Set<String> blocked = survey.get(EXCLUSIONS).items;
         Set<String> allowed = survey.get(EQUIPMENT).items;
         Set<String> templates = new HashSet<>();
@@ -91,7 +97,7 @@ final class WeekPlanner {
             for (Entry e : t.entries) templates.add(e.exerciseId);
             check(!templates.isEmpty(), "模板没有动作");
         }
-        for (Exercise x : Training.search(state, "", "", "")) {
+        for (Exercise x : Training.exercises(state)) {
             if (!builtIn.contains(x.id) || blocked.contains(x.id) || blocked.contains(x.equipment)
                     || !allowed.contains(x.equipment) || !templates.isEmpty() && !templates.contains(x.id)) continue;
             catalog.put(String.format(Locale.ROOT, "e%02d", catalog.size() + 1), x);
@@ -108,10 +114,14 @@ final class WeekPlanner {
             for (Preference p : scope.preferences(state))
                 if ("minutes".equals(p.key)) cap = Math.min(cap, Integer.parseInt(p.value));
             limits[i] = cap;
-            Set<String> gear = new TreeSet<>();
-            for (Exercise exercise : catalog.values()) gear.add(exercise.equipment);
             String dayGear = survey.get(EQUIPMENT).overrides.get(i);
-            if (dayGear != null) gear.retainAll(Arrays.asList(dayGear.split(",")));
+            if (dayGear != null && dayGear.startsWith(WeekVenues.PREFIX))
+                venueIds[i] = dayGear.substring(WeekVenues.PREFIX.length());
+            daily[i] = WeekVenues.at(state, venueIds[i]);
+            Set<String> gear = new TreeSet<>();
+            for (Gear item : Training.profile(daily[i]).gear) if (item.enabled) gear.add(item.name);
+            gear.retainAll(catalog.values().stream().map(x -> x.equipment).collect(Collectors.toSet()));
+            if (dayGear != null && venueIds[i] == null) gear.retainAll(Arrays.asList(dayGear.split(",")));
             equipment.put(i, gear);
         }
         required.addAll(schedule.required);
@@ -122,11 +132,29 @@ final class WeekPlanner {
     }
 
     String day(int i) { return survey.date(i).toString(); }
-    private boolean retainedTraining(int i) {
+    private Session evidence(int i) {
         String day = day(i);
-        return state.plan(day) != null || state.sessions.stream().anyMatch(w -> day.equals(w.day)
-                && (w.phase == Phase.ACTIVE || w.phase == Phase.COMPLETED
-                && w.entries.stream().anyMatch(e -> e.sets.stream().anyMatch(r -> !r.warmup && r.status == Status.DONE))));
+        for (Session w : state.sessions) {
+            if (!day.equals(w.day) || w.phase == Phase.ABANDONED
+                    || split() && w.snapshot != null && "split-free".equals(w.snapshot.source)) continue;
+            if (w.phase == Phase.ACTIVE || w.phase == Phase.COMPLETED
+                    && w.entries.stream().anyMatch(e -> e.sets.stream().anyMatch(r -> !r.warmup && r.status == Status.DONE)))
+                return w;
+        }
+        return null;
+    }
+    boolean retainedTraining(int i) {
+        return locked.contains(i) ? evidence(i) != null : state.plan(day(i)) != null;
+    }
+    private String reservedFocus(Draft draft, int i) {
+        if (draft.selected.contains(i)) return focus(draft.plans[i]);
+        if (!locked.contains(i)) return focus(state.plan(day(i)));
+        Session w = evidence(i);
+        if (w == null) return null;
+        if (w.phase == Phase.ACTIVE) return focus(w.snapshot);
+        for (Entry e : w.entries) if (e.sets.stream().anyMatch(r -> !r.warmup && r.status == Status.DONE))
+            return muscles.get(e.exerciseId);
+        return null;
     }
     int planned(Draft draft) {
         int count = 0;
@@ -151,6 +179,7 @@ final class WeekPlanner {
             copy.id = Models.id();
             copy.revision = 1;
             copy.source = "move";
+            if (venueIds[move.getValue()] != null) copy.venueId = venueIds[move.getValue()];
             copy.rotationSlotId = copy.scheduleId = null;
             for (Entry e : copy.entries) {
                 e.id = Models.id();
@@ -183,28 +212,64 @@ final class WeekPlanner {
         return catalog.values().stream().filter(x -> gear.contains(x.equipment)).collect(Collectors.toList());
     }
 
+    String venue(int index) {
+        return WeekVenues.name(state, survey.get(EQUIPMENT).overrides.get(index));
+    }
+    private State training(Plan p, int index) {
+        return Objects.equals(venueIds[index], p.venueId) ? daily[index] : WeekVenues.at(state, p.venueId);
+    }
+    boolean split() { return "胸、背、肩、腿分日".equals(survey.value(STYLE)); }
+    private String focus(Plan plan) {
+        if (plan == null || plan.entries.isEmpty()) return null;
+        return muscles.get(plan.entries.get(0).exerciseId);
+    }
+
+    Set<String> missing(Draft d) {
+        Set<String> remaining = new LinkedHashSet<>(WeekSplit.GROUPS);
+        for (int i = 0; i < 7; i++) {
+            remaining.remove(reservedFocus(d, i));
+        }
+        return remaining;
+    }
+
     WeekProtocol.Input input(Draft d, Integer only, String history) {
         Map<Integer,WeekProtocol.Day> days = new TreeMap<>();
         Set<Integer> mandatory = new TreeSet<>();
         int remaining = d.target - planned(d);
+        int maxWarmups = 0;
         for (int i : d.selected) {
             if (linked(i) || only != null && i != only || !survey.get(AVAILABILITY).days.contains(i)) continue;
             if (d.plans[i] != null) remaining++;
             if (required.contains(i)) mandatory.add(i);
             Set<String> enabled = gear(d, i);
             check(!enabled.isEmpty(), day(i) + " 没有可用动作，请检查排除项或器械");
+            maxWarmups = Math.max(maxWarmups, Training.profile(daily[i]).warmupPercent.size());
             days.put(i, new WeekProtocol.Day(limit(d, i), enabled, survey.get(STYLE).overrides.get(i)));
         }
         if (only != null) check(days.containsKey(only) && remaining == 1, "请先选择训练日，或调整整周条件");
         check(remaining >= mandatory.size() && remaining <= days.size(),
                 "可选日期或必练天数与目标冲突，请修改第 4 或第 9 题");
+        if (split()) {
+            Map<Integer, Set<String>> available = new TreeMap<>();
+            for (int i : days.keySet()) available.put(i, choices(d, i).stream()
+                    .map(x -> x.muscle).collect(Collectors.toSet()));
+            Set<String> covered = new HashSet<>();
+            for (int i = 0; i < 7; i++) if (!days.containsKey(i))
+                covered.add(reservedFocus(d, i));
+            Map<Integer,String> goals = WeekSplit.assign(available, mandatory, covered, remaining);
+            mandatory.addAll(goals.keySet());
+            goals.forEach((i, muscle) -> {
+                WeekProtocol.Day previous = days.get(i);
+                days.put(i, new WeekProtocol.Day(previous.minutes(), previous.gear(), muscle));
+            });
+        }
         Map<String,WeekProtocol.Choice> items = new LinkedHashMap<>();
         catalog.forEach((id, x) -> {
             if (days.values().stream().anyMatch(day -> day.gear().contains(x.equipment)))
                 items.put(id, new WeekProtocol.Choice(x.name, x.equipment, x.muscle, x.timed ? "seconds" : "reps"));
         });
         return new WeekProtocol.Input(survey.value(GOAL), survey.value(EXPERIENCE), survey.value(STYLE),
-                remaining, Training.profile(state).warmupPercent.size(), mandatory, days, items, history);
+                remaining, maxWarmups, mandatory, days, items, history);
     }
 
     Plan newPlan(int i) {
@@ -212,15 +277,16 @@ final class WeekPlanner {
         p.day = day(i);
         p.source = "week";
         p.title = "周计划";
+        p.venueId = venueIds[i];
         Plan old = state.plan(p.day);
         if (old != null) { p.id = old.id; p.revision = old.revision; }
         return p;
     }
-    Entry entry(String id, int sets, int min, int max, int rest, Integer grams) {
+    Entry entry(int index, String id, int sets, int min, int max, int rest, Integer grams) {
         check(min > 0 && min <= max && max <= 3600, "请检查目标范围");
-        Entry entry = Training.entry(state, id, sets, grams, min, rest);
+        Entry entry = Training.entry(daily[index], id, sets, grams, min, rest);
         for (SetRow row : entry.sets) { row.minCount = min; row.maxCount = max; }
-        Training.warmup(state, entry);
+        Training.warmup(daily[index], entry);
         return entry;
     }
     void expand(Draft draft, Map<Integer,List<WeekProtocol.Item>> result) {
@@ -228,7 +294,7 @@ final class WeekPlanner {
             Plan plan = items.isEmpty() ? null : newPlan(i);
             for (WeekProtocol.Item item : items) {
                 Exercise x = catalog.get(item.exercise());
-                plan.entries.add(entry(x.id, item.sets(), item.min(), item.max(), item.restSec(), null));
+                plan.entries.add(entry(i, x.id, item.sets(), item.min(), item.max(), item.restSec(), null));
             }
             draft.plans[i] = plan;
         });
@@ -238,7 +304,8 @@ final class WeekPlanner {
         Plan p = d.plans[index];
         if (p == null) return 0;
         Plan upper = JSON.fromJson(JSON.toJson(p), Plan.class);
-        Profile profile = Training.profile(state);
+        State context = training(p, index);
+        Profile profile = Training.profile(context);
         for (Entry e : upper.entries) {
             SetRow first = null;
             for (SetRow row : e.sets) if (!row.warmup) {
@@ -250,7 +317,7 @@ final class WeekPlanner {
                     e.sets.add(0, Training.target(null, Math.min(first.count, e.timed ? 30 : 8),
                             Math.min(60, first.restSeconds), true));
         }
-        return Training.estimateSeconds(state, upper);
+        return Training.estimateSeconds(context, upper);
     }
 
     void current(Draft draft) {
@@ -268,11 +335,22 @@ final class WeekPlanner {
                 day(i) + " 必须安排训练");
         for (Map.Entry<Integer,Integer> move : moves.entrySet())
             check(draft.selected.contains(move.getKey()) == draft.selected.contains(move.getValue()), "换日必须一起提交");
+        Set<String> covered = new HashSet<>();
+        for (int i = 0; i < 7; i++) if (!draft.selected.contains(i) || linked(i))
+            covered.add(reservedFocus(draft, i));
+        covered.retainAll(WeekSplit.GROUPS);
         for (int i : draft.selected) {
             Plan p = draft.plans[i];
             if (p == null) continue;
             check(p.day.equals(day(i)) && survey.get(AVAILABILITY).days.contains(i), day(i) + " 不可训练");
             if (!linked(i)) {
+                check(Objects.equals(p.venueId, venueIds[i]), day(i) + " 场地已变化，请重新核对");
+                if (split()) {
+                    String group = focus(p);
+                    check(WeekSplit.GROUPS.contains(group), day(i) + " 首个动作须对应胸、背、肩或腿");
+                    check(covered.size() == 4 || covered.add(group), day(i) + " 分化部位重复，请先覆盖其余部位");
+
+                }
                 List<Exercise> choices = choices(draft, i);
                 String focus = survey.get(STYLE).overrides.get(i);
                 boolean matched = focus == null;
@@ -282,7 +360,7 @@ final class WeekPlanner {
                 }
                 check(matched, day(i) + " 缺少指定部位动作");
             }
-            Training.validatePlan(state, p);
+            Training.validatePlan(training(p, i), p);
             check(seconds(draft, i) <= limit(draft, i) * 60, day(i) + " 超过有效时长上限");
         }
     }
@@ -299,7 +377,10 @@ final class WeekPlanner {
                 RestDay rest = new RestDay();
                 rest.day = date;
                 state.restDays.add(rest);
-            } else Training.applyPlan(state, p);
+            } else {
+                if (split() && !linked(i)) p.title = "练" + focus(p).substring(0, 1) + "日";
+                Training.applyPlan(training(p, i), p);
+            }
         }
     }
 

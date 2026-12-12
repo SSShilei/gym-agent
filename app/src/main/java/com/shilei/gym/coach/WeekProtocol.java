@@ -87,6 +87,11 @@ public final class WeekProtocol {
                 List<Item> items = routines.get(ref);
                 check(items != null);
                 for (Item item : items) check(available.gear.contains(input.choices.get(item.exercise).gear));
+                if (available.focus != null) {
+                    boolean split = "胸、背、肩、腿分日".equals(input.style);
+                    check(split ? available.focus.equals(input.choices.get(items.get(0).exercise).muscle)
+                            : items.stream().anyMatch(x -> available.focus.equals(input.choices.get(x.exercise).muscle)));
+                }
                 result.put(i, items);
                 active++;
             }

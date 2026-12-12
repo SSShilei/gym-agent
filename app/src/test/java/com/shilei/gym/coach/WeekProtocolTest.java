@@ -29,6 +29,13 @@ public class WeekProtocolTest {
             assertThrows(AgentRunner.Invalid.class, () -> parseWeek(in, bad));
     }
 
+    @Test public void splitMustStartWithTheAssignedGroup() {
+        Input shoulder = new Input("增肌", "刚开始", "胸、背、肩、腿分日", 1, 0,
+                Set.of(0), Map.of(0, new Day(30, Set.of("徒手"), "肩部"),
+                6, new Day(30, Set.of("徒手"), null)), in.choices(), null);
+        assertThrows(AgentRunner.Invalid.class, () -> parseWeek(shoulder, RESPONSE));
+    }
+
     private static final class Synthetic implements AgentRunner.Model, Ports {
         int calls, spent;
         boolean active = true, revoke;
