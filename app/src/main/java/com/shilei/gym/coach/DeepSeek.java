@@ -35,6 +35,16 @@ final class DeepSeek implements Model {
             """;
     private final String key, model;
     private final Contract contract;
+    private final JsonObject week;
+    private static final String WEEK = """
+            生成训练周候选，只返回 JSON，不要代码块。示例：
+            {"schema":"week.v1","routines":[{"ref":"A","items":[{"exercise":"e03","sets":3,"unit":"reps","min":8,"max":10,"restSec":90}]}],"days":[{"index":0,"routine":"A"},{"index":1,"rest":true}]}
+            days 恰好覆盖 editable 中所有索引（周一为 0），每个索引恰选 routine 或 rest。
+            必练索引 required 不能休息，训练天数必须等于 remaining。其余日期已冻结，不得输出。
+            动作只用 choices 里的短 ID，计时用 seconds、计次用 reps，各日严格遵守 gear、部位 focus 和分钟上限 minutes。
+            不返回重量、说明或额外字段。训练日需 1–8 个动作，每个动作 1–10 组，休息 0–600 秒。相同组合复用 ref。
+            使用区间上限估时。未定重量的负重动作还需为每项最多 warmups 组热身预留时间，每组约 90 秒。
+            """;
     private volatile EventSource current;
     private volatile boolean cancelled;
 
@@ -42,6 +52,13 @@ final class DeepSeek implements Model {
         this.key = key;
         this.model = model;
         this.contract = contract;
+        this.week = null;
+    }
+    DeepSeek(String key, String model, JsonObject week) {
+        this.key = key;
+        this.model = model;
+        this.week = week.deepCopy();
+        contract = null;
     }
     @Override public void cancel() {
         cancelled = true;
@@ -64,8 +81,9 @@ final class DeepSeek implements Model {
         root.add("thinking", thinking);
         root.addProperty("max_tokens", 1500);
         JsonArray messages = new JsonArray();
-        messages.add(message("system", SYSTEM + (contract.review() ? "仅用中文复盘给定的已完成场次，直接输出正文。" : PLAN)));
-        JsonObject context = contract.context();
+        messages.add(message("system", SYSTEM + (week != null ? WEEK :
+                contract.review() ? "仅用中文复盘给定的已完成场次，直接输出正文。" : PLAN)));
+        JsonObject context = week != null ? week : contract.context();
         if (!request.summaries().isEmpty()) context.add("verified", GSON.toJsonTree(request.summaries()));
         messages.add(message("user", GSON.toJson(context)));
         for (Exchange exchange : request.history()) {
@@ -148,7 +166,7 @@ final class DeepSeek implements Model {
                 Object item = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (item == null) continue;
                 if (item instanceof RuntimeException failure) throw failure;
-                Reply reply = assembler.append((String)item, contract.review() ? delta : null);
+                Reply reply = assembler.append((String)item, week == null && contract.review() ? delta : null);
                 if (reply != null) return reply;
             }
             throw new IllegalStateException("已取消");
