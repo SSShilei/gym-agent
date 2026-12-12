@@ -151,6 +151,26 @@ public final class Equipment {
         return warnings;
     }
 
+    static void checkBackup(State s) {
+        Set<String> ids = new HashSet<>();
+        Set<String> exercises = new HashSet<>();
+        List<Exercise> library = Training.exercises(s);
+        for (Favorite f : s.favorites) {
+            item(f, ids);
+            State.require(library, f.exerciseId);
+            check(exercises.add(f.exerciseId), "动作收藏重复");
+        }
+        boolean active = false;
+        for (Venue venue : s.venues) {
+            item(venue, ids);
+            validate(s, venue);
+            if (venue.active) {
+                check(!active, "当前场地重复");
+                active = true;
+            }
+        }
+    }
+
     static Venue current(State s) {
         for (Venue v : s.venues) if (v.active) return v;
         return null;

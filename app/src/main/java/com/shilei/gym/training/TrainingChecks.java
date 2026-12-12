@@ -24,7 +24,7 @@ final class TrainingChecks {
         check(value != null && !value.trim().isEmpty() && value.length() <= limit, "名称或标识为空或过长");
     }
 
-    private static void item(Item item, Set<String> ids) {
+    static void item(Item item, Set<String> ids) {
         text(item.id, 128);
         check(item.id.matches("[A-Za-z0-9_-]{1,100}") && item.revision > 0 && item.revision < Long.MAX_VALUE,
                 "记录标识或版本无效");
