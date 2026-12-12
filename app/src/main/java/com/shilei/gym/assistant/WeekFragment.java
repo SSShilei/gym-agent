@@ -113,7 +113,8 @@ public final class WeekFragment extends ToolsFragment {
         if (details || h.archived) { conditions(); return; }
         button("查看条件与会话记录", false, () -> { details = true; render(); });
         Key current = editing == null ? session.survey().next(!conflicts().isEmpty()) : editing;
-        if (current != null) question(current);
+        if (editing == null && session.draft() != null && session.draft().applied) preview(session.draft());
+        else if (current != null) question(current);
         else if (session.draft() == null) review();
         else preview(session.draft());
         button("稍后继续 · 返回会话列表", false, () -> vm.open(null));
@@ -160,6 +161,9 @@ public final class WeekFragment extends ToolsFragment {
             if (h.archived) info(summary(a));
             else button("修改 · " + summary(a), false, () -> edit(key));
         }
+        button("沿用并检查 · 另排下周", false, () -> confirm("新建下周会话？",
+                "沿用目标、经验、星期选择与时长。请重新核对器械、分化、排除项和已有安排。", "新建",
+                () -> vm.reuse(session)));
         heading("最近消息");
         for (WeekSessions.Message entry : session.messages()) text(entry.role() + "  ·  " + entry.text());
         for (Draft d : session.versions()) button("预览 " + d.preview + (d.applied ? " · 已应用" :
@@ -354,7 +358,10 @@ public final class WeekFragment extends ToolsFragment {
                         .setMultiChoiceItems(labels, temp, (d, i, checked) -> temp[i] = checked)
                         .setPositiveButton("保存", (d, i) -> {
                             a.items.clear();
-                            for (int j = 0; j < temp.length; j++) if (selected[j] = temp[j]) a.items.add(all.get(j).id);
+                            for (int j = 0; j < temp.length; j++) {
+                                selected[j] = temp[j];
+                                if (selected[j]) a.items.add(all.get(j).id);
+                            }
                             toast("已排除 " + a.items.size() + " 个动作");
                         }).setNegativeButton("取消", null));
             });
@@ -431,7 +438,7 @@ public final class WeekFragment extends ToolsFragment {
         long consent = vm.vault.version();
         WeekSessions.View before = session;
         confirm("确认发送到 DeepSeek？", out.toString(), "确认发送", () -> {
-            if (before == session && seen == p.state) vm.send(before, p, d, only, input, consent, question);
+            if (before == session && seen == p.state) vm.send(before, p, d, input, consent, question);
             else toast("内容已变化，请重新核对");
         });
     }
@@ -457,8 +464,14 @@ public final class WeekFragment extends ToolsFragment {
         if (draft.applied) {
             text("本次写入 " + draft.selected.size() + " 天，已确认记录独立保留。");
             button("查看训练周历", true, () -> NavHostFragment.findNavController(this).navigate(R.id.week));
+            for (int i : draft.selected) {
+                heading(day(i) + " · 已写入");
+                text(describe(draft.plans[i]));
+            }
+            button("再次调整这一周", false, () -> vm.review(session));
+            return;
         }
-        button(draft.applied ? "再次调整这一周" : "返回核对并重做草案", false, () -> vm.review(session));
+        button("返回核对并重做草案", false, () -> vm.review(session));
         WeekPlanner p;
         try {
             p = planner();

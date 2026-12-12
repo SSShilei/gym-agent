@@ -71,6 +71,10 @@ public final class WeekSurvey {
                 int target = number(a.value, 7);
                 if (!a.days.containsAll(a.required) || a.required.size() > target)
                     throw new IllegalArgumentException("必练日期须可用，且不超过目标天数");
+                if (answers.containsKey(Key.STYLE)
+                        && !a.days.containsAll(get(Key.STYLE).overrides.keySet())) answers.remove(Key.STYLE);
+                for (Key key : Arrays.asList(Key.DURATION, Key.EQUIPMENT))
+                    if (answers.containsKey(key) && !a.days.containsAll(get(key).overrides.keySet())) answers.remove(key);
             }
             case DURATION -> {
                 number(a.value, 300);

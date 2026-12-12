@@ -43,6 +43,12 @@ final class WeekPlanner {
     static boolean rest(State s, String day) {
         return s.restDays.stream().anyMatch(r -> day.equals(r.day));
     }
+    static String baseline(State s, String day) {
+        Plan p = s.plan(day);
+        if (p != null) return day + "/" + p.id + "/" + p.revision;
+        for (RestDay r : s.restDays) if (day.equals(r.day)) return day + "/" + r.id + "/" + r.revision;
+        return day;
+    }
     static Set<Integer> conflicts(State s, WeekSurvey survey, LocalDate today) {
         Set<Integer> result = new TreeSet<>();
         if (survey.get(WEEK) == null) return result;
@@ -65,6 +71,8 @@ final class WeekPlanner {
         target = WeekSurvey.number(schedule.value, 7);
         Set<Integer> replace = existing == null ? Collections.emptySet() : existing.days;
         check(conflicts.containsAll(replace), "已有安排发生变化，请重新核对第九题");
+        for (int i : replace) check(existing.items.contains(baseline(state, day(i))),
+                day(i) + " 原安排已变化，请重新核对第九题");
         if (existing != null) for (Map.Entry<Integer,String> pair : existing.overrides.entrySet()) {
             int from = pair.getKey(), to = Integer.parseInt(pair.getValue());
             check(replace.contains(from) && state.plan(day(from)) != null && schedule.days.contains(to)
@@ -250,6 +258,8 @@ final class WeekPlanner {
         check(clock.getZone().getId().equals(draft.zone) && clock.millis() < draft.expires,
                 "时区已变化或本周已结束");
         check(editable.containsAll(draft.selected), "日期已锁定或已有安排已变化");
+        for (int i : draft.selected)
+            check(!locked(state, day(i), LocalDate.now(clock)), day(i) + " 已锁定，请重新核对");
     }
     void validate(Draft draft) {
         current(draft);
