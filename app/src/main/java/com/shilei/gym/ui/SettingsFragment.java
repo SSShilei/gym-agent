@@ -11,12 +11,32 @@ import static com.shilei.gym.ui.Editor.*;
 
 public final class SettingsFragment extends TrainingPage {
     @Override protected void render() {
-        title("设置",false);
+        title("设置",true);
+        var preferences=requireContext().getSharedPreferences("appearance",0);
+        card(box -> {
+            label(box,"外观和提醒",19,true);
+            var modes=line(box);
+            int selected=preferences.getInt("mode",-1);
+            for (int mode:new int[]{-1,1,2}) {
+                button(modes,mode==-1?"跟随系统":mode==1?"浅色":"深色",mode==selected,() -> {
+                    preferences.edit().putInt("mode",mode).apply();
+                    ((androidx.appcompat.app.AppCompatActivity) requireActivity()).getDelegate().setLocalNightMode(mode);
+                    redraw();
+                });
+            }
+            var check=new com.google.android.material.checkbox.MaterialCheckBox(requireContext());
+            check.setText("每天首次开练前提醒称重");
+            check.setChecked(preferences.getBoolean("weigh",false));
+            check.setOnCheckedChangeListener((view,on) -> preferences.edit().putBoolean("weigh",on).apply());
+            box.addView(check);
+            button(box,"休息提醒",false,() -> com.shilei.gym.reminder.Reminders.settings(this));
+        });
         Profile profile = Training.profile(data);
         card(box -> {
             label(box,"训练设置",19,true);
             label(box,"已启用 " + profile.gear.stream().filter(g -> g.enabled).count()
                     + " 种器械    ·    " + profile.warmupPercent.size() + " 档自动热身",14,false);
+            button(box,"场地与杠片",false,() -> EquipmentUi.places(this));
             button(box,"器械与可用重量",false,() -> equipment(profile));
             button(box,"热身比例与时长估算",false,() -> warmup(profile));
         });
@@ -90,7 +110,7 @@ public final class SettingsFragment extends TrainingPage {
     private void description(Exercise e, boolean custom) {
         Editor ui = new Editor(this,e.name);
         label(ui.box,e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load) + (e.timed ? "计时" : "计次"),15,false);
-        ExerciseDiagram.addTo(ui.box, e.id);
+        demonstration(ui.box,e.id,true);
         label(ui.box,e.instructions,16,false);
         if (custom) button(ui.box,"编辑动作",false,() -> {
             ui.sheet.dismiss();

@@ -111,16 +111,21 @@ final class Editor {
     }
 
     static void configure(TrainingPage page, Exercise e, String action, Consumer<Entry> apply) {
+        configure(page,e,action,null,apply);
+    }
+
+    static void configure(TrainingPage page, Exercise e, String action,Entry target,Consumer<Entry> apply) {
         Editor ui = new Editor(page, e.name);
         page.label(ui.box, e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load), 14, false);
-        ExerciseDiagram.addTo(ui.box, e.id);
+        page.demonstration(ui.box,e.id,false);
         page.label(ui.box, e.instructions, 16, false);
-        EditText sets = ui.count("工作组数", 3);
-        EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + " kg（可空）", null);
-        EditText reps = ui.count(e.timed ? "每组秒数" : "每组次数", e.timed ? 30 : 10);
-        EditText rest = ui.count("休息（秒）", 90);
+        SetRow first=target==null ? null : target.sets.stream().filter(r -> !r.warmup).findFirst().orElse(null);
+        EditText sets = ui.count("工作组数", target==null ? 3 : (int)target.sets.stream().filter(r -> !r.warmup).count());
+        EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + " kg（可空）", first==null ? null : first.grams);
+        EditText reps = ui.count(e.timed ? "每组秒数" : "每组次数", first==null ? (e.timed ? 30 : 10) : first.count);
+        EditText rest = ui.count("休息（秒）", first==null?90:first.restSeconds);
         MaterialCheckBox warm = weight == null || e.load == Load.ASSISTED ? null :
-                ui.check("按器械档位生成热身组", true);
+                ui.check("按器械档位生成热身组",target==null || target.sets.stream().anyMatch(r -> r.warmup));
         ui.save(action, () -> {
             Entry entry = Training.entry(page.data, e.id, number(sets,1,100), grams(weight),
                     number(reps,1,e.timed ? 86400 : 10000), number(rest,0,3600));

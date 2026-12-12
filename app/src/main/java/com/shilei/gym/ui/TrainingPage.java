@@ -19,7 +19,8 @@ import com.shilei.gym.data.*;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.FragmentTrainingPageBinding;
 import com.shilei.gym.databinding.TrainingCardBinding;
-import com.shilei.gym.training.Training;
+import com.shilei.gym.training.*;
+import com.shilei.gym.body.Body;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
@@ -35,6 +36,11 @@ public abstract class TrainingPage extends Fragment {
     private final List<Dialog> dialogs = new ArrayList<>();
     private final List<Consumer<FrameLayout>> rows = new ArrayList<>();
     private Cards cards;
+    private final com.shilei.gym.media.MediaPicker media = new com.shilei.gym.media.MediaPicker(this);
+
+    final void demonstration(LinearLayout parent,String exerciseId,boolean editable) {
+        if (!media.show(parent,exerciseId,editable)) ExerciseDiagram.addTo(parent,exerciseId);
+    }
 
     @Override public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup parent, Bundle saved) {
         page = FragmentTrainingPageBinding.inflate(inflater, parent, false);
@@ -114,10 +120,67 @@ public abstract class TrainingPage extends Fragment {
             toast("日期已经变化，请核对今天的计划");
             return;
         }
-        Training.Time now = Training.Time.now(requireContext());
-        gym.write(data, s -> Training.start(s, p, now), s -> {
-            if (s.active() != null) go(R.id.workout, s.active().day, s.active().id);
+        begin(p,null);
+    }
+
+    protected final void begin(Plan plan,String split) {
+        if (data.active()!=null) {
+            go(R.id.workout,data.active().day,data.active().id);
+            return;
+        }
+        State seen=data;
+        String today=LocalDate.now().toString();
+        Consumer<Integer> launch=weight -> {
+            Training.Time now=Training.Time.now(requireContext());
+            if (!today.equals(LocalDate.now().toString())) { toast("日期已变化，请重新确认"); return; }
+            gym.write(seen,s -> {
+                if (split==null) Training.start(s,plan,now,weight);
+                else Splits.start(s,split,now,weight);
+            },s -> {
+                if (s.active()!=null) go(R.id.workout,s.active().day,s.active().id);
+            });
+        };
+        if (!requireContext().getSharedPreferences("appearance",0).getBoolean("weigh",false)
+                || !Workout.needsWeight(seen,today)) {
+            launch.accept(null);
+            return;
+        }
+        Editor editor=new Editor(this,"开练前称重");
+        var values=Body.history(data,"体重");
+        Measurement last=values.stream().filter(m -> m.day.compareTo(today)<=0).findFirst().orElse(null);
+        label(editor.box,last==null ? "仅保存在本机" : last.day+"  ·  上次 "+kg(last.value)+" kg，仅供参考",15,false);
+        EditText value=editor.weight("体重 kg",null);
+        var controls=line(editor.box);
+        for (int delta : new int[]{-100,100}) button(controls,delta<0 ? "− 0.1 kg":"＋ 0.1 kg",false,() -> {
+            try {
+                Integer current=Editor.grams(value);
+                if (current==null && last!=null) current=last.value;
+                if (current==null) { toast("请先填写体重"); return; }
+                value.setText(kg(Math.max(100,current+delta)));
+            } catch (IllegalArgumentException ex) { toast(ex.getMessage()); }
         });
+        button(editor.box,"跳过，直接开练",false,() -> { editor.sheet.dismiss(); launch.accept(null); });
+        button(editor.box,"更换训练",false,() -> {
+            editor.sheet.dismiss();
+            if (split==null) go(R.id.choose,today,null);
+        });
+        editor.save("保存并开练",() -> {
+            Integer weight=Editor.grams(value);
+            if (weight==null || weight<=0) throw new IllegalArgumentException("请输入体重或选择跳过");
+            launch.accept(weight);
+        });
+    }
+
+    protected final void top() {
+        redraw();
+        if (page!=null) page.list.scrollToPosition(0);
+    }
+
+    protected final MaterialButton soft(LinearLayout target,String text,Runnable run) {
+        var b=button(target,text,true,run);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.pink_panel)));
+        b.setTextColor(requireContext().getColor(R.color.pink_text));
+        return b;
     }
 
     protected void row(Consumer<FrameLayout> create) { rows.add(create); }
@@ -172,7 +235,7 @@ public abstract class TrainingPage extends Fragment {
         b.setMinWidth(dp(48));
         b.setMinimumWidth(dp(48));
         b.setMinHeight(dp(48));
-        b.setOnClickListener(v -> click.run());
+        b.setOnClickListener(v -> { try { click.run(); } catch (IllegalArgumentException ex) { toast(ex.getMessage()); } });
         if (box == page.actions) box.setVisibility(View.VISIBLE);
         add(box, b);
         return b;
