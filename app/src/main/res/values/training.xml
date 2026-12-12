@@ -1,10 +1,17 @@
 <resources>
-    <color name="pine">#123C35</color>
-    <color name="lime">#C4F573</color>
-    <color name="fog">#F1F5F1</color>
-    <color name="muted">#50665E</color>
-    <color name="ink">#132D27</color>
-    <color name="accent_green">#147249</color>
+    <color name="pine">#325798</color>
+    <color name="lime">#CFE6FF</color>
+    <color name="fog">#F6F8FE</color>
+    <color name="muted">#57647F</color>
+    <color name="ink">#233350</color>
+    <color name="accent_green">#325798</color>
+    <color name="card_surface">#FFFFFF</color>
+    <color name="blue_panel">#DFEDFF</color>
+    <color name="pink_panel">#FFE1EE</color>
+    <color name="pink_text">#953E69</color>
+    <color name="edge">#E2E9F5</color>
+    <color name="outline">#697694</color>
+    <bool name="light_system_bars">true</bool>
     <string name="training_back">返回</string>
     <string name="training_rest_minus">减 15 秒</string>
     <string name="training_rest_plus">加 15 秒</string>
@@ -17,6 +24,6 @@
         <item name="android:paddingRight">2dp</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:minHeight">48dp</item>
-        <item name="android:textColor">@color/lime</item>
+        <item name="android:textColor">@color/ink</item>
     </style>
 </resources>

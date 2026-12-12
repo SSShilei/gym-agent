@@ -1,0 +1,15 @@
+<resources>
+    <color name="pine">#CFE6FF</color>
+    <color name="lime">#375788</color>
+    <color name="fog">#161E31</color>
+    <color name="muted">#C5CFE7</color>
+    <color name="ink">#F5F7FF</color>
+    <color name="accent_green">#CFE6FF</color>
+    <color name="card_surface">#232E48</color>
+    <color name="blue_panel">#304972</color>
+    <color name="pink_panel">#53344E</color>
+    <color name="pink_text">#FFE1EE</color>
+    <color name="edge">#384767</color>
+    <color name="outline">#A9B5D4</color>
+    <bool name="light_system_bars">false</bool>
+</resources>

@@ -1,23 +1,31 @@
 <resources>
-    <style name="Theme.GymAgent" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.GymAgent" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/pine</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">@color/card_surface</item>
         <item name="colorPrimaryContainer">@color/lime</item>
         <item name="colorOnPrimaryContainer">@color/ink</item>
-        <item name="colorSecondary">#26694A</item>
-        <item name="colorSecondaryContainer">#D9F3C0</item>
+        <item name="colorSecondary">@color/pink_text</item>
+        <item name="colorSecondaryContainer">@color/lime</item>
         <item name="colorOnSecondaryContainer">@color/ink</item>
-        <item name="colorSurface">#FFFFFF</item>
-        <item name="colorSurfaceContainer">#FFFFFF</item>
-        <item name="colorSurfaceVariant">#E5EEE7</item>
+        <item name="colorSurface">@color/card_surface</item>
+        <item name="colorSurfaceContainer">@color/card_surface</item>
+        <item name="colorSurfaceVariant">@color/blue_panel</item>
         <item name="colorOnSurface">@color/ink</item>
         <item name="colorOnSurfaceVariant">@color/muted</item>
-        <item name="colorOutline">#74867D</item>
-        <item name="colorOutlineVariant">#D5E2DA</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">@color/edge</item>
         <item name="android:colorBackground">@color/fog</item>
         <item name="android:windowBackground">@color/fog</item>
         <item name="android:statusBarColor">@color/fog</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/card_surface</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="materialButtonStyle">@style/GymButton</item>
+    </style>
+    <style name="GymButton" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/lime</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="android:minHeight">56dp</item>
     </style>
 </resources>
