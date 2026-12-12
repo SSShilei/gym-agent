@@ -1,24 +1,28 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="@color/pine" app:cardElevation="0dp" app:cardCornerRadius="26dp" app:strokeWidth="0dp">
-    <ImageView android:layout_width="116dp" android:layout_height="107dp" android:layout_gravity="end|top"
-        android:src="@drawable/training_track" android:alpha="0.5" android:contentDescription="@null" />
+    app:cardBackgroundColor="@color/card_surface" app:cardElevation="0dp" app:cardCornerRadius="20dp" app:strokeWidth="0dp">
+
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="20dp">
+        android:orientation="vertical" android:padding="20dp" android:background="@drawable/hero_gradient">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
         <TextView android:id="@+id/eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="@color/lime" android:textSize="14sp" android:textStyle="bold" />
+            android:textColor="@color/pink_text" android:textSize="14sp" android:textStyle="bold" />
         <TextView android:id="@+id/headline" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="14dp" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" />
+            android:layout_marginTop="14dp" android:textColor="@color/ink" android:textSize="24sp" android:textStyle="bold" />
         <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:textColor="#DAECE4" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+            android:layout_marginTop="8dp" android:textColor="@color/muted" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+        </LinearLayout>
+        <ImageView android:layout_width="88dp" android:layout_height="92dp" android:src="@drawable/training_track" android:contentDescription="@null" />
+        </LinearLayout>
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" app:indicatorColor="@color/lime" app:trackColor="#446B61"
+            android:layout_marginTop="16dp" app:indicatorColor="@color/pine" app:trackColor="@color/card_surface"
             app:trackThickness="6dp" app:trackCornerRadius="3dp" android:visibility="gone" />
         <com.google.android.material.button.MaterialButton android:id="@+id/primary"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
-            android:layout_marginTop="16dp" android:textColor="@color/pine" app:backgroundTint="@color/lime"
+            android:layout_marginTop="16dp" android:textColor="@color/ink" app:backgroundTint="@color/card_surface"
             android:textSize="16sp" android:textStyle="bold" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
