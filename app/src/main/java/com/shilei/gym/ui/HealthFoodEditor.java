@@ -49,7 +49,7 @@ abstract class HealthFoodEditor extends HealthPage {
                     else choose(f.name, Arrays.asList("修改食物", "删除食物"), i -> {
                         if (i == 0) label(f, false, "修改食物", "保存",
                                 updated -> gym.write(seen, s -> Nutrition.saveFood(s, updated)));
-                        else confirm("删除食物？", "已记录的餐次将保留原热量。", "删除",
+                        else confirm("删除食物？", "将解除这个食物的条码绑定，已记录餐次和食谱会保留原营养值。", "删除",
                                 () -> gym.write(seen, s -> Nutrition.deleteFood(s, f.id, f.revision)));
                     });
                 }), -1, -2);
@@ -102,6 +102,9 @@ abstract class HealthFoodEditor extends HealthPage {
         Spinner unit = whole ? null : form.list("基准单位", Nutrition.UNITS, original.unit);
         EditText serving = whole ? null : form.amount("每份克数（可选）", original.gramsPerServing);
         EditText density = whole ? null : form.amount("每毫升克数（可选）", original.gramsPerMl);
+        EditText protein = form.amount("蛋白质 g（未知留空）", original.protein);
+        EditText carbs = form.amount("碳水 g（未知留空）", original.carbs);
+        EditText fat = form.amount("脂肪 g（未知留空）", original.fat);
         form.open(title, positive, () -> {
             Food f = Nutrition.copy(original);
             if (f.fdcId != null) {
@@ -113,6 +116,11 @@ abstract class HealthFoodEditor extends HealthPage {
             f.name = name.getText().toString().trim();
             f.state = state.getText().toString().trim();
             f.energy = number(energy);
+            f.protein = number(protein);
+            f.carbs = number(carbs);
+            f.fat = number(fat);
+            f.recipeId = null;
+            f.recipeRevision = null;
             if (whole && f.energy == null) throw new IllegalArgumentException("请填写整份热量");
             f.energyUnit = energyUnit.getSelectedItem().toString();
             f.unit = whole ? "份" : unit.getSelectedItem().toString();

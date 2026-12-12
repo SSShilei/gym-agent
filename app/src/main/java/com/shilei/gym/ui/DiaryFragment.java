@@ -13,13 +13,14 @@ import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.data.State;
 import com.shilei.gym.nutrition.Nutrition;
+import com.shilei.gym.nutrition.Nutrients;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
 
-public final class DiaryFragment extends HealthFoodEditor {
+public final class DiaryFragment extends HealthMeals {
     /** Draft and pending photo target stay in memory only, including during configuration changes. */
     public static final class Editor extends ViewModel {
         String day, dataset;
@@ -137,6 +138,7 @@ public final class DiaryFragment extends HealthFoodEditor {
         button("选择日期  ·  " + day, false, () -> date(day, this::change));
         button("记一餐", true, () -> choose("选择餐次", Nutrition.TYPES, index ->
                 begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null)));
+        dailyActions(state, day);
         List<Meal> meals = Nutrition.meals(state, day);
         for (String type : Nutrition.TYPES) {
             String label = Nutrition.total(state, day, type).label();
@@ -171,18 +173,24 @@ public final class DiaryFragment extends HealthFoodEditor {
 
     private void existing(Meal meal) {
         State seen = state;
-        List<String> choices = new ArrayList<>(Arrays.asList("查看与编辑", "移动日期或餐次", "删除这餐"));
+        List<String> choices = new ArrayList<>(Arrays.asList("查看与编辑", "移动日期或餐次", "删除这餐", "再吃一次", "另存常用餐或食谱"));
         if (!meal.whole) choices.add("向这餐追加食物");
         choose(describe(meal), choices, i -> {
             if (i == 2) confirm("删除这餐？", meal.day + " " + meal.type + "\n" + describe(meal),
                     "删除", () -> gym.write(seen, s -> Nutrition.delete(s, meal.id, meal.revision)));
-            else if (i == 3) begin(Nutrition.draft(meal.day, meal.type), false, meal);
+            else if (i == 3) repeat(seen, meal, LocalDate.now().toString());
+            else if (i == 4) saveRecipe(seen, meal, null);
+            else if (i == 5) begin(Nutrition.draft(meal.day, meal.type), false, meal);
             else {
                 begin(Nutrition.copy(meal), true, null);
                 if (i == 1) editDay(meal);
             }
         });
     }
+
+    @Override Meal currentDraft() { return editor.draft; }
+    @Override void startDraft(Meal draft) { begin(draft, false, null); }
+    @Override void addToMeal(Meal draft, Portion part) { put(draft, null, part); }
 
     private void begin(Meal meal, boolean edit, Meal target) {
         editor.begin(meal, edit, target);
@@ -214,7 +222,10 @@ public final class DiaryFragment extends HealthFoodEditor {
                     () -> append(m));
         }
         if (!m.portions.isEmpty()) {
+            detail(Nutrients.summary(m.portions, null));
             button("确认" + mode, true, () -> submit(m));
+            if (m.portions.stream().noneMatch(p -> p.food.recipeId != null))
+                button("另存常用餐或食谱", false, () -> saveRecipe(state, m, null));
             for (Portion p : m.portions) {
                 String quantity = p.amount == null ? "份量待补" : p.amount.toPlainString() + " " + p.unit;
                 BigDecimal kcal = Nutrition.kcal(p);
@@ -229,6 +240,7 @@ public final class DiaryFragment extends HealthFoodEditor {
             pair("手输标签", () -> label(new Food(), false, "手输食物或包装标签", "设置份量",
                             f -> amount(f, null, p -> put(m, null, p))),
                     "餐照识别", () -> NavHostFragment.findNavController(this).navigate(R.id.photo));
+            extraTools(state, m);
             if (m.portions.isEmpty() && editor.append == null) button("直接录入整份热量", false, () -> whole(m, null));
         }
         button("取消编辑", false, this::back);
@@ -300,7 +312,7 @@ public final class DiaryFragment extends HealthFoodEditor {
         Meal target = editor.append;
         boolean editing = editor.editing;
         String message = copy.day + "  " + copy.type + "\n" + describe(copy) + "\n"
-                + Nutrition.total(copy).label() + (target == null ? "" : "\n追加至 " + describe(target));
+                + Nutrients.summary(copy.portions, null) + (target == null ? "" : "\n追加至 " + describe(target));
         confirm(editing ? "确认修改？" : target == null ? "另建这一餐？" : "追加到已有餐次？",
                 message, "保存", () -> {
                     if (editor.saving || m != editor.draft) return;

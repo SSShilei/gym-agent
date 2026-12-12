@@ -17,8 +17,12 @@ public final class Kitchen {
         List<Food> library = refresh ? Nutrition.foods(state) : Collections.emptyList();
         for (Portion old : original.portions) {
             Food food = old.food;
-            if (refresh && food.recipeId != null) food = food(State.require(state.recipes, food.recipeId));
-            else if (refresh) {
+            if (refresh && food.recipeId != null) {
+                for (Recipe recipe : state.recipes) if (recipe.id.equals(food.recipeId)) {
+                    food = food(recipe);
+                    break;
+                }
+            } else if (refresh) {
                 for (Food f : library) if (f.id.equals(food.id)) { food = f; break; }
             }
             BigDecimal amount = old.amount == null ? null : old.amount.multiply(multiplier).stripTrailingZeros();
