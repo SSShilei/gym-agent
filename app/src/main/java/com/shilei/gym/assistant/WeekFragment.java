@@ -165,6 +165,8 @@ public final class WeekFragment extends ToolsFragment {
                 "沿用目标、经验、星期选择与时长。请重新核对器械、分化、排除项和已有安排。", "新建",
                 () -> vm.reuse(session)));
         heading("最近消息");
+        text("会话内容约 " + ((session.bytes() + 1023) / 1024) + " KiB，保存在本机。");
+        if (session.before() > 0) button("更早的消息", false, () -> earlier(session, session.before()));
         for (WeekSessions.Message entry : session.messages()) text(entry.role() + "  ·  " + entry.text());
         for (Draft d : session.versions()) button("预览 " + d.preview + (d.applied ? " · 已应用" :
                 d.id.equals(h.current) ? " · 当前" : " · 已替代"), false, () -> {
@@ -182,6 +184,22 @@ public final class WeekFragment extends ToolsFragment {
         button("删除此会话", false, () -> confirm("删除此会话和 " + session.versions().size() + " 份草案？",
                 "将清除本会话答案与消息，保留已确认的计划和偏好。", "删除", () -> vm.delete(session)));
         button("返回会话列表", false, () -> vm.open(null));
+    }
+    private void earlier(WeekSessions.View source, long before) {
+        long permission = vm.vault.version();
+        vm.earlier(source, before).observe(getViewLifecycleOwner(), result -> {
+            if (source != session || permission != vm.vault.version() || result == null) {
+                toast("会话已变化，请重新查看");
+                return;
+            }
+            StringBuilder messages = new StringBuilder();
+            for (WeekSessions.Message m : result.messages())
+                messages.append(m.role()).append(" · ").append(m.text()).append("\n\n");
+            var dialog = new MaterialAlertDialogBuilder(requireContext()).setTitle("会话记录")
+                    .setMessage(messages).setNegativeButton("关闭", null);
+            if (result.before() > 0) dialog.setPositiveButton("更早", (d, i) -> earlier(source, result.before()));
+            showDialog(dialog);
+        });
     }
     private static String names(Collection<Integer> days) {
         StringJoiner out = new StringJoiner("、");
@@ -463,7 +481,11 @@ public final class WeekFragment extends ToolsFragment {
         heading((draft.applied ? "已应用" : "七日草案") + " · 版本 " + draft.preview);
         if (draft.applied) {
             text("本次写入 " + draft.selected.size() + " 天，已确认记录独立保留。");
-            button("查看训练周历", true, () -> NavHostFragment.findNavController(this).navigate(R.id.week));
+            button("查看训练周历", true, () -> {
+                Bundle args = new Bundle();
+                args.putString("day", draft.monday);
+                NavHostFragment.findNavController(this).navigate(R.id.week, args);
+            });
             for (int i : draft.selected) {
                 heading(day(i) + " · 已写入");
                 text(describe(draft.plans[i]));

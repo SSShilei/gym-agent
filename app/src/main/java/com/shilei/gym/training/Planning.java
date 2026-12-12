@@ -242,12 +242,31 @@ public final class Planning {
         return day.compareTo(start.toString()) >= 0 && day.compareTo(end.toString()) < 0;
     }
 
+    public static Long earlyRotation(State s, Plan plan) {
+        if (plan == null || plan.rotationSlotId == null || s.local("rotated", plan.id) != null) return null;
+        for (Schedule r : s.schedules) {
+            if (!r.enabled || !rotation(r) || !r.id.equals(plan.scheduleId)) continue;
+            for (int i = 0; i < r.slots.size(); i++) {
+                Slot slot = r.slots.get(i);
+                if (i != r.pointer && slot.id.equals(plan.rotationSlotId) && slot.templateId.equals(plan.templateId))
+                    return r.revision;
+            }
+        }
+        return null;
+    }
+
     static void advance(State s, Session w) {
         Plan plan = w.snapshot;
         if (plan.rotationSlotId == null || !w.day.equals(plan.day)) return;
         for (Schedule r : s.schedules) {
             if (!r.enabled || !rotation(r) || !r.id.equals(plan.scheduleId)) continue;
-            Slot slot = r.slots.get(r.pointer);
+            int completed = r.pointer;
+            if (w.reorderRevision != null) {
+                if (w.reorderRevision != r.revision) return;
+                for (int i = 0; i < r.slots.size(); i++)
+                    if (r.slots.get(i).id.equals(plan.rotationSlotId)) completed = i;
+            }
+            Slot slot = r.slots.get(completed);
             if (!slot.id.equals(plan.rotationSlotId) || !slot.templateId.equals(plan.templateId)) return;
             if (s.local("rotated", plan.id) != null) return;
             Local marker = new Local();
@@ -255,7 +274,7 @@ public final class Planning {
             marker.id = plan.id;
             marker.day = plan.day;
             s.local.add(marker);
-            r.pointer = (r.pointer + 1) % r.slots.size();
+            r.pointer = (completed + 1) % r.slots.size();
             r.revision++;
         }
     }

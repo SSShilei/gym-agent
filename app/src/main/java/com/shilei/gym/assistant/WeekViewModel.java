@@ -87,6 +87,18 @@ public final class WeekViewModel extends AndroidViewModel {
             }
         });
     }
+    LiveData<Page> earlier(View view, long before) {
+        MutableLiveData<Page> result = new MutableLiveData<>();
+        long consent = permission();
+        io.execute(() -> {
+            try {
+                Page page = sessions.earlier(view, before);
+                result.postValue(permission() == consent ? page : null);
+            } catch (RuntimeException changed) { result.postValue(null); }
+        });
+        return result;
+    }
+
     void open(String id) {
         State s = attached;
         submit(null, () -> id == null ? null : sessions.open(s.dataset, id), false);

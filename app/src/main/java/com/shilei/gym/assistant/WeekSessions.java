@@ -33,7 +33,8 @@ public final class WeekSessions {
     record Message(String role, String text, String draftId, long consent) {}
     record Summary(String id, long revision, Header header) {}
     record View(String dataset, String id, long revision, Header header, WeekSurvey survey,
-                Draft draft, List<Message> messages, List<Draft> versions) {}
+                Draft draft, List<Message> messages, List<Draft> versions, long before, long bytes) {}
+    record Page(List<Message> messages, long before) {}
 
     private final GymDatabase db;
     private final ConversationStore store;
@@ -107,6 +108,27 @@ public final class WeekSessions {
             return copy;
         });
     }
+    Page earlier(View v, long before) {
+        return db.runInTransaction(() -> {
+            List<ThreadRow> found = db.dao().readThreadRow(v.dataset, v.id);
+            if (found.size() != 1 || found.get(0).sequence != v.revision)
+                throw new IllegalStateException("会话已变化，请重新打开");
+            List<MessageRow> rows = store.page(v.dataset, v.id, before, 21);
+            List<Message> messages = new ArrayList<>();
+            for (int i = Math.min(rows.size(), 20) - 1; i >= 0; i--) {
+                Message m = JSON.fromJson(rows.get(i).payload, Message.class);
+                if (m.consent == 0 || m.consent == permission.getAsLong()) messages.add(m);
+            }
+            return new Page(messages, rows.size() > 20 ? rows.get(19).sequence : 0L);
+        });
+    }
+
+    private static long bytes(List<? extends Row> rows) {
+        long n = 0;
+        for (Row r : rows) n += r.payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        return n;
+    }
+
     private View view(Conversation c) {
         Header h = header(c);
         Draft draft = null;
@@ -122,7 +144,10 @@ public final class WeekSessions {
             Message message = JSON.fromJson(c.messages.get(i).payload, Message.class);
             if (message.consent == 0 || message.consent == permission.getAsLong()) messages.add(message);
         }
-        return new View(c.thread.dataset, c.thread.id, c.thread.sequence, h, survey(c), draft, messages, versions);
+        return new View(c.thread.dataset, c.thread.id, c.thread.sequence, h, survey(c), draft, messages, versions,
+                c.messages.size() > 20 ? c.messages.get(c.messages.size() - 20).sequence : 0,
+                bytes(Collections.singletonList(c.thread)) + bytes(c.messages) + bytes(c.answers)
+                        + bytes(c.runs) + bytes(c.drafts));
     }
 
     private View edit(View v, BiConsumer<Conversation, Header> change) {

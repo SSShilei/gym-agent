@@ -6,7 +6,7 @@ import android.widget.LinearLayout;
 import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.FragmentTodayBinding;
-import com.shilei.gym.nutrition.Nutrition;
+import com.shilei.gym.nutrition.Nutrients;
 import com.shilei.gym.training.Training;
 import com.shilei.gym.ui.TrainingPage;
 import java.time.LocalDate;
@@ -103,7 +103,7 @@ public final class TodayFragment extends TrainingPage {
         });
         card(box -> {
             label(box, "今日饮食", 17, true);
-            label(box, Nutrition.total(data, day, null).label(), 17, true);
+            label(box, Nutrients.summary(data, day), 15, false);
             var actions = line(box);
             button(actions, "饮食日记", false, () -> go(R.id.diary, LocalDate.now().toString(), null));
             button(actions, "记一餐", true, () -> go(R.id.diary, LocalDate.now().toString(), "new"));
@@ -114,6 +114,9 @@ public final class TodayFragment extends TrainingPage {
             label(row,last.isEmpty() ? "还没记录" : kg(last.get(0).value)+" kg",18,true);
             button(row,"身体记录",false,() -> go(R.id.body,day,null));
             if (!last.isEmpty()) label(box,last.get(0).day + " 最近一次测量",14,false);
+            Body.Average mean = Body.average(data, day);
+            if (mean.days() > 0) label(box,"七日均重 " + mean.kg().stripTrailingZeros().toPlainString()
+                    + " kg · " + mean.days() + " 天有记录",14,false);
         });
     }
     private void bind(FragmentTodayBinding view, String eyebrow, String headline, String subtitle,

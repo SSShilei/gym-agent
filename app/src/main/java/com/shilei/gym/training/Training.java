@@ -302,11 +302,19 @@ public final class Training {
     }
 
     public static Session start(State s, Plan seen, Time time, Integer weightGrams) {
+        return start(s, seen, time, weightGrams, false);
+    }
+
+    public static Session start(State s, Plan seen, Time time, Integer weightGrams, boolean reorder) {
         Session running = s.active();
         if (running != null) return running;
         Plan p = s.plan(seen.day);
         check(p != null && p.id.equals(seen.id) && p.revision == seen.revision, "请刷新后重新开始");
-        return begin(s, p, time, weightGrams);
+        Long revision = reorder ? Planning.earlyRotation(s, p) : null;
+        check(!reorder || revision != null, "轮换已变化，请重新确认");
+        Session w = begin(s, p, time, weightGrams);
+        w.reorderRevision = revision;
+        return w;
     }
 
     static Session begin(State s, Plan p, Time time, Integer weightGrams) {

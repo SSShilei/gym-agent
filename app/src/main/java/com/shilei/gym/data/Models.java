@@ -76,7 +76,7 @@ public final class Models {
         public Phase phase = Phase.ACTIVE;
         public Plan snapshot;
         public String focusEntryId, focusSetId, lastSetId, note;
-        public Long undoRevision, timerVersion;
+        public Long undoRevision, timerVersion, reorderRevision;
         public Profile frozenProfile;
         public List<Entry> entries = new ArrayList<>();
         public Rest rest;

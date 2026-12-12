@@ -65,6 +65,19 @@ public class WeekSessionsTest {
     }
     private View preview(View v, Draft d) { return sessions.preview(v, d, "七天", null, () -> true); }
 
+    @Test public void olderMessagesArePagedWithinOneRevision() {
+        View v = form();
+        for (int i = 0; i < 24; i++) v = answer(v, new Answer(GOAL, "增肌"));
+        View seen = v;
+        assertEquals(20, seen.messages().size());
+        assertTrue(seen.bytes() > 0 && seen.before() > 0);
+        Page page = sessions.earlier(seen, seen.before());
+        assertFalse(page.messages().isEmpty());
+        assertTrue(page.before() < seen.before());
+        sessions.rename(seen, "新标题");
+        assertThrows(IllegalStateException.class, () -> sessions.earlier(seen, seen.before()));
+    }
+
     @Test public void offlineResumeIsolationConflictAndArchive() {
         state = repo.write(state, s -> { RestDay rest = new RestDay(); rest.day = "2027-01-02"; s.restDays.add(rest); });
         View v = form();

@@ -144,7 +144,9 @@ public final class MediaPicker {
                 });
             } catch (Exception | OutOfMemoryError ignored) {
                 main.post(() -> {
-                    if (target.get() != null) target.get().setContentDescription("无法显示媒体，可重新选择");
+                    ImageView image = target.get();
+                    if (image != null && life.getCurrentState() != Lifecycle.State.DESTROYED)
+                        image.setContentDescription("无法显示媒体，可重新选择");
                 });
             }
         });
@@ -168,6 +170,7 @@ public final class MediaPicker {
         }
         Dialog dialog = new MaterialAlertDialogBuilder(context).setView(content)
                 .setPositiveButton("关闭", null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         track(dialog, () -> { if (content instanceof VideoView v) v.stopPlayback(); });
     }
 

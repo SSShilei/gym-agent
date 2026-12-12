@@ -220,6 +220,24 @@ public class TrainingV2Test {
         return s.schedules.get(s.schedules.size() - 1);
     }
 
+    @Test public void earlyRotationRequiresOptInAndValidCompletion() {
+        Schedule r = rule("rotation", "seed-full", "seed-upper", "seed-full");
+        Plan p = applyPlan(s, Planning.estimate(s, TUE, MON));
+        Planning.swap(s, TUE, MON);
+        assertNotNull(Planning.earlyRotation(s, p));
+        abandon(s, start(s, p, NOW, null, true).id, NOW);
+        assertEquals(0, r.pointer);
+        Session once = start(s, p, NOW);
+        complete(s, once.id, once.focusSetId, null, 10, NOW);
+        finish(s, once.id, true, NOW);
+        assertEquals(0, r.pointer);
+        Session reordered = start(s, p, NOW, null, true);
+        complete(s, reordered.id, reordered.focusSetId, null, 10, NOW);
+        finish(s, reordered.id, true, NOW);
+        assertEquals(2, r.pointer);
+        assertNull(Planning.earlyRotation(s, p));
+    }
+
     @Test public void onlyFirstLinkedCompletionAdvancesRotationEvenAfterRecovery() {
         Schedule r = rule("rotation", "seed-full", "seed-upper", "seed-full");
         Plan forecast = Planning.estimate(s, WED, MON);

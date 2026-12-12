@@ -129,12 +129,21 @@ public abstract class TrainingPage extends Fragment {
             return;
         }
         State seen=data;
+        if (split == null && Planning.earlyRotation(seen, plan) != null) {
+            Map<String, Runnable> choices = new LinkedHashMap<>();
+            choices.put("仅练今天，保留原队列", () -> prepare(seen, plan, null, false));
+            choices.put("完成后从所练槽位的下一项继续", () -> prepare(seen, plan, null, true));
+            menu("提前训练，是否重排轮换？", choices);
+        } else prepare(seen, plan, split, false);
+    }
+
+    private void prepare(State seen, Plan plan, String split, boolean reorder) {
         String today=LocalDate.now().toString();
         Consumer<Integer> launch=weight -> {
             Training.Time now=Training.Time.now(requireContext());
             if (!today.equals(LocalDate.now().toString())) { toast("日期已变化，请重新确认"); return; }
             gym.write(seen,s -> {
-                if (split==null) Training.start(s,plan,now,weight);
+                if (split==null) Training.start(s,plan,now,weight,reorder);
                 else Splits.start(s,split,now,weight);
             },s -> {
                 if (s.active()!=null) go(R.id.workout,s.active().day,s.active().id);
