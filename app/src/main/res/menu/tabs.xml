@@ -1,6 +1,6 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@id/today" android:title="@string/today" android:icon="@drawable/tab_today" />
+    <item android:id="@id/week" android:title="@string/week" android:icon="@drawable/tab_week" />
     <item android:id="@id/history" android:title="@string/history" android:icon="@drawable/tab_history" />
     <item android:id="@id/body" android:title="@string/body" android:icon="@drawable/tab_body" />
-    <item android:id="@id/settings" android:title="@string/settings" android:icon="@drawable/tab_settings" />
 </menu>

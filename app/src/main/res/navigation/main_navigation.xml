@@ -13,4 +13,8 @@
     <fragment android:id="@+id/backup" android:name="com.shilei.gym.backup.BackupFragment" android:label="@string/backup" />
     <fragment android:id="@+id/photo" android:name="com.shilei.gym.photo.PhotoFragment" android:label="@string/photo" />
     <fragment android:id="@+id/cloud" android:name="com.shilei.gym.security.CloudFragment" android:label="@string/cloud" />
+    <fragment android:id="@+id/week" android:name="com.shilei.gym.ui.WeekFragment" android:label="@string/week" />
+    <fragment android:id="@+id/choose" android:name="com.shilei.gym.ui.ChooseFragment" android:label="@string/choose" />
+    <fragment android:id="@+id/report" android:name="com.shilei.gym.ui.ReportFragment" android:label="@string/report" />
+    <fragment android:id="@+id/weekly" android:name="com.shilei.gym.assistant.WeekFragment" android:label="@string/weekly" />
 </navigation>

@@ -8,6 +8,10 @@ import androidx.navigation.NavController;
 import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
 import com.shilei.gym.data.GymViewModel;
+import com.shilei.gym.data.Models.*;
+import com.shilei.gym.data.State;
+import com.shilei.gym.training.Training;
+import androidx.appcompat.app.AppCompatDelegate;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
@@ -18,23 +22,69 @@ import androidx.core.view.WindowInsetsCompat;
 import com.shilei.gym.databinding.ActivityMainBinding;
 
 public final class MainActivity extends AppCompatActivity {
+    private ActivityMainBinding binding;
+    private State state;
+    private final Runnable timer = this::resumeLabel;
+
+    private void resumeLabel() {
+        binding.resumeWorkout.removeCallbacks(timer);
+        Session active = state == null ? null : state.active();
+        if (active == null || binding.tabs.getVisibility() != View.VISIBLE
+                || binding.tabs.getSelectedItemId() == R.id.today) {
+            binding.resumeWorkout.setVisibility(View.GONE);
+            return;
+        }
+        int seconds = Training.remaining(active.rest, Training.Time.now(this));
+        String name = getString(R.string.workout);
+        String label = getString(R.string.resume_review);
+        for (Entry entry : active.entries) {
+            if (active.focusEntryId != null && !entry.id.equals(active.focusEntryId)) continue;
+            name = entry.name;
+            for (int i = 0; i < entry.sets.size(); i++) {
+                SetRow row = entry.sets.get(i);
+                if (row.status == Status.PENDING && (active.focusSetId == null || row.id.equals(active.focusSetId))) {
+                    label = getString(R.string.resume_set, i + 1);
+                    break;
+                }
+            }
+            break;
+        }
+        if (seconds > 0) {
+            label = getString(R.string.resume_rest, seconds);
+            if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+                binding.resumeWorkout.postDelayed(timer, 1000);
+        }
+        binding.resumeWorkout.setText(getString(R.string.resume_workout, name, label));
+        binding.resumeWorkout.setVisibility(View.VISIBLE);
+    }
+
+    @Override protected void onResume() { super.onResume(); resumeLabel(); }
+    @Override protected void onStop() { binding.resumeWorkout.removeCallbacks(timer); super.onStop(); }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        getDelegate().setLocalNightMode(getSharedPreferences("appearance", MODE_PRIVATE)
+                .getInt("mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        ActivityMainBinding binding = ActivityMainBinding.inflate(getLayoutInflater());
+        binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        boolean light = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        WindowCompat.getInsetsController(getWindow(), binding.getRoot()).setAppearanceLightStatusBars(light);
         if (android.os.Build.VERSION.SDK_INT < 26) {
             getWindow().setNavigationBarColor(getColor(R.color.pine));
         } else {
-            WindowCompat.getInsetsController(getWindow(), binding.getRoot()).setAppearanceLightNavigationBars(true);
+            WindowCompat.getInsetsController(getWindow(), binding.getRoot()).setAppearanceLightNavigationBars(light);
         }
         NavHostFragment host = (NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host);
         NavController nav = java.util.Objects.requireNonNull(host).getNavController();
         nav.addOnDestinationChangedListener((controller, destination, args) -> {
             android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId());
             binding.tabs.setVisibility(item == null ? View.GONE : View.VISIBLE);
+            binding.brand.setVisibility(binding.tabs.getVisibility());
             if (item != null) item.setChecked(true);
+            resumeLabel();
         });
         binding.tabs.setOnItemSelectedListener(item -> {
             if (nav.getCurrentDestination() == null || nav.getCurrentDestination().getId() == item.getItemId())
@@ -45,6 +95,16 @@ public final class MainActivity extends AppCompatActivity {
             return true;
         });
         GymViewModel model = new ViewModelProvider(this).get(GymViewModel.class);
+        binding.settings.setOnClickListener(v -> nav.navigate(R.id.settings));
+        binding.resumeWorkout.setOnClickListener(v -> {
+            Session w = state == null ? null : state.active();
+            if (w == null) return;
+            Bundle args = new Bundle();
+            args.putString("id", w.id);
+            args.putString("day", w.day);
+            nav.navigate(R.id.workout, args);
+        });
+        model.state().observe(this, value -> { state = value; resumeLabel(); });
         model.errors().observe(this, error -> {
             if (error == null) return;
             Toast.makeText(this, error, Toast.LENGTH_LONG).show();
