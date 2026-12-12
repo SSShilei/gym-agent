@@ -102,8 +102,12 @@ public class DeviceUiTest {
     @Test public void navigateOfflineSections() {
         scenario = ActivityScenario.launch(MainActivity.class);
         await("empty test store", a -> state(a) != null && state(a).plans.isEmpty());
+        destination(R.id.today);
         for (int id : new int[] {R.id.week, R.id.history, R.id.body, R.id.today}) {
-            scenario.onActivity(a -> assertTrue(a.findViewById(id).performClick()));
+            await("tab " + id, a -> {
+                View tab = a.findViewById(id);
+                return tab != null && tab.isShown() && tab.isLaidOut() && tab.isEnabled() && tab.performClick();
+            });
             destination(id);
         }
         scenario.onActivity(a -> assertTrue(a.findViewById(R.id.settings).performClick()));

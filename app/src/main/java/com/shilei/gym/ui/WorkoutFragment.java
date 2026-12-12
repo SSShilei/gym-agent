@@ -180,6 +180,7 @@ public final class WorkoutFragment extends TrainingPage {
     private String visibleDataset;
     private long visibleVersion;
     private boolean waiting, saving;
+    private static final long ACTION_GUARD_MS = 450;
     private long blockUntil;
     private Entry focused;
     private SetRow target;
@@ -509,7 +510,14 @@ public final class WorkoutFragment extends TrainingPage {
     }
     private void adjustRest(Session w,int delta) {
         Time now=Time.now(requireContext());
-        if (!valid(w) || !waiting || Training.remaining(w.rest,now)==0) return;
+        int remaining=Training.remaining(w.rest,now);
+        if (!valid(w) || !waiting || remaining==0) return;
+        // A double tap can hit a different View when skip and record swap places.
+        if (remaining+delta<=0) {
+            long tap=android.os.SystemClock.uptimeMillis();
+            if (tap<blockUntil) return;
+            blockUntil=tap+ACTION_GUARD_MS;
+        }
         saving=true;
         gym.write(data,s -> Training.adjustRest(s,id,delta,now));
     }
@@ -577,7 +585,7 @@ public final class WorkoutFragment extends TrainingPage {
         locate=true;
         saving=true;
         primary.setEnabled(false);
-        blockUntil=android.os.SystemClock.uptimeMillis()+450;
+        blockUntil=android.os.SystemClock.uptimeMillis()+ACTION_GUARD_MS;
         gym.write(data,s -> Training.complete(s,id,row.id,grams,count,now,scale,effort));
     }
     private void step(Session w,Entry e,EditText field,int direction) {

@@ -184,7 +184,7 @@ public class WeekSessionsTest {
         assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, latest));
         sessions.delete(sessions.open(state.dataset, v.id()));
         assertEquals(2, repo.read().plans.size());
-        repo.replace(repo.read(), new State());
+        repo.replace(repo.read(), com.shilei.gym.ValidArchive.empty());
         assertThrows(IllegalStateException.class, () -> sessions.applyWeek(state, latest));
     }
     @Test public void concurrentStartRejectsWholeWeek() {

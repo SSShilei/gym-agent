@@ -33,6 +33,8 @@ public class RestoreProtectionTest {
 
     @Test public void validatedInputIsSealedAndCreationAndDeletionInvalidateRestore() throws Exception {
         State before = repo.read();
+        assertThrows(IllegalStateException.class, () -> repo.replace(before, new State()));
+        assertEquals(before.dataset, repo.read().dataset);
         State imported = archive(before);
         ConversationStore store = new ConversationStore(db);
         store.edit(before.dataset, "first", 0, c -> c.thread.payload = "synthetic");

@@ -160,10 +160,10 @@ public class V2MigrationTest {
         State preview = repo.read();
         assertEquals(original.version, preview.version);
         store.edit(dataset, "session", 1, c -> c.messages.add(new Conversation.MessageRow()));
-        assertThrows(IllegalStateException.class, () -> repo.replace(preview, new State()));
+        assertThrows(IllegalStateException.class, () -> repo.replace(preview, com.shilei.gym.ValidArchive.empty()));
         State second = repo.read();
         store.edit(dataset, "session", 2, c -> c.answers.get(0).payload = "updated");
-        assertThrows(IllegalStateException.class, () -> repo.replace(second, new State()));
+        assertThrows(IllegalStateException.class, () -> repo.replace(second, com.shilei.gym.ValidArchive.empty()));
         State photo = repo.write(repo.read(), s -> {
             Local image = new Local();
             image.kind = "media";
@@ -171,12 +171,12 @@ public class V2MigrationTest {
             s.local.add(image);
         });
         State changed = repo.write(photo, s -> s.local.get(0).payload = "new");
-        assertThrows(IllegalStateException.class, () -> repo.replace(photo, new State()));
+        assertThrows(IllegalStateException.class, () -> repo.replace(photo, com.shilei.gym.ValidArchive.empty()));
         db.close();
         GymRepository reopened = open();
         assertEquals("updated", new ConversationStore(db).read(dataset, "session").answers.get(0).payload);
         assertEquals("new", reopened.read().local.get(0).payload);
-        State fresh = reopened.replace(changed, new State());
+        State fresh = reopened.replace(changed, com.shilei.gym.ValidArchive.empty());
         ConversationStore after = new ConversationStore(db);
         assertTrue(after.list(dataset).isEmpty());
         assertThrows(IllegalStateException.class, () -> after.edit(dataset, "session", 0, c -> fail()));
@@ -202,7 +202,7 @@ public class V2MigrationTest {
         assertEquals(result.version, retry.version);
         assertThrows(IllegalStateException.class, () ->
                 store.applyWeek(original, "session", 1, "receipt", "B", (s, c) -> fail()));
-        repo.replace(retry, new State());
+        repo.replace(retry, com.shilei.gym.ValidArchive.empty());
         assertThrows(IllegalStateException.class, () ->
                 store.applyWeek(original, "session", 1, "receipt", "A", (s, c) -> fail()));
     }

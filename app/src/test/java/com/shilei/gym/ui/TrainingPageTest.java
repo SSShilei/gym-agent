@@ -342,6 +342,37 @@ public class TrainingPageTest {
             assertTrue(Training.history(gym.state().getValue()).isEmpty());
         }
     }
+    private View awaitRedrawnAction(int id) throws Exception {
+        // Drain callbacks without advancing the simulated monotonic clock.
+        for (int retry=0; retry<200; retry++) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            View action=root.findViewById(id);
+            if (action!=null && action.isShown() && action.isEnabled()) return action;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("Missing primary action " + id);
+    }
+
+    @Test public void doubleTapAcrossRecordAndSkipRestCannotTriggerOppositeAction() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var gym=startBench(controller.get(),3,90);
+            assertTrue(awaitRedrawnAction(R.id.record_set).performClick());
+            View skip=awaitRedrawnAction(R.id.skip_rest);
+            assertTrue(skip.performClick());
+            assertNotNull(gym.state().getValue().active().rest);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+            assertTrue(skip.performClick());
+            View next=awaitRedrawnAction(R.id.record_set);
+            assertTrue(next.performClick());
+            assertTrue(next.isEnabled());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+            assertNull(gym.state().getValue().active().rest);
+            assertEquals(1,TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE));
+            assertTrue(next.performClick());
+            waitFor(() -> TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE)==2);
+        }
+    }
+
     @Test public void duplicateExercisesKeepDraftRestAndLatestUndoAcrossManualFocus() throws Exception {
         try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             var gym=startBench(controller.get(),1,90);

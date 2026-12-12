@@ -79,8 +79,8 @@ public class CoachTaskTest {
         repo.clearCheckpoint(initial, "older-task");
         assertNotNull(CoachTask.pending(repo.read(), 7));
         assertThrows(IllegalStateException.class, () -> repo.checkpoint(initial, task.record(), () -> false));
-        assertThrows(IllegalStateException.class, () -> repo.replace(initial, new State()));
-        repo.replace(repo.read(), new State());
+        assertThrows(IllegalStateException.class, () -> repo.replace(initial, com.shilei.gym.ValidArchive.empty()));
+        repo.replace(repo.read(), com.shilei.gym.ValidArchive.empty());
         assertThrows(IllegalStateException.class, () -> repo.checkpoint(initial, task.record(), () -> true));
         assertThrows(IllegalStateException.class, () -> confirm(task));
         assertTrue(repo.read().plans.isEmpty());

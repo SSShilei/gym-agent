@@ -117,7 +117,8 @@ public final class GymRepository {
                 if (current.active() != null) throw new IllegalStateException("请先结束当前训练");
                 if (current.protection != seen.protection)
                     throw new IllegalStateException("预览后本机记录有变化，请重新核对");
-                if (restored.importSeal != null) restored.importSeal.verify(restored, java.time.Clock.systemDefaultZone());
+                if (restored.importSeal == null) throw new IllegalStateException("请先预览并校验备份");
+                restored.importSeal.verify(restored, java.time.Clock.systemDefaultZone());
                 ConversationStore.clear(dao, current.dataset);
                 restored.dataset = Models.id();
                 restored.version = 0;

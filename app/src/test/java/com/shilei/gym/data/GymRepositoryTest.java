@@ -54,12 +54,12 @@ public class GymRepositoryTest {
         }));
         assertEquals(1, repository.read().plans.size());
         assertEquals(1, repository.read().sessions.size());
-        assertThrows(IllegalStateException.class, () -> repository.replace(v1, new State()));
+        assertThrows(IllegalStateException.class, () -> repository.replace(v1, com.shilei.gym.ValidArchive.empty()));
     }
 
     @Test public void replacementChangesIdentityEvenAtVersionZero() {
         State before = repository.read();
-        State after = repository.replace(before, new State());
+        State after = repository.replace(before, com.shilei.gym.ValidArchive.empty());
         assertNotEquals(before.dataset, after.dataset);
         assertThrows(IllegalStateException.class, () -> repository.write(before, s -> s.foods.clear()));
     }
@@ -70,7 +70,7 @@ public class GymRepositoryTest {
         State after = repository.read();
         assertEquals(before.version, after.version);
         assertEquals(100, after.local.size());
-        repository.replace(after, new State());
+        repository.replace(after, com.shilei.gym.ValidArchive.empty());
         repository.metrics(before, new RunMetrics(RunMetrics.Operation.PHOTO));
         assertTrue(repository.read().local.isEmpty());
     }
@@ -102,7 +102,7 @@ public class GymRepositoryTest {
         State latest = repository.write(data, s -> s.sessions.removeIf(w -> w.endedAt == 5));
         assertThrows(IllegalStateException.class, () -> repository.recent(data, "row", 4));
         assertEquals(2, repository.recent(latest, "row", 4).size());
-        repository.replace(latest, new State());
+        repository.replace(latest, com.shilei.gym.ValidArchive.empty());
         assertThrows(IllegalStateException.class, () -> repository.recent(latest, "row", 0));
     }
 
@@ -113,7 +113,7 @@ public class GymRepositoryTest {
         first.expiresAt = second.expiresAt = System.currentTimeMillis() + 45000;
         repository.checkpoint(seen, first, () -> true);
         repository.checkpoint(seen, second, () -> true);
-        assertThrows(IllegalStateException.class, () -> repository.replace(seen, new State()));
+        assertThrows(IllegalStateException.class, () -> repository.replace(seen, com.shilei.gym.ValidArchive.empty()));
         assertNotNull(repository.read().local("coachTask", first.id));
         repository.clearCheckpoint(seen, first.id);
         assertNotNull(repository.read().local("coachTask", second.id));
