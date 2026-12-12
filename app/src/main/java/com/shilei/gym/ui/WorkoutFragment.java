@@ -276,6 +276,8 @@ public final class WorkoutFragment extends TrainingPage {
                 gym.write(data,s -> Training.swap(s,id,e.id,x.id,n));
             });
         },null,e));
+        if (moving > 0) actions.put("查看备选与教练解释", () ->
+                com.shilei.gym.assistant.Insights.alternatives(this, data, e));
         actions.put("增加热身组",() -> addSet(e,true));
         actions.put("增加工作组",() -> addSet(e,false));
         Session w=data.active();

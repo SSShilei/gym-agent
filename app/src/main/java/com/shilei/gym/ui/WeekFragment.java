@@ -57,8 +57,7 @@ public final class WeekFragment extends TrainingPage {
             case "动作库" -> LibraryUi.render(this,planner);
             default -> calendar();
         }
-        if (data.active()!=null) button(page.actions,"继续本场",true,() -> go(R.id.workout,data.active().day,data.active().id));
-        else button(page.actions,"按部位选择训练",true,() -> go(R.id.choose,null,null));
+        if (data.active()==null) button(page.actions,"按部位选择训练",true,() -> go(R.id.choose,null,null));
     }
 
     private void calendar() {

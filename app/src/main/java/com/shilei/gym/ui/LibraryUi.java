@@ -68,6 +68,10 @@ final class LibraryUi {
         page.demonstration(ui.box,x.id,true);
         page.label(ui.box,x.muscle+" · "+x.equipment+" · "+TrainingPage.load(x.load),15,true);
         page.label(ui.box,x.instructions,16,false);
+        page.button(ui.box,"查看动作趋势",false,() -> {
+            ui.sheet.dismiss();
+            page.go(R.id.history,page.day,"exercise/"+x.id);
+        });
         page.label(ui.box,"最近工作组",17,true);
         int seen=0;
         for(Session session:Training.history(page.data)) {

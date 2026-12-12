@@ -76,11 +76,11 @@ public final class TodayFragment extends TrainingPage {
                         "继续训练", () -> go(R.id.workout, active.day, active.id));
                 hero.progress.setVisibility(View.VISIBLE);
                 hero.progress.setMax(all);
-                hero.progress.setProgress(all - pending);
+                hero.progress.setProgress(done);
             } else if (recent != null && (p == null || completedPlan)) {
                 bind(hero, "今日实绩", "本次训练已完成", sum(recent.entries, Status.DONE) + " 组    ·    "
                         + Math.max(1, (recent.endedAt - recent.startedAt)/60000) + " 分钟",
-                        "查看本次训练", () -> go(R.id.workout, day, recent.id));
+                        "查看本次训练", () -> go(R.id.report, day, recent.id));
             } else if (p != null) {
                 bind(hero, p.title == null ? "今日计划" : p.title, p.entries.size() + " 个动作    " + sum(p.entries, null) + " 组",
                         duration(data,p), "开始训练", () -> start(p));

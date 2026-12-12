@@ -89,6 +89,54 @@ public final class Insights extends AndroidViewModel {
         }
     }
 
+    static Scope weekScope(State seen, String monday) {
+        LocalDate start = LocalDate.parse(monday).with(java.time.DayOfWeek.MONDAY);
+        StringBuilder facts = new StringBuilder(start + " 至 " + start.plusDays(6)
+                + " · 已完成工作组，统计内置动作。");
+        Map<String, Exercise> library = new HashMap<>();
+        for (Exercise exercise : Training.exercises(new State())) library.put(exercise.id, exercise);
+        int valid = 0;
+        for (int i = 0; i < 7; i++) {
+            String day = start.plusDays(i).toString();
+            Map<String, Set<String>> muscles = new TreeMap<>();
+            long volume = 0;
+            boolean partial = false;
+            for (Session session : seen.sessions) {
+                if (!day.equals(session.day) || session.phase != Phase.COMPLETED) continue;
+                for (Entry e : session.entries) {
+                    Exercise x = library.get(e.exerciseId);
+                    if (x == null || x.load != e.load || x.timed != e.timed) continue;
+                    for (SetRow row : e.sets) {
+                        if (row.warmup || row.status != Status.DONE) continue;
+                        muscles.computeIfAbsent(x.muscle, k -> new HashSet<>())
+                                .add(e.id + "/" + (row.dropId == null ? row.id : row.dropId));
+                        if (!x.timed && x.load == Load.TOTAL) {
+                            if (row.actualGrams == null) partial = true;
+                            else volume += (long) row.actualGrams * row.actualCount;
+                        }
+                    }
+                }
+            }
+            if (muscles.isEmpty()) continue;
+            valid++;
+            facts.append("\n").append(day);
+            muscles.forEach((muscle, groups) -> facts.append(" · ").append(muscle).append(groups.size()).append(" 组"));
+            if (volume > 0) facts.append(" · 已知总重容量 ").append(java.math.BigDecimal.valueOf(volume, 3))
+                    .append(" kg·次");
+            if (partial) facts.append(" · 总重有缺项");
+        }
+        if (valid == 0) throw new IllegalArgumentException("所选周没有可分享的内置动作工作组");
+        return new Scope("解读这周的训练频率与肌群分布，说明证据不足之处。不要推测缺失记录。",
+                facts.toString(), Collections.emptyList(), null);
+    }
+
+    public static void week(Fragment page, State seen, String monday) {
+        try { show(page, seen, weekScope(seen, monday)); }
+        catch (IllegalArgumentException missing) {
+            Toast.makeText(page.requireContext(), missing.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     public static void progression(Fragment page, State seen, Progression.Suggestion next) {
         Entry target = next.entry();
         Exercise x = State.require(Training.exercises(new State()), target.exerciseId);

@@ -34,7 +34,7 @@ public final class Reminders extends BroadcastReceiver {
                         (d, index, on) -> enabled[index] = on)
                 .setNegativeButton("取消", null).setPositiveButton("保存", (d, i) -> {
                     options.edit().putBoolean("notify", enabled[0]).putBoolean("vibrate", enabled[1]).apply();
-                    if (enabled[0] && !permitted(context) && Build.VERSION.SDK_INT >= 33)
+                    if (enabled[0] && Build.VERSION.SDK_INT >= 33 && !permitted(context))
                         owner.requireActivity().requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, CODE);
                     new ViewModelProvider(owner.requireActivity()).get(GymViewModel.class).refresh();
                 }).create();

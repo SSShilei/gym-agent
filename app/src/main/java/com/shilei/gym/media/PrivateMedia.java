@@ -67,7 +67,7 @@ public final class PrivateMedia {
         String name = Models.id() + (video ? ".mp4" : ".jpg");
         File dest = file(context, seen.dataset, name);
         File dir = Objects.requireNonNull(dest.getParentFile());
-        if ((!dir.isDirectory() && !dir.mkdirs()) || dir.getUsableSpace() < (video ? 36L : 5L) * 1024 * 1024)
+        if ((!dir.isDirectory() && !dir.mkdirs()) || new android.os.StatFs(dir.getPath()).getAvailableBytes() < (video ? 36L : 5L) * 1024 * 1024)
             throw new IOException();
         File tmp = File.createTempFile("import-", ".tmp", dir);
         boolean committed = false;
