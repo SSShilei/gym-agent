@@ -97,9 +97,25 @@ public class GymRepositoryTest {
                 }
             }
         });
-        assertEquals(8, repository.recent("row", 0).size());
-        assertEquals(5, repository.recent("row", 0).get(0).count);
-        repository.write(data, s -> s.sessions.removeIf(w -> w.endedAt == 5));
-        assertEquals(2, repository.recent("row", 4).size());
+        assertEquals(8, repository.recent(data, "row", 0).size());
+        assertEquals(5, repository.recent(data, "row", 0).get(0).count);
+        State latest = repository.write(data, s -> s.sessions.removeIf(w -> w.endedAt == 5));
+        assertThrows(IllegalStateException.class, () -> repository.recent(data, "row", 4));
+        assertEquals(2, repository.recent(latest, "row", 4).size());
+        repository.replace(latest, new State());
+        assertThrows(IllegalStateException.class, () -> repository.recent(latest, "row", 0));
+    }
+
+    @Test public void checkpointsAreRunScopedAndBlockStaleRestore() {
+        State seen = repository.read();
+        Local first = new Local(), second = new Local();
+        first.kind = second.kind = "coachTask";
+        first.expiresAt = second.expiresAt = System.currentTimeMillis() + 45000;
+        repository.checkpoint(seen, first, () -> true);
+        repository.checkpoint(seen, second, () -> true);
+        assertThrows(IllegalStateException.class, () -> repository.replace(seen, new State()));
+        assertNotNull(repository.read().local("coachTask", first.id));
+        repository.clearCheckpoint(seen, first.id);
+        assertNotNull(repository.read().local("coachTask", second.id));
     }
 }

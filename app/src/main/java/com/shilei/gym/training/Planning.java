@@ -243,7 +243,7 @@ public final class Planning {
     }
 
     public static Long earlyRotation(State s, Plan plan) {
-        if (plan == null || plan.rotationSlotId == null || s.local("rotated", plan.id) != null) return null;
+        if (plan == null || plan.rotationSlotId == null || consumed(s, plan)) return null;
         for (Schedule r : s.schedules) {
             if (!r.enabled || !rotation(r) || !r.id.equals(plan.scheduleId)) continue;
             for (int i = 0; i < r.slots.size(); i++) {
@@ -253,6 +253,12 @@ public final class Planning {
             }
         }
         return null;
+    }
+
+    private static boolean consumed(State s, Plan plan) {
+        Plan confirmed = s.plan(plan.day);
+        return Boolean.TRUE.equals(plan.rotationConsumed) || s.local("rotated", plan.id) != null
+                || confirmed != null && confirmed.id.equals(plan.id) && Boolean.TRUE.equals(confirmed.rotationConsumed);
     }
 
     static void advance(State s, Session w) {
@@ -268,12 +274,12 @@ public final class Planning {
             }
             Slot slot = r.slots.get(completed);
             if (!slot.id.equals(plan.rotationSlotId) || !slot.templateId.equals(plan.templateId)) return;
-            if (s.local("rotated", plan.id) != null) return;
-            Local marker = new Local();
-            marker.kind = "rotated";
-            marker.id = plan.id;
-            marker.day = plan.day;
-            s.local.add(marker);
+            if (consumed(s, plan)) return;
+            Plan confirmed = s.plan(plan.day);
+            if (confirmed == null || !confirmed.id.equals(plan.id)) return;
+            // Retain the guard on the date plan even when history is deleted or exported.
+            confirmed.rotationConsumed = true;
+            confirmed.revision++;
             r.pointer = (completed + 1) % r.slots.size();
             r.revision++;
         }

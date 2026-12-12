@@ -125,11 +125,14 @@ final class Editor {
         EditText reps = ui.count(e.timed ? "每组秒数" : "每组次数", first==null ? (e.timed ? 30 : 10) : first.count);
         EditText rest = ui.count("休息（秒）", first==null?90:first.restSeconds);
         MaterialCheckBox warm = weight == null || e.load == Load.ASSISTED ? null :
-                ui.check("按器械档位生成热身组",target==null || target.sets.stream().anyMatch(r -> r.warmup));
+                ui.check("按器械档位生成热身组",target==null || !Boolean.FALSE.equals(target.warmupEnabled));
         ui.save(action, () -> {
             Entry entry = Training.entry(page.data, e.id, number(sets,1,100), grams(weight),
                     number(reps,1,e.timed ? 86400 : 10000), number(rest,0,3600));
-            if (warm != null && warm.isChecked()) Training.warmup(page.data, entry);
+            if (warm != null) {
+                entry.warmupEnabled = warm.isChecked();
+                if (entry.warmupEnabled) Training.warmup(page.data, entry);
+            }
             apply.accept(entry);
         });
     }

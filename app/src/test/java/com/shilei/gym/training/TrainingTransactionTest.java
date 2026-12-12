@@ -39,7 +39,7 @@ public class TrainingTransactionTest {
             assertEquals(9, (int) recovered.active().entries.get(0).sets.get(0).actualCount);
             State ended = repo.write(recovered, s -> Training.finish(s, workout, true, time));
             assertNull(ended.active());
-            assertEquals(1, repo.recent("bench-press", 0).size());
+            assertEquals(1, repo.recent(ended, "bench-press", 0).size());
             assertEquals(1, Training.history(ended).size());
         } finally {
             db.close();

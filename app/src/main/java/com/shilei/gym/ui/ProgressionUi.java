@@ -105,18 +105,36 @@ final class ProgressionUi {
                     row.count = Math.min(row.maxCount, Math.max(row.count, row.minCount));
                 } else row.minCount = row.maxCount = null;
             }
-            preview(page, seen, draft, target);
+            preview(page, seen, draft, target, Progression.preview(seen, target));
         });
     }
 
-    private static void preview(TrainingPage page, State seen, Plan draft, Entry target) {
-        Progression.Suggestion suggestion = Progression.preview(seen, target);
+    private static void preview(TrainingPage page, State seen, Plan draft, Entry target, Progression.Suggestion suggestion) {
         Editor editor = new Editor(page, draft.day + " · " + target.name);
         if (suggestion.sessionId() != null) {
             Session source = State.require(seen.sessions, suggestion.sessionId());
             page.label(editor.box, "依据 " + source.day + " 的实绩", 14, false);
         }
         page.label(editor.box, suggestion.reason(), 17, true);
+        if (!"off".equals(target.progression) && target.load != Load.ASSISTED)
+            page.button(editor.box, "手动选择可比实绩", false, () -> {
+                if (page.data != seen) { page.toast("记录已变更，请重新打开"); return; }
+                Map<String,Runnable> options = new LinkedHashMap<>();
+                for (Session w : Training.history(seen)) for (Entry e : w.entries) {
+                    if (!target.exerciseId.equals(e.exerciseId) || e.timed != target.timed || e.load != target.load) continue;
+                    StringJoiner values = new StringJoiner(" / ");
+                    for (SetRow r : e.sets) if (!r.warmup && r.status == Status.DONE)
+                        values.add(TrainingPage.amount(e, r.actualGrams, r.actualCount));
+                    if (values.length() == 0) continue;
+                    String label = (options.size()+1) + " · " + w.day + " · " + values;
+                    options.put(label, () -> {
+                        editor.sheet.dismiss();
+                        preview(page, seen, draft, target, Progression.fromHistory(seen, target, w.id, e.id));
+                    });
+                }
+                if (options.isEmpty()) page.toast("还没有相同口径的工作组");
+                else page.menu("选择进阶依据", options);
+            });
         if (Training.exercises(new State()).stream().anyMatch(x -> x.id.equals(target.exerciseId)))
             page.button(editor.box, "请教练解释进阶依据", false, () ->
                     com.shilei.gym.assistant.Insights.progression(page, seen, suggestion));

@@ -261,6 +261,7 @@ public final class BodyFragment extends HealthPage {
         private final List<Measurement> points;
         private final long[] days;
         private Measurement low, high;
+        private final DashPathEffect goalLine = new DashPathEffect(new float[]{dp(5), dp(4)}, 0);
 
         private final java.util.TreeMap<Long,Integer> targets = new java.util.TreeMap<>();
         private int top, bottom;
@@ -307,7 +308,7 @@ public final class BodyFragment extends HealthPage {
             float range = top == bottom ? 1 : top - bottom;
             if (!targets.isEmpty()) {
                 paint.setColor(color(R.color.pink_text));
-                paint.setPathEffect(new DashPathEffect(new float[]{dp(5), dp(4)}, 0));
+                paint.setPathEffect(goalLine);
                 for (var entry : targets.entrySet()) {
                     Long until = targets.higherKey(entry.getKey());
                     long span = Math.max(1, days[days.length - 1] - days[0]);

@@ -41,6 +41,8 @@ public final class GymViewModel extends AndroidViewModel {
         worker.execute(() -> {
             try {
                 State snapshot = action.call();
+                // An activity may already be stopped when the completion transaction commits.
+                com.shilei.gym.reminder.Reminders.sync(getApplication(), snapshot);
                 main.post(() -> {
                     if (closed) return;
                     data.setValue(snapshot);

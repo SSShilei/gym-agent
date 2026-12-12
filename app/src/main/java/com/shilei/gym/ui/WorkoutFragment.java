@@ -402,6 +402,11 @@ public final class WorkoutFragment extends TrainingPage {
             button(actions,"改目标",false,() -> Editor.set(this,e,r,false,false, edit ->
                     gym.write(data,s -> Training.editSet(s,id,r.id,edit.row(),edit.recalculate()))));
             button(actions,"调整本场",false,() -> adjust(e));
+            if (e.sets.size()>1) soft(box,"移除此组",() -> {
+                State seen = data;
+                confirm("移除待做组？",e.name+" · "+group+"。原计划和已完成实绩会保留。","移除",
+                        () -> gym.write(seen,s -> Workout.removePending(s,id,e.id,r.id)));
+            });
             button(actions,"跳过此组",false,() -> {
                 locate = true;
                 gym.write(data, s -> Training.skip(s,id,r.id));

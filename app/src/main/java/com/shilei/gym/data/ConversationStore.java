@@ -1,7 +1,7 @@
 package com.shilei.gym.data;
 
 import static com.shilei.gym.data.Conversation.*;
-import java.util.List;
+import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -45,10 +45,11 @@ public final class ConversationStore {
 
     public Conversation edit(String dataset, String id, long expected, Consumer<Conversation> change) {
         return db.runInTransaction(() -> {
-            if (!dataset.equals(gym.read().dataset)) throw new IllegalStateException("数据集已变化");
+            if (!dao.owns(dataset)) throw new IllegalStateException("数据集已变化");
             Conversation c = check(dataset, id, expected);
+            Delta delta = new Delta(c);
             change.accept(c);
-            save(dataset, id, expected, c);
+            save(dataset, id, expected, c, delta);
             return c;
         });
     }
@@ -87,22 +88,55 @@ public final class ConversationStore {
         dao.bumpProtection();
     }
 
-    private void save(String dataset, String id, long expected, Conversation c) {
-        remove(dao, dataset, id);
+    /** Only changed rows are rewritten. Snapshot strings are immutable and not copied. */
+    private record Stored<T extends Row>(T row, String text, long sequence) {}
+    private static <T extends Row> Map<String,Stored<T>> before(List<T> rows) {
+        Map<String,Stored<T>> previous = new HashMap<>();
+        for (T row : rows) previous.put(row.id, new Stored<>(row, row.payload, row.sequence));
+        return previous;
+    }
+    private static final class Delta {
+        final Map<String,Stored<AnswerRow>> answers;
+        final Map<String,Stored<MessageRow>> messages;
+        final Map<String,Stored<DraftRow>> drafts;
+        final Map<String,Stored<RunRow>> runs;
+        Delta(Conversation c) {
+            answers = before(c.answers);
+            messages = before(c.messages);
+            drafts = before(c.drafts);
+            runs = before(c.runs);
+        }
+    }
+    private static <T extends Row> void sync(String dataset, String id, List<T> rows,
+            Map<String,Stored<T>> previous, Consumer<T> remove, Consumer<T> insert) {
+        List<T> writes = new ArrayList<>();
+        for (T row : rows) {
+            Stored<T> old = previous.remove(row.id);
+            if (old != null) {
+                if (old.text.equals(row.payload) && old.sequence == row.sequence) continue;
+                remove.accept(old.row);
+            }
+            writes.add(bind(row, dataset, id));
+        }
+        for (Stored<T> old : previous.values()) remove.accept(old.row);
+        writes.forEach(insert);
+    }
+    private void save(String dataset, String id, long expected, Conversation c, Delta delta) {
+        dao.clearThreadRow(dataset, id);
         protect();
         c.thread.sequence = expected + 1;
         c.thread.id = id;
         dao.insert(bind(c.thread, dataset, id));
         long last = 0;
         for (MessageRow message : c.messages) {
-            if (message.sequence == 0) message.sequence = last + 1;
+            if (message.sequence == 0) message.sequence = Math.max(last + 1, c.thread.sequence * 1000);
             if (message.sequence <= last) throw new IllegalArgumentException("消息顺序无效");
             last = message.sequence;
-            dao.insert(bind(message, dataset, id));
         }
-        for (AnswerRow row : c.answers) dao.insert(bind(row, dataset, id));
-        for (RunRow row : c.runs) dao.insert(bind(row, dataset, id));
-        for (DraftRow row : c.drafts) dao.insert(bind(row, dataset, id));
+        sync(dataset, id, c.messages, delta.messages, dao::remove, dao::insert);
+        sync(dataset, id, c.answers, delta.answers, dao::remove, dao::insert);
+        sync(dataset, id, c.runs, delta.runs, dao::remove, dao::insert);
+        sync(dataset, id, c.drafts, delta.drafts, dao::remove, dao::insert);
     }
 
     /** Validator must resolve the current draft inside the transaction and check user consent. */
@@ -120,8 +154,9 @@ public final class ConversationStore {
             }
             Conversation c = check(now.dataset, id, expected);
             if (expected <= 0) throw new IllegalArgumentException("会话不存在");
+            Delta delta = new Delta(c);
             gym.write(seen, s -> apply.accept(s, c));
-            save(now.dataset, id, expected, c);
+            save(now.dataset, id, expected, c, delta);
             ReceiptRow receipt = new ReceiptRow();
             receipt.id = commitId;
             receipt.payload = fingerprint;

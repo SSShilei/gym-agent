@@ -244,7 +244,7 @@ public abstract class TrainingPage extends Fragment {
         b.setMinWidth(dp(48));
         b.setMinimumWidth(dp(48));
         b.setMinHeight(dp(48));
-        b.setOnClickListener(v -> { try { click.run(); } catch (IllegalArgumentException ex) { toast(ex.getMessage()); } });
+        b.setOnClickListener(v -> perform(click));
         if (box == page.actions) box.setVisibility(View.VISIBLE);
         add(box, b);
         return b;
@@ -257,14 +257,18 @@ public abstract class TrainingPage extends Fragment {
         dialog.setOnDismissListener(d -> dialogs.remove(dialog));
         return dialog;
     }
+    private void perform(Runnable action) {
+        if (page == null) return;
+        try { action.run(); } catch (IllegalArgumentException ex) { toast(ex.getMessage()); }
+    }
     protected void confirm(String title, String body, String accept, Runnable run) {
         track(new MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(body)
-                .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> run.run()).create()).show();
+                .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> perform(run)).create()).show();
     }
     protected void menu(String title, Map<String,Runnable> choices) {
         String[] names = choices.keySet().toArray(new String[0]);
         track(new MaterialAlertDialogBuilder(requireContext()).setTitle(title)
-                .setItems(names, (d,i) -> choices.get(names[i]).run()).create()).show();
+                .setItems(names, (d,i) -> perform(choices.get(names[i]))).create()).show();
     }
 
     protected static String load(Load type) {

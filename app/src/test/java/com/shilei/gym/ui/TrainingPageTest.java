@@ -206,6 +206,41 @@ public class TrainingPageTest {
         }
     }
 
+    @Test public void unavailableForecastOffersSettingsInsteadOfCrashing() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            root = activity.getWindow().getDecorView();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> gym.state().getValue() != null);
+            gym.write(gym.state().getValue(), s -> {
+                Schedule schedule = new Schedule();
+                schedule.startDay = LocalDate.now().minusWeeks(2).toString();
+                schedule.mode = "fixed";
+                schedule.enabled = true;
+                for (int i = 0; i < 7; i++) {
+                    Slot slot = new Slot();
+                    slot.templateId = "seed-five";
+                    schedule.slots.add(slot);
+                }
+                com.shilei.gym.training.Planning.save(s, schedule);
+                Profile profile = Training.profile(s);
+                profile.gear.stream().filter(g -> "杠铃".equals(g.name)).forEach(g -> g.enabled = false);
+                Training.saveProfile(s, profile);
+            });
+            waitFor(() -> !gym.state().getValue().schedules.isEmpty());
+            activity.findViewById(com.shilei.gym.R.id.week).performClick();
+            waitFor(() -> find(root, "查看预计安排") != null);
+            click("安排");
+            var menu = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+            var list = menu.getListView();
+            assertEquals("查看预计安排", list.getItemAtPosition(2));
+            list.performItemClick(list.getChildAt(2), 2, 2);
+            draw();
+            assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "前往设置"));
+            assertTrue(gym.state().getValue().plans.isEmpty());
+        }
+    }
+
     @Test public void planTabsAndFavoriteWorkOffline() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity=controller.get();

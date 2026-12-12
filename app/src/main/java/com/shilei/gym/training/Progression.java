@@ -45,6 +45,17 @@ public final class Progression {
         return keep(target, "还没有同一位置的可比实绩", null);
     }
 
+    /** Manual evidence can come from another slot, never another exercise or load type. */
+    public static Suggestion fromHistory(State s, Entry target, String sessionId, String entryId) {
+        Session session = State.require(s.sessions, sessionId);
+        Entry actual = State.require(session.entries, entryId);
+        check(session.phase == Phase.COMPLETED && target.exerciseId.equals(actual.exerciseId)
+                && target.load == actual.load && target.timed == actual.timed, "实绩口径不符");
+        if (target.progression == null || target.progression.equals("off") || target.load == Load.ASSISTED)
+            return preview(s, target);
+        return compare(s, target, actual, sessionId);
+    }
+
     private static Suggestion compare(State s, Entry target, Entry actual, String sessionId) {
         Entry result = Training.copy(target, Entry.class);
         List<SetRow> planned = work(result);

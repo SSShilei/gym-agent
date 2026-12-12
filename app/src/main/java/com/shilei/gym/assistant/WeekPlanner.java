@@ -22,6 +22,7 @@ final class WeekPlanner {
         Map<Integer,Integer> minutes = new TreeMap<>();
         Set<Integer> home = new TreeSet<>();
         int target;
+        Set<String> historyIds = new HashSet<>();
         boolean applied;
     }
 
@@ -340,6 +341,45 @@ final class WeekPlanner {
         Training.validatePlan(training(plan, i), plan);
     }
 
+    // Resolve each slot against the preceding proposed exceptions, without editing the live calendar.
+    Plan rotation(Draft draft, int index) {
+        if (state.schedules.stream().noneMatch(r -> r.enabled && "rotation".equals(r.mode))) return null;
+        State calendar = new State();
+        calendar.local = state.local;
+        calendar.sessions = state.sessions;
+        calendar.venues = state.venues;
+        calendar.profiles = state.profiles;
+        calendar.exercises = state.exercises;
+        calendar.schedules = state.schedules;
+        calendar.templates = state.templates;
+        calendar.plans.addAll(state.plans);
+        calendar.restDays.addAll(state.restDays);
+        for (int i : draft.selected) if (i <= index) {
+            String date = day(i);
+            calendar.plans.removeIf(p -> date.equals(p.day));
+            calendar.restDays.removeIf(d -> date.equals(d.day));
+            if (i == index) continue;
+            if (draft.plans[i] != null) calendar.plans.add(draft.plans[i]);
+            else {
+                RestDay rest = new RestDay();
+                rest.day = date;
+                calendar.restDays.add(rest);
+            }
+        }
+        Plan predicted = com.shilei.gym.training.Planning.estimate(calendar, day(index), today.toString());
+        return predicted != null && predicted.rotationSlotId != null ? predicted : null;
+    }
+
+    void linkRotation(Draft draft, int index, boolean link) {
+        Plan plan = draft.plans[index];
+        check(draft.selected.contains(index) && plan != null && !linked(index), "请选择可编辑的训练日");
+        Plan slot = link ? rotation(draft, index) : null;
+        check(!link || slot != null, "该日没有可关联的轮换");
+        plan.rotationSlotId = link ? slot.rotationSlotId : null;
+        plan.scheduleId = link ? slot.scheduleId : null;
+        plan.templateId = link ? slot.templateId : null;
+    }
+
     void validate(Draft draft) {
         current(draft);
         check(planned(draft) == draft.target, "本周计划天数与目标不符，请先调整或确认修改目标");
@@ -355,6 +395,12 @@ final class WeekPlanner {
             Plan p = draft.plans[i];
             if (p == null) continue;
             check(p.day.equals(day(i)) && survey.get(AVAILABILITY).days.contains(i), day(i) + " 不可训练");
+            if (p.rotationSlotId != null) {
+                Plan expected = rotation(draft, i);
+                check(expected != null && expected.rotationSlotId.equals(p.rotationSlotId)
+                        && expected.scheduleId.equals(p.scheduleId) && expected.templateId.equals(p.templateId),
+                        day(i) + " 轮换顺序已变化，请取消关联后重新选择");
+            }
             if (linked(i)) validateMove(draft, i, p);
             else {
                 check(Objects.equals(p.venueId, venueIds[i]), day(i) + " 场地已变化，请重新核对");

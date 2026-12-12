@@ -87,6 +87,16 @@ public final class WeekSessions {
     View open(String dataset, String id) {
         Conversation c = store.read(dataset, id);
         check(c != null, "会话已删除");
+        long consent = permission.getAsLong();
+        if (c.runs.stream().anyMatch(row -> JSON.fromJson(row.payload, Run.class).consent != consent)
+                || c.drafts.stream().anyMatch(row -> {
+                    long grant = JSON.fromJson(row.payload, Draft.class).consent;
+                    return grant != 0 && grant != consent;
+                })) {
+            revoke(db, consent);
+            c = store.read(dataset, id);
+            check(c != null, "会话已删除");
+        }
         if (header(c).run != null && !isRunning()) {
             c = store.edit(dataset, id, c.thread.sequence, current ->
                     stop(current, "上次请求未完成，原单次额度不再续用。请核对后重新发送。"));
@@ -271,7 +281,8 @@ public final class WeekSessions {
             h.current = d.id;
             DraftRow row = new DraftRow();
             row.id = d.id;
-            row.sequence = c.drafts.size() + 1;
+            row.sequence = Math.max(c.thread.sequence + 1, c.drafts.stream()
+                    .mapToLong(x -> x.sequence).max().orElse(0) + 1);
             d.preview = row.sequence;
             row.payload = JSON.toJson(d);
             c.drafts.add(row);
@@ -304,6 +315,30 @@ public final class WeekSessions {
             persist(c, h);
             check(draft.consent == 0 || draft.consent == permission.getAsLong(), "授权已变化");
         });
+    }
+
+    /** Called within the history edit transaction. Confirmed plans and replay receipts stay intact. */
+    public static void invalidateHistory(GymDatabase db, String dataset, Set<String> changed) {
+        ConversationStore store = new ConversationStore(db);
+        for (ThreadRow thread : store.list(dataset)) {
+            Set<String> expired = new HashSet<>();
+            for (DraftRow row : db.dao().readDraftRow(dataset, thread.id)) {
+                Draft draft = JSON.fromJson(row.payload, Draft.class);
+                if (!Collections.disjoint(draft.historyIds, changed)) expired.add(row.id);
+            }
+            if (expired.isEmpty()) continue;
+            store.edit(dataset, thread.id, thread.sequence, c -> {
+                c.drafts.removeIf(r -> expired.contains(r.id));
+                c.messages.removeIf(r -> expired.contains(JSON.fromJson(r.payload, Message.class).draftId));
+                Header h = header(c);
+                if (expired.contains(h.current)) {
+                    h.current = null;
+                    if (h.run == null && h.question == null) h.status = "核对";
+                }
+                c.thread.payload = JSON.toJson(h);
+                append(c, "系统", "训练记录已更改，相关建议已清理。已确认计划保留。", null);
+            });
+        }
     }
 
     /** Called on the settings worker after a credential, consent or model change. */

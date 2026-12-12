@@ -217,7 +217,7 @@ public final class Insights extends AndroidViewModel {
             active = service;
             Coach.Result result = service.run(input, new Coach.Ports() {
                 public boolean valid() { return !cancelled.get() && vault.enabled() && vault.version() == consent
-                        && LocalDate.now().toString().equals(input.day); }
+                        && LocalDate.now().toString().equals(input.day) && repo.current(seen); }
                 public String recent(String id, int days) { throw new AgentRunner.Invalid(); }
                 public String weight() { throw new AgentRunner.Invalid(); }
                 public int validate(Plan p) { throw new AgentRunner.Invalid(); }

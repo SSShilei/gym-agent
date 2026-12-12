@@ -90,13 +90,14 @@ public final class CoachViewModel extends AndroidViewModel {
                 @Override public void usage(AgentRunner.Checkpoint c) { stats.collect(c); }
                 @Override public boolean valid() {
                     return generation == ticket && vault.enabled() && task.consent == vault.version()
-                            && task.day.equals(LocalDate.now().toString()) && task.zone.equals(ZoneId.systemDefault().getId());
+                            && task.day.equals(LocalDate.now().toString()) && task.zone.equals(ZoneId.systemDefault().getId())
+                            && repository.current(s);
                 }
                 @Override public String recent(String id, int days) {
                     if (!valid() || !task.react || days < 1 || days > 90) throw new IllegalStateException("查询未授权");
                     var exercise = State.require(input.exercises, id);
                     Map<String,StringBuilder> samples = new LinkedHashMap<>();
-                    for (WorkFact fact : repository.recent(id, System.currentTimeMillis() - days * 86400000L)) {
+                    for (WorkFact fact : repository.recent(s, id, System.currentTimeMillis() - days * 86400000L)) {
                         if (!exercise.load.name().equals(fact.load) || exercise.timed != fact.timed) continue;
                         StringBuilder line = samples.computeIfAbsent(fact.sessionId, k ->
                                 new StringBuilder(Instant.ofEpochMilli(fact.endedAt)
@@ -165,7 +166,7 @@ public final class CoachViewModel extends AndroidViewModel {
                 task.check(s, vault.version());
                 task.result.seconds = task.validate(s, task.result.plan);
                 task.preview++;
-                repository.checkpoint(s, task.record(), () -> ticket == generation);
+                repository.checkpoint(s, task.record(), () -> ticket == generation && task.consent == vault.version());
                 post(ticket, new Screen(task, false, "已更新预览", ""));
             } catch (RuntimeException e) {
                 post(ticket, new Screen(CoachTask.pending(repository.read(), vault.version()), false,

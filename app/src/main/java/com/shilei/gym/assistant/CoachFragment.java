@@ -101,7 +101,9 @@ public final class CoachFragment extends ToolsFragment {
     private void form(CoachTask previous) {
         String day = LocalDate.now().toString();
         boolean started = seen.local("started", day) != null || seen.sessions.stream().anyMatch(w -> day.equals(w.day));
-        if (!started) {
+        String reason = CoachTask.manualReason(seen, day);
+        if (!started && reason != null) text(reason);
+        else if (!started) {
             heading(previous == null ? "今天想怎么练？" : "补充后重新确认");
             EditText prompt = field("训练目标和要求", previous == null ? "" : previous.goal + "\n",
                     InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);

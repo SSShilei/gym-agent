@@ -79,11 +79,27 @@ public class CoachTaskTest {
         repo.clearCheckpoint(initial, "older-task");
         assertNotNull(CoachTask.pending(repo.read(), 7));
         assertThrows(IllegalStateException.class, () -> repo.checkpoint(initial, task.record(), () -> false));
-        repo.replace(initial, new State());
+        assertThrows(IllegalStateException.class, () -> repo.replace(initial, new State()));
+        repo.replace(repo.read(), new State());
         assertThrows(IllegalStateException.class, () -> repo.checkpoint(initial, task.record(), () -> true));
         assertThrows(IllegalStateException.class, () -> confirm(task));
         assertTrue(repo.read().plans.isEmpty());
     }
+    @Test public void restExceptionAndPrivatePlanBlockSingleDayReplacement() {
+        String today = java.time.LocalDate.now().toString();
+        com.shilei.gym.training.Planning.rest(initial, today);
+        assertThrows(IllegalStateException.class, this::proposal);
+        initial.restDays.clear();
+        Exercise custom = Training.exercises(initial).get(0);
+        custom.id = com.shilei.gym.data.Models.id();
+        Training.saveExercise(initial, custom);
+        Plan privatePlan = Training.editPlan(initial, today);
+        privatePlan.entries.add(Training.entry(initial, custom.id, 1, null, 10, 60));
+        Training.applyPlan(initial, privatePlan);
+        assertThrows(IllegalStateException.class, this::proposal);
+        assertEquals(custom.id, initial.plan(today).entries.get(0).exerciseId);
+    }
+
     @Test public void restAndFuturePreferenceDoNotBecomeTodaysDurationCap() {
         CoachTask t = CoachTask.create(initial, 1, "组间休息 2 分钟，今天有 45 分钟，以后工作日半小时",
                 false, false, false, 0, Collections.emptyList());

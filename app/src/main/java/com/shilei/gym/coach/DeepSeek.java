@@ -41,7 +41,7 @@ final class DeepSeek implements Model {
             {"schema":"week.v1","routines":[{"ref":"A","items":[{"exercise":"e03","sets":3,"unit":"reps","min":8,"max":10,"restSec":90}]}],"days":[{"index":0,"routine":"A"},{"index":1,"rest":true}]}
             days 恰好覆盖 editable 中所有索引（周一为 0），每个索引恰选 routine 或 rest。
             必练索引 required 不能休息，训练天数必须等于 remaining。其余日期已冻结，不得输出。
-            动作只用 choices 里的短 ID，计时用 seconds、计次用 reps，各日严格遵守 gear、部位 focus 和分钟上限 minutes。
+            动作只用 choices 里的短 ID，计时用 seconds、计次用 reps，各日严格遵守 gear、部位 focus 和分钟上限 minutes。四分化时每个训练日的第一个动作必须属于 focus 指定部位。
             不返回重量、说明或额外字段。训练日需 1–8 个动作，每个动作 1–10 组，休息 0–600 秒。相同组合复用 ref。
             使用区间上限估时。未定重量的负重动作还需为每项最多 warmups 组热身预留时间，每组约 90 秒。
             """;

@@ -145,7 +145,7 @@ public final class WeekFragment extends ToolsFragment {
         return WeekPlanner.conflicts(seen, session.survey(), LocalDate.now());
     }
     private WeekPlanner planner() {
-        return new WeekPlanner(seen, session.survey(), Clock.systemDefaultZone());
+        return new WeekPlanner(seen, session.survey(), WeekViewModel.deviceClock());
     }
     private String day(int i) { return DAYS[i] + " · " + session.survey().date(i); }
     private void edit(Key key) { details = false; editing = key; render(); }
@@ -555,9 +555,24 @@ public final class WeekFragment extends ToolsFragment {
                 text("无计入本周目标的训练，保留原安排。");
             text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
             if (draft.applied || !p.editable.contains(i)) continue;
-            if (selected && old != null) info("原安排\n" + describe(old));
+            if (selected && old != null) {
+                info("原安排\n" + describe(old));
+                if (old.entries.stream().anyMatch(e -> e.progression != null && !"off".equals(e.progression)))
+                    info("这天已有进阶目标。保留原安排或采用本周草案，二者不会叠加。");
+            }
             if (selected && plan != null) {
                 text("训练场地 · " + p.venue(i));
+                if (!p.linked(i)) {
+                    if (plan.rotationSlotId != null) button("已关联轮换 · 取消关联", false, () ->
+                            revise(p, draft, index, d -> p.linkRotation(d, index, false), "取消轮换关联"));
+                    else safely(() -> {
+                        Plan slot = p.rotation(draft, index);
+                        if (slot != null) button("关联预计轮换 · " + slot.title, false, () ->
+                                confirm("将这天计入轮换？", "保留本周草案的训练内容。首次有效完成后按“"
+                                        + slot.title + "”所在槽位推进。", "关联", () ->
+                                        revise(p, draft, index, d -> p.linkRotation(d, index, true), "关联轮换")));
+                    });
+                }
                 try { text("预计 " + (p.seconds(draft, i) + 59) / 60 + " 分钟 · 上限 " + p.limit(draft, i) + " 分钟"); }
                 catch (RuntimeException error) { text("请检查组数、器械和热身设置"); }
             }

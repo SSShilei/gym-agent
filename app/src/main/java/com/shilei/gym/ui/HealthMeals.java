@@ -48,7 +48,7 @@ abstract class HealthMeals extends HealthFoodEditor {
         Nutrients.Week week = Nutrients.week(seen, day);
         Form form = new Form();
         TextView overview = new TextView(requireContext());
-        overview.setText("完整记录日的均值\n" + Nutrients.report(week));
+        overview.setText(getString(R.string.week_nutrition_mean, Nutrients.report(week)));
         overview.setTextSize(16);
         overview.setTextColor(color(R.color.ink));
         form.fields.addView(overview);

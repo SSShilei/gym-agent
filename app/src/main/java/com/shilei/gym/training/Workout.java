@@ -144,6 +144,23 @@ public final class Workout {
         return draft;
     }
 
+    public static void removePending(State s, String sessionId, String entryId, String setId) {
+        Session w = Training.active(s, sessionId);
+        Entry e = State.require(w.entries, entryId);
+        SetRow row = State.require(e.sets, setId);
+        check(row.status == Status.PENDING, "只能移除待做组");
+        if (e.sets.size() == 1) {
+            withdraw(s, sessionId, entryId);
+            return;
+        }
+        if (setId.equals(w.focusSetId)) {
+            row.status = Status.SKIPPED;
+            advance(w, e, row);
+        }
+        e.sets.remove(row);
+        w.revision++;
+    }
+
     public static void withdraw(State s, String sessionId, String entryId) {
         Session w = Training.active(s, sessionId);
         Entry e = State.require(w.entries, entryId);

@@ -39,7 +39,15 @@ public final class GymRepository {
     public State replace(State seen, State restored) {
         return transaction(Objects.requireNonNull(seen), null, Objects.requireNonNull(restored));
     }
-    public List<WorkFact> recent(String exercise, long since) { return dao.recent(exercise, since); }
+    public boolean current(State seen) {
+        return dao.current(seen.dataset, Long.toString(seen.version));
+    }
+    public List<WorkFact> recent(State seen, String exercise, long since) {
+        return db.runInTransaction(() -> {
+            if (!current(seen)) throw new IllegalStateException("来源记录已变更");
+            return dao.recent(exercise, since);
+        });
+    }
 
     /** Keep at most 100 anonymous summaries for 14 days. Diagnostics may not fail a user operation. */
     public void metrics(State seen, RunMetrics value) {
@@ -74,9 +82,11 @@ public final class GymRepository {
             State current = decode(rows);
             if (!valid.getAsBoolean() || !current.dataset.equals(seen.dataset) || current.version != seen.version)
                 throw new IllegalStateException("来源记录已变更");
-            current.local.removeIf(l -> "coachTask".equals(l.kind));
+            current.local.removeIf(l -> "coachTask".equals(l.kind)
+                    && (task.id.equals(l.id) || l.expiresAt <= System.currentTimeMillis()));
             if (!"coachTask".equals(task.kind)) throw new IllegalArgumentException();
             current.local.add(task);
+            current.protection++;
             persist(rows, current);
             if (!valid.getAsBoolean()) throw new IllegalStateException("任务已取消");
         });
@@ -127,9 +137,19 @@ public final class GymRepository {
                 }
                 current = restored;
             }
+            Set<String> changed = new HashSet<>();
             if (action != null) {
+                Map<String, Long> completed = new HashMap<>();
+                if (current.conversationCount > 0)
+                    for (Session w : current.sessions)
+                        if (w.phase == Phase.COMPLETED) completed.put(w.id, w.revision);
                 String preferences = gson.toJson(current.preferences);
                 action.accept(current);
+                if (!completed.isEmpty()) {
+                    for (Session w : current.sessions)
+                        if (w.phase == Phase.COMPLETED) completed.remove(w.id, w.revision);
+                    changed.addAll(completed.keySet());
+                }
                 if (!preferences.equals(gson.toJson(current.preferences)))
                     current.local.removeIf(l -> "preferenceCandidate".equals(l.kind));
                 current.local.removeIf(l -> "coachTask".equals(l.kind)
@@ -137,6 +157,10 @@ public final class GymRepository {
                 current.version++;
             }
             if (rows.isEmpty() || seen != null || expired) persist(rows, current);
+            if (!changed.isEmpty()) {
+                com.shilei.gym.assistant.WeekSessions.invalidateHistory(db, current.dataset, changed);
+                return decode(dao.rows());
+            }
             return current;
         });
     }

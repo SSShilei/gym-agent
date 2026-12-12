@@ -4,4 +4,5 @@
     <string name="today">今天</string>
     <string name="food_reference">%1$s · %2$s</string>
     <string name="empty_plan">还没有计划，选择动作开始安排。</string>
+    <string name="week_nutrition_mean">完整记录日的均值\n%1$s</string>
 </resources>

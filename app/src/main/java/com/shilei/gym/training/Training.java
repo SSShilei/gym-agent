@@ -152,7 +152,7 @@ public final class Training {
             } else if (first == null) first = r;
         }
         SortedSet<Integer> desired = new TreeSet<>();
-        if (first != null && first.status == Status.PENDING && first.grams != null && g.enabled
+        if (!Boolean.FALSE.equals(e.warmupEnabled) && first != null && first.status == Status.PENDING && first.grams != null && g.enabled
                 && e.load != Load.BODY && e.load != Load.ASSISTED) {
             for (int percent : p.warmupPercent) {
                 int level = snap(g, (int) ((long) first.grams * percent / 100));

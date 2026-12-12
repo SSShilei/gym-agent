@@ -65,6 +65,77 @@ public class WeekSessionsTest {
     }
     private View preview(View v, Draft d) { return sessions.preview(v, d, "七天", null, () -> true); }
 
+    @Test public void deletingEvidenceClearsDependentVersionsButRetainsAppliedPlan() {
+        Session past = new Session();
+        past.day = "2026-12-22";
+        past.phase = Phase.COMPLETED;
+        state = repo.write(state, s -> s.sessions.add(past));
+        View v = form();
+        Draft used = manual(v);
+        used.consent = permission;
+        used.historyIds.add(past.id);
+        View waiting = preview(v, used);
+        State applied = sessions.applyWeek(state, waiting);
+        State edited = repo.write(applied, s -> Training.deleteHistory(s, past.id));
+        View cleaned = sessions.open(edited.dataset, waiting.id());
+        assertTrue(cleaned.versions().isEmpty());
+        assertTrue(cleaned.messages().stream().noneMatch(m -> used.id.equals(m.draftId())));
+        assertEquals(2, edited.plans.size());
+        assertEquals(edited.version, sessions.applyWeek(state, waiting).version);
+    }
+
+    @Test public void openRepairsInterruptedPermissionCleanup() {
+        View v = form();
+        Draft d = manual(v);
+        d.consent = permission;
+        View before = preview(v, d);
+        permission++;
+        View clean = sessions.open(state.dataset, before.id());
+        assertNull(clean.header().current);
+        assertEquals(clean.revision(), sessions.open(state.dataset, before.id()).revision());
+        assertNotNull(preview(clean, manual(clean)).draft());
+    }
+
+    @Test public void sameDeviceClockReadsChangedZoneWithoutRecreatingViewModel() {
+        TimeZone original = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            Clock current = WeekViewModel.deviceClock();
+            ZoneId old = current.getZone();
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+            assertNotEquals(old, current.getZone());
+            assertEquals("Asia/Shanghai", current.getZone().getId());
+        } finally { TimeZone.setDefault(original); }
+    }
+
+    @Test public void weeklyExceptionsOnlyAdvanceExplicitlyLinkedSlotsInOrder() {
+        state = repo.write(state, s -> {
+            Schedule r = new Schedule();
+            r.mode = "rotation";
+            r.startDay = "2026-12-28";
+            r.enabled = true;
+            for (String key : Arrays.asList("seed-full", "seed-upper", "seed-full")) {
+                Slot slot = new Slot();
+                slot.templateId = key;
+                r.slots.add(slot);
+            }
+            com.shilei.gym.training.Planning.save(s, r);
+        });
+        View v = form();
+        WeekPlanner p = planner(v);
+        Draft d = manual(v);
+        assertNull(d.plans[0].rotationSlotId);
+        p.linkRotation(d, 2, true);
+        assertEquals("seed-full", d.plans[2].templateId);
+        p.linkRotation(d, 0, true);
+        assertThrows(IllegalArgumentException.class, () -> p.validate(d));
+        p.linkRotation(d, 2, true);
+        assertEquals("seed-upper", d.plans[2].templateId);
+        State saved = sessions.applyWeek(state, preview(v, d));
+        assertEquals(0, saved.schedules.get(0).pointer);
+        assertEquals(saved.schedules.get(0).slots.get(1).id, saved.plan("2026-12-30").rotationSlotId);
+    }
+
     @Test public void olderMessagesArePagedWithinOneRevision() {
         View v = form();
         for (int i = 0; i < 24; i++) v = answer(v, new Answer(GOAL, "增肌"));

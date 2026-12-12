@@ -226,7 +226,12 @@ public final class WeekFragment extends TrainingPage {
     static void preview(TrainingPage page,Plan plan) {
         State seen=page.data;
         if (Planning.locked(seen,plan.day)) { page.toast("该日已开练，不能覆盖"); return; }
-        Training.validatePlan(seen,plan);
+        try { Training.validatePlan(seen,plan); }
+        catch (IllegalArgumentException conflict) {
+            page.confirm("当前无法排课", conflict.getMessage()+"。请核对当前场地和已启用的器械。","前往设置",
+                    () -> page.go(com.shilei.gym.R.id.settings,null,null));
+            return;
+        }
         StringBuilder diff=new StringBuilder(description(seen,plan.day)+" → "+plan.title+"\n"+duration(seen,plan));
         for (Entry e:plan.entries) diff.append("\n").append(e.name).append("  ·  ").append(groups(e)).append(" 组");
         page.confirm(plan.day+" · 核对安排",diff.toString(),"确认排课",() ->

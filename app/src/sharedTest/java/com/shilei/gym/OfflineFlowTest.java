@@ -70,7 +70,7 @@ public class OfflineFlowTest {
         State completed = exercise();
         assertEquals(1, history(completed).size());
         assertEquals(DAY, completed.sessions.get(0).day);
-        assertEquals(1, repo.recent("bench-press", 0).size());
+        assertEquals(1, repo.recent(completed, "bench-press", 0).size());
         Meal meal = Nutrition.draft(DAY, "午餐");
         meal.portions.add(Nutrition.portion(Nutrition.search(completed, "白米饭").get(0),
                 new BigDecimal("150"), "g", false));

@@ -54,6 +54,15 @@ final class CoachTask {
         if (value <= 0 || value > 300) throw new IllegalArgumentException("时长应为 1 至 300 分钟");
         minutes = minutes == 0 ? value : Math.min(value, minutes);
     }
+    static String manualReason(State s, String day) {
+        if (com.shilei.gym.training.Planning.resting(s, day))
+            return "今天已安排休息。若要改练，请先在计划页修改休息安排。";
+        Plan plan = s.plan(day);
+        if (plan != null && plan.entries.stream().anyMatch(e ->
+                s.exercises.stream().anyMatch(x -> x.id.equals(e.exerciseId))))
+            return "今日计划含自建动作，已保留在本机。请在计划页手动调整。";
+        return null;
+    }
     void check(State s, long permission) {
         if (!dataset.equals(s.dataset) || version != s.version || consent != permission
                 || !day.equals(LocalDate.now().toString()) || System.currentTimeMillis() >= expires
@@ -61,6 +70,8 @@ final class CoachTask {
             throw new IllegalStateException("授权、日期或来源记录已变化，请重新生成");
         if (!review && (s.local("started", day) != null || s.sessions.stream().anyMatch(w -> day.equals(w.day))))
             throw new IllegalStateException("今天已经开练，请手动调整本场");
+        String reason = review ? null : manualReason(s, day);
+        if (reason != null) throw new IllegalStateException(reason);
     }
     List<Preference> preferences(State s) {
         boolean weekday = LocalDate.parse(day).getDayOfWeek().getValue() <= 5;
@@ -185,21 +196,27 @@ final class CoachTask {
         return l;
     }
     static CoachTask pending(State s, long permission) {
-        for (Local l : s.local) if ("coachTask".equals(l.kind) && l.expiresAt > System.currentTimeMillis()) {
+        return pending(s, permission, null);
+    }
+    private static CoachTask pending(State s, long permission, String runId) {
+        CoachTask latest = null;
+        for (Local l : s.local) if ("coachTask".equals(l.kind) && l.expiresAt > System.currentTimeMillis()
+                && (runId == null || runId.equals(l.id))) {
             try {
                 CoachTask task = JSON.fromJson(l.payload, CoachTask.class);
                 task.check(s, permission);
-                if (task.result != null || task.checkpoint != null) return task;
-            } catch (RuntimeException expired) { return null; }
+                if (l.id.equals(task.id) && (task.result != null || task.checkpoint != null)
+                        && (latest == null || latest.deadline < task.deadline)) latest = task;
+            } catch (RuntimeException expired) { /* Other run IDs can still be valid. */ }
         }
-        return null;
+        return latest;
     }
 
     void apply(State s, long permission) {
         if (!dataset.equals(s.dataset)) throw new IllegalStateException("数据集已变化");
         if (s.local(RECEIPT, id) != null) return;
         check(s, permission);
-        CoachTask saved = pending(s, permission);
+        CoachTask saved = pending(s, permission, id);
         if (saved == null || !id.equals(saved.id) || saved.preview != preview || saved.result == null
                 || !"draft".equals(saved.result.kind) || saved.result.plan == null)
             throw new IllegalStateException("预览已失效");

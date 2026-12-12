@@ -28,13 +28,22 @@ public final class WeekViewModel extends AndroidViewModel {
     record Screen(View current, List<Summary> list, String message, boolean busy, boolean applied) {}
     final MutableLiveData<Screen> screen = new MutableLiveData<>();
 
+    // Re-read the device time zone on each validation, even across a paused confirmation dialog.
+    static Clock deviceClock() {
+        return new Clock() {
+            @Override public ZoneId getZone() { return ZoneId.systemDefault(); }
+            @Override public Clock withZone(ZoneId zone) { return Clock.system(zone); }
+            @Override public Instant instant() { return Instant.now(); }
+        };
+    }
+
     public WeekViewModel(Application app, SavedStateHandle saved) {
         super(app);
         this.saved = saved;
         GymDatabase db = GymDatabase.open(app);
         vault = new Vault(app);
         repository = new GymRepository(db);
-        sessions = new WeekSessions(db, Clock.systemDefaultZone(), this::permission);
+        sessions = new WeekSessions(db, deviceClock(), this::permission);
     }
     private long permission() { return vault.enabled() ? vault.version() : -1; }
     private boolean matches(State s) {
@@ -157,6 +166,14 @@ public final class WeekViewModel extends AndroidViewModel {
                           long consent, String question) throws Exception {
         State s = planner.state;
         planner.current(d);
+        if (input.history() != null) {
+            LocalDate end = LocalDate.now();
+            if (!input.history().equals(CoachTask.historySummary(s, end)))
+                throw new IllegalStateException("历史汇总已变化，请重新核对");
+            for (Models.Session w : com.shilei.gym.training.Training.history(s))
+                if (w.day.compareTo(end.minusDays(27).toString()) >= 0 && w.day.compareTo(end.toString()) <= 0)
+                    d.historyIds.add(w.id);
+        }
         Run run = new Run();
         run.consent = consent;
         run.deadline = System.currentTimeMillis() + 45000;
@@ -195,7 +212,7 @@ public final class WeekViewModel extends AndroidViewModel {
         }
     }
     private boolean allowed(Run run, State s, Draft d) {
-        return !cancelled && matches(s) && run.consent > 0 && permission() == run.consent
+        return !cancelled && matches(s) && repository.current(s) && run.consent > 0 && permission() == run.consent
                 && ZoneId.systemDefault().getId().equals(d.zone)
                 && !LocalDate.now().isAfter(LocalDate.parse(d.monday).plusDays(6))
                 && System.currentTimeMillis() < run.deadline;

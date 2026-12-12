@@ -53,6 +53,7 @@ public final class Models {
     public static final class Entry extends Item {
         public String exerciseId, sourceId, name, equipment, slotId, supersetId, progression, targetScale;
         public Integer targetHalf;
+        public Boolean warmupEnabled;
         public List<String> alternatives;
         public Load load;
         public boolean timed;
@@ -61,6 +62,7 @@ public final class Models {
 
     public static final class Plan extends Item {
         public String day, source = "manual", title, templateId, scheduleId, rotationSlotId, venueId;
+        public Boolean rotationConsumed;
         public List<Entry> entries = new ArrayList<>();
     }
 

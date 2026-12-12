@@ -108,7 +108,6 @@ public final class MainActivity extends AppCompatActivity {
         model.state().observe(this, value -> {
             state = value;
             resumeLabel();
-            com.shilei.gym.reminder.Reminders.sync(this, value);
             if (!value.dataset.equals(dataset[0])) {
                 dataset[0] = value.dataset;
                 com.shilei.gym.media.PrivateMedia.collect(this);

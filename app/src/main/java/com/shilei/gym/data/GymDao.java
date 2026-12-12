@@ -7,6 +7,8 @@ import java.util.List;
 public interface GymDao {
     @Query("SELECT * FROM records ORDER BY kind,id") List<GymRow> rows();
     @Insert void add(GymRow row);
+    @Query("SELECT EXISTS(SELECT 1 FROM records WHERE kind='dataset' AND id=:dataset AND json=:version)")
+    boolean current(String dataset, String version);
     @Delete void remove(GymRow row);
     @Query("DELETE FROM work WHERE sessionId=:session") void removeFacts(String session);
     @Insert void insert(Conversation.ThreadRow value);
@@ -20,6 +22,12 @@ public interface GymDao {
     @Query("SELECT * FROM coach_answers WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")
     List<Conversation.AnswerRow> readAnswerRow(String dataset, String id);
     @Insert void insert(Conversation.MessageRow value);
+    @Delete void remove(Conversation.MessageRow value);
+    @Delete void remove(Conversation.DraftRow value);
+    @Delete void remove(Conversation.RunRow value);
+    @Delete void remove(Conversation.AnswerRow value);
+    @Query("SELECT EXISTS(SELECT 1 FROM records WHERE kind='dataset' AND id=:dataset)")
+    boolean owns(String dataset);
     @Query("DELETE FROM coach_messages WHERE dataset=:dataset AND sessionId=:id")
     void clearMessageRow(String dataset, String id);
     @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id ORDER BY sequence")

@@ -220,6 +220,36 @@ public class TrainingV2Test {
         return s.schedules.get(s.schedules.size() - 1);
     }
 
+    @Test public void splitPreservesExplicitWarmupOptOutAndLegacyDefault() {
+        Split split = Splits.get(s, "free");
+        Entry e = entry(s, "bench-press", 2, 60000, 10, 90);
+        Splits.put(split, e);
+        assertTrue(Splits.preview(s, split, MON).entries.get(0).sets.size() > 2);
+        e.warmupEnabled = false;
+        Splits.put(split, e);
+        Splits.save(s, split);
+        assertEquals(2, Splits.start(restore(s), "free", NOW, null).entries.get(0).sets.size());
+    }
+
+    @Test public void removingPendingRowsPreservesSnapshotAndManualEvidenceRequiresSameLoad() {
+        Session w = startEntries(entry(s, "push-up", 3, null, 10, 60));
+        Entry e = w.entries.get(0);
+        String removed = w.focusSetId;
+        Workout.removePending(s, w.id, e.id, removed);
+        assertNotEquals(removed, w.focusSetId);
+        assertEquals(3, w.snapshot.entries.get(0).sets.size());
+        complete(s, w.id, w.focusSetId, null, 10, NOW);
+        assertThrows(IllegalArgumentException.class, () -> Workout.removePending(s, w.id, e.id, w.lastSetId));
+        complete(s, w.id, w.focusSetId, null, 10, NOW);
+        finish(s, w.id, false, NOW);
+        Entry target = entry(s, "push-up", 2, null, 10, 60);
+        target.progression = "linear";
+        assertFalse(Progression.preview(s, target).changed());
+        assertTrue(Progression.fromHistory(s, target, w.id, e.id).changed());
+        target.load = Load.TOTAL;
+        assertThrows(IllegalArgumentException.class, () -> Progression.fromHistory(s, target, w.id, e.id));
+    }
+
     @Test public void earlyRotationRequiresOptInAndValidCompletion() {
         Schedule r = rule("rotation", "seed-full", "seed-upper", "seed-full");
         Plan p = applyPlan(s, Planning.estimate(s, TUE, MON));
@@ -236,6 +266,20 @@ public class TrainingV2Test {
         finish(s, reordered.id, true, NOW);
         assertEquals(2, r.pointer);
         assertNull(Planning.earlyRotation(s, p));
+    }
+
+    @Test public void backupAfterHistoryDeletionCannotReorderSamePlanTwice() throws Exception {
+        rule("rotation", "seed-full", "seed-upper", "seed-full");
+        Plan p = applyPlan(s, Planning.estimate(s, MON, MON));
+        Session w = start(s, p, NOW);
+        complete(s, w.id, w.focusSetId, null, 10, NOW);
+        finish(s, w.id, true, NOW);
+        deleteHistory(s, w.id);
+        byte[] archive = com.shilei.gym.backup.BackupCodec.encode(s);
+        State restored = com.shilei.gym.backup.BackupCodec.decode(new java.io.ByteArrayInputStream(archive));
+        assertNull(Planning.earlyRotation(restored, restored.plan(MON)));
+        assertThrows(IllegalArgumentException.class, () -> start(restored, restored.plan(MON), NOW, null, true));
+        assertEquals(1, restored.schedules.get(0).pointer);
     }
 
     @Test public void onlyFirstLinkedCompletionAdvancesRotationEvenAfterRecovery() {
