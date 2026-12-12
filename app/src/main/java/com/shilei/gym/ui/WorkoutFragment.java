@@ -15,6 +15,21 @@ import java.util.*;
 import static com.shilei.gym.training.Training.Time;
 
 public final class WorkoutFragment extends TrainingPage {
+    public static final class Inputs extends androidx.lifecycle.ViewModel {
+        final Map<String, String[]> rows = new HashMap<>();
+    }
+    private Inputs inputs;
+    private static String key(Session w, SetRow row) {
+        return w.id + "/" + row.id + "/" + row.grams + "/" + row.count;
+    }
+    private static void watch(android.widget.EditText field, String[] values, int index) {
+        field.setText(values[index]);
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence c, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable value) { values[index] = value.toString(); }
+        });
+    }
     private boolean locate = true;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -47,6 +62,13 @@ public final class WorkoutFragment extends TrainingPage {
         page.clock.removeCallbacks(tick);
         page.rest.setVisibility(View.GONE);
         Session current = data.sessions.stream().filter(w -> w.id.equals(id)).findFirst().orElse(null);
+        inputs = new androidx.lifecycle.ViewModelProvider(this).get(Inputs.class);
+        Set<String> pendingKeys = new HashSet<>();
+        if (current != null && current.phase == Phase.ACTIVE) {
+            for (Entry e : current.entries) for (SetRow row : e.sets)
+                if (row.status == Status.PENDING) pendingKeys.add(key(current, row));
+        }
+        inputs.rows.keySet().retainAll(pendingKeys);
         if (current == null || current.phase == Phase.ABANDONED) {
             title("训练已结束",true);
             return;
@@ -139,8 +161,10 @@ public final class WorkoutFragment extends TrainingPage {
             if (e.load == Load.BODY) b.weightField.setVisibility(View.GONE);
             b.weightField.setHint(R.string.set_grams);
             b.countField.setHint(e.timed ? R.string.set_seconds : R.string.set_reps);
-            b.weight.setText(kg(r.grams));
-            b.count.setText(String.valueOf(r.count));
+            String[] values = inputs.rows.computeIfAbsent(key(data.active(), r),
+                    unused -> new String[]{kg(r.grams), String.valueOf(r.count)});
+            watch(b.weight, values, 0);
+            watch(b.count, values, 1);
             View.OnFocusChangeListener focus = (view, hasFocus) -> {
                 if (hasFocus) view.postDelayed(() -> view.requestRectangleOnScreen(
                         new Rect(0,0,view.getWidth(),view.getHeight()),false),300);
@@ -173,6 +197,7 @@ public final class WorkoutFragment extends TrainingPage {
         int moving = (int)e.sets.stream().filter(r -> !r.warmup && r.status == Status.PENDING).count();
         if (moving > 0) actions.put("替换剩余工作组",() -> Editor.picker(this,"选择替代动作",x -> {
             Editor ui = new Editor(this,"换为" + x.name);
+            ExerciseDiagram.addTo(ui.box, x.id);
             label(ui.box,x.instructions,15,false);
             int kept = (int)e.sets.stream().filter(r -> r.status == Status.DONE).count();
             label(ui.box,"保留 " + kept + " 组实绩，转移 " + moving + " 个待做工作组。旧热身待做组将跳过，新负荷留空。",15,true);

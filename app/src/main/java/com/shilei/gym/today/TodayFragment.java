@@ -12,9 +12,20 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 public final class TodayFragment extends TrainingPage {
+    private final Runnable updateDay = new Runnable() {
+        @Override public void run() {
+            if (page == null) return;
+            if (!LocalDate.now().toString().equals(day)) redraw();
+            page.getRoot().postDelayed(this, 30000);
+        }
+    };
     @Override public void onResume() {
         super.onResume();
-        if (!LocalDate.now().toString().equals(day)) redraw();
+        updateDay.run();
+    }
+    @Override public void onPause() {
+        page.getRoot().removeCallbacks(updateDay);
+        super.onPause();
     }
 
     @Override protected void render() {
@@ -65,8 +76,8 @@ public final class TodayFragment extends TrainingPage {
             label(box, "今日饮食", 19, true);
             label(box, Nutrition.total(data, day, null).label(), 22, true);
             var actions = line(box);
-            button(actions, "饮食日记", false, () -> go(R.id.diary, day, null));
-            button(actions, "记一餐", true, () -> go(R.id.diary, day, "new"));
+            button(actions, "饮食日记", false, () -> go(R.id.diary, LocalDate.now().toString(), null));
+            button(actions, "记一餐", true, () -> go(R.id.diary, LocalDate.now().toString(), "new"));
         });
     }
     private void bind(FragmentTodayBinding view, String eyebrow, String headline, String subtitle,

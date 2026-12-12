@@ -24,6 +24,11 @@ public final class MainActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         ActivityMainBinding binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            getWindow().setNavigationBarColor(getColor(R.color.pine));
+        } else {
+            WindowCompat.getInsetsController(getWindow(), binding.getRoot()).setAppearanceLightNavigationBars(true);
+        }
         NavHostFragment host = (NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host);
         NavController nav = java.util.Objects.requireNonNull(host).getNavController();
         nav.addOnDestinationChangedListener((controller, destination, args) -> {

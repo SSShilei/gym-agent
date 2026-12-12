@@ -49,6 +49,7 @@ final class Contract implements Tools {
         if (in.plan == null) return entries;
         for (Entry e : in.plan.entries) {
             JsonObject item = new JsonObject();
+            check(e.id != null && e.id.matches("[A-Za-z0-9_-]{1,100}"));
             item.addProperty("entryId", e.id);
             item.addProperty("exerciseId", allowed.containsKey(e.exerciseId) ? e.exerciseId : "unavailable");
             JsonArray sets = new JsonArray();

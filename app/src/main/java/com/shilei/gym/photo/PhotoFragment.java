@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat;
 import com.google.gson.Gson;
 import com.shilei.gym.R;
 import com.shilei.gym.common.ToolsFragment;
-import com.shilei.gym.data.State;
+import com.shilei.gym.data.*;
 import com.shilei.gym.nutrition.*;
 import com.shilei.gym.security.Vault;
 import java.util.concurrent.*;
@@ -153,16 +153,22 @@ public final class PhotoFragment extends ToolsFragment {
         MealPhoto source = image;
         image = null;
         VisionClient client = new VisionClient();
+        GymRepository repository = new GymRepository(GymDatabase.open(requireContext()));
         request = client;
         binding.content.removeAllViews();
         text("正在识别，可能需要约 30 秒…");
         button("取消识别", false, this::home);
         worker.execute(() -> {
+            long started = SystemClock.elapsedRealtime();
+            RunMetrics stats = new RunMetrics(RunMetrics.Operation.PHOTO);
             try (source) {
                 String key = vault.unlock();
                 if (ticket != generation || version != vault.version()) return;
+                stats.requests = 1;
                 var portions = client.recognize(source, key, vault.vision(), seen);
                 if (portions.isEmpty()) throw new IllegalStateException();
+                stats.outcome = RunMetrics.Outcome.COMPLETED;
+                stats.candidates = portions.size();
                 String json = new Gson().toJson(portions);
                 main.post(() -> {
                     if (ticket != generation || binding == null) return;
@@ -176,6 +182,13 @@ public final class PhotoFragment extends ToolsFragment {
                 });
             } catch (Exception e) {
                 main.post(() -> fail(ticket, "识别未完成，请检查网络与云端设置，或返回手动录入"));
+            } finally {
+                stats.elapsedMillis = SystemClock.elapsedRealtime() - started;
+                stats.collectPhoto(client.usage());
+                if (ticket != generation && stats.outcome != RunMetrics.Outcome.COMPLETED)
+                    stats.outcome = RunMetrics.Outcome.CANCELLED;
+                else if (stats.elapsedMillis >= 30000) stats.outcome = RunMetrics.Outcome.TIMEOUT;
+                repository.metrics(seen, stats);
             }
         });
     }

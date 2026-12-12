@@ -26,6 +26,7 @@ public final class Coach {
         int validate(Plan plan);
         void save(String checkpoint);
         void event(String type, String text);
+        default void usage(Checkpoint counters) {}
     }
     public static final class Result {
         public String kind, text;
@@ -125,6 +126,7 @@ public final class Coach {
         } catch (RuntimeException failure) {
             throw new IllegalStateException("教练任务中断，请检查设置后重试");
         } finally {
+            if (active != null) ports.usage(active.stats());
             active = null;
         }
     }

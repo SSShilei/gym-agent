@@ -65,6 +65,30 @@ public class HealthPagesTest {
         }
     }
 
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    public void offlineCloudPhotoAndBackupScreensRemainUsableWithoutAKey() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            View root = activity.getWindow().getDecorView();
+            var nav = host(activity).getNavController();
+            nav.navigate(R.id.coach);
+            await(() -> find(root, "配置云端功能") != null);
+            find(root, "配置云端功能").performClick();
+            await(() -> find(root, "保存云端设置") != null);
+            nav.popBackStack(R.id.today, false);
+            nav.navigate(R.id.photo);
+            await(() -> find(root, "返回手动记餐") != null);
+            assertNull(find(root, "确认发送这张图片"));
+            nav.popBackStack();
+            nav.navigate(R.id.backup);
+            await(() -> find(root, "导出私人记录") != null);
+            assertNotNull(find(root, "选择备份并预览"));
+            assertEquals(0, gym.state().getValue().version);
+        }
+    }
+
     private static android.widget.EditText firstInput(View view) {
         if (view instanceof android.widget.EditText input) return input;
         if (view instanceof ViewGroup group) {

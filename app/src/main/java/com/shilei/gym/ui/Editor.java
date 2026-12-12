@@ -113,6 +113,7 @@ final class Editor {
     static void configure(TrainingPage page, Exercise e, String action, Consumer<Entry> apply) {
         Editor ui = new Editor(page, e.name);
         page.label(ui.box, e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load), 14, false);
+        ExerciseDiagram.addTo(ui.box, e.id);
         page.label(ui.box, e.instructions, 16, false);
         EditText sets = ui.count("工作组数", 3);
         EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + " kg（可空）", null);

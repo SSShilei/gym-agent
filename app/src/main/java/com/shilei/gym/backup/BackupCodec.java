@@ -5,6 +5,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.shilei.gym.body.Body;
 import com.shilei.gym.data.State;
+import com.shilei.gym.data.GymRepository;
 import com.shilei.gym.nutrition.Nutrition;
 import com.shilei.gym.training.Training;
 import static com.shilei.gym.data.Models.*;
@@ -75,7 +76,7 @@ public final class BackupCodec {
                     .decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
             try (JsonReader reader = new JsonReader(new StringReader(data))) {
                 reader.setStrictness(Strictness.STRICT);
-                scan(reader, 0, new int[1]);
+                scan(reader, 0, new int[2]);
                 require(reader.peek() == JsonToken.END_DOCUMENT);
             }
             JsonObject tree = JSON.fromJson(data, JsonObject.class);
@@ -86,8 +87,11 @@ public final class BackupCodec {
             require(JSON.toJsonTree(new Archive(s)).equals(tree));
             for (List<? extends Item> group : groups(s)) {
                 Set<String> ids = new HashSet<>();
-                for (Item i : group) require(i.id != null && i.id.matches("[a-zA-Z0-9_-]{1,100}")
-                        && ids.add(i.id) && i.revision > 0 && i.revision < Long.MAX_VALUE);
+                for (Item i : group) {
+                    require(i.id != null && i.id.matches("[a-zA-Z0-9_-]{1,100}")
+                            && ids.add(i.id) && i.revision > 0 && i.revision < Long.MAX_VALUE);
+                    GymRepository.checkSize(JSON.toJson(i));
+                }
             }
             require(s.profiles.size() <= 1);
             Set<String> days = new HashSet<>();
@@ -104,7 +108,7 @@ public final class BackupCodec {
     }
 
     private static void scan(JsonReader r, int depth, int[] objects) throws IOException {
-        require(depth < 18);
+        require(depth < 18 && ++objects[1] <= 500000);
         switch (r.peek()) {
             case BEGIN_OBJECT -> {
                 require(++objects[0] <= MAX_OBJECTS);
@@ -130,7 +134,7 @@ public final class BackupCodec {
                 String number = r.nextString();
                 require(number.length() <= 40 && Math.abs((long) new java.math.BigDecimal(number).scale()) <= 18);
             }
-            case BOOLEAN -> r.nextBoolean();
+            case BOOLEAN -> r.skipValue();
             default -> throw new IOException("文件内容无效");
         }
     }

@@ -32,6 +32,21 @@ public class TrainingTest {
         assertThrows(IllegalArgumentException.class, call::run);
     }
 
+    @Test public void repairDisabledGearOneEntryAtATimeButNeverStartInvalidPlan() {
+        plan();
+        Profile p = profile(state);
+        for (Gear g : p.gear) if ("杠铃".equals(g.name)) g.enabled = false;
+        saveProfile(state, p);
+        Plan partial = editPlan(state, DAY);
+        partial.entries.set(0, entry(state, "push-up", 2, null, 8, 60));
+        fails(() -> applyPlan(state, partial));
+        Plan saved = editManual(state, partial);
+        fails(() -> start(state, saved, BEFORE));
+        Plan repaired = editPlan(state, DAY);
+        repaired.entries.remove(1);
+        assertNotNull(start(state, editManual(state, repaired), BEFORE));
+    }
+
     @Test public void librarySupportsCombinedFiltersAndDoesNotExposeMutableSeeds() {
         List<Exercise> exercises = exercises(state);
         assertEquals(60, exercises.size());

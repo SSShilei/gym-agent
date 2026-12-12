@@ -200,8 +200,18 @@ public final class Training {
     }
 
     public static Plan applyPlan(State s, Plan proposal) {
+        return storePlan(s, proposal, false);
+    }
+
+    /** Allow incremental removal of entries disabled by equipment changes. */
+    public static Plan editManual(State s, Plan proposal) {
+        return storePlan(s, proposal, true);
+    }
+
+    private static Plan storePlan(State s, Plan proposal, boolean repair) {
         Plan next = copy(proposal, Plan.class);
         Plan current = s.plan(next.day);
+        boolean allowExisting = repair && current != null && "manual".equals(next.source);
         Set<String> ids = new HashSet<>();
         for (Plan other : s.plans) {
             if (other == current) continue;
@@ -211,7 +221,19 @@ public final class Training {
                 for (SetRow r : e.sets) ids.add(r.id);
             }
         }
-        checkPlan(s, next, true, ids);
+        checkPlan(s, next, !allowExisting, ids);
+        if (allowExisting) {
+            Set<String> legal = new HashSet<>();
+            for (Exercise x : search(s, "", "", "")) legal.add(x.id);
+            long previous = current.entries.stream().filter(e -> !legal.contains(e.exerciseId)).count();
+            int left = 0;
+            for (Entry entry : next.entries) if (!legal.contains(entry.exerciseId)) {
+                left++;
+                Entry old = State.require(current.entries, entry.id);
+                check(GSON.toJson(entry).equals(GSON.toJson(old)), "请先替换或移除已停用的动作");
+            }
+            check(left == 0 || left < previous, "请先替换或移除已停用的动作");
+        }
         if (current == null) {
             check(next.revision == 1, "计划已被删除，请刷新");
             s.plans.add(next);

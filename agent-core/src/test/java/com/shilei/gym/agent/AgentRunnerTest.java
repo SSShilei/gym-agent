@@ -152,6 +152,22 @@ public class AgentRunnerTest {
         assertEquals(0, h.reads);
     }
 
+    @Test public void resumedRunCannotReuseConsumedToolIdOrRetry() {
+        Harness h = new Harness();
+        h.create(Limits.DEFAULT, null);
+        h.respond = req -> req.attempt() == 1 ? batch("used") : END;
+        h.run();
+        Checkpoint previous = h.runner.stats();
+        previous.retried = true;
+        h.create(Limits.DEFAULT, previous);
+        h.respond = req -> req.attempt() == 3 ? batch("used") : END;
+        h.run();
+        assertEquals(1, h.reads);
+        assertTrue(previous.corrected);
+        assertEquals(4, previous.requests);
+        assertTrue(previous.retried);
+    }
+
     @Test public void temporaryOrUnsubstantiatedPreferenceIsIgnored() {
         PreferenceRules.Value v = new PreferenceRules.Value("weekdays", 30);
         assertTrue(PreferenceRules.verify("以后工作日都按半小时安排", v, Collections.emptyList()).isPresent());

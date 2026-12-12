@@ -82,7 +82,8 @@ abstract class HealthFoodEditor extends HealthPage {
         estimated.setChecked(previous != null && previous.estimated);
         form.fields.addView(estimated);
         TextView source = new TextView(requireContext());
-        source.setText(food.source + (food.fdcId == null ? "" : "  ·  " + food.fdcId));
+        source.setText(food.fdcId == null ? food.source :
+                getString(com.shilei.gym.R.string.food_reference, food.source, food.fdcId));
         form.fields.addView(source);
         form.open(food.name + "\n" + detail(food), "放入草稿", () -> {
             Portion next = Nutrition.portion(food, number(actual), unit.getSelectedItem().toString(), estimated.isChecked());

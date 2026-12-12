@@ -58,6 +58,7 @@ public final class AgentRunner<T> {
         public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens;
         public boolean retried, corrected, correctionPending;
         public List<String> summaries = new ArrayList<>();
+        public Set<String> usedCallIds = new HashSet<>();
     }
     private final String taskId;
     private final Limits limits;
@@ -98,10 +99,12 @@ public final class AgentRunner<T> {
                     || state.deadline != state.startedAt + limits.seconds * 1000L
                     || clock.now() < state.startedAt || state.summaries == null
                     || state.summaries.isEmpty() || state.summaries.size() > state.calls
+                    || state.usedCallIds == null || state.usedCallIds.size() != state.calls
                     || state.unknownUsage < 0 || state.unknownUsage > state.requests
                     || state.promptTokens < 0 || state.completionTokens < 0)
                 throw new IllegalStateException("运行记录已失效，请重新发起");
             prefix = freeze(state.summaries);
+            ids.addAll(state.usedCallIds);
         } else {
             state.binding = binding;
             state.configuration = limits.toString();
@@ -186,6 +189,7 @@ public final class AgentRunner<T> {
                     if (state.retried || state.requests >= limits.requests)
                         throw new IllegalStateException("网络或服务暂不可用，请稍后重试");
                     state.retried = true;
+                    save();
                     emit("model.retry", "连接中断，稍后重试一次");
                     try { clock.pause(400); }
                     catch (InterruptedException interrupted) {
@@ -211,6 +215,7 @@ public final class AgentRunner<T> {
                 } catch (Invalid invalid) {
                     if (state.corrected || state.requests >= limits.requests) throw invalid;
                     state.corrected = state.correctionPending = true;
+                    save();
                     emit("model.correct", "未采用无效回复，尝试修正一次");
                 }
             }
@@ -232,6 +237,7 @@ public final class AgentRunner<T> {
             tools.validate(call);
         }
         ids.addAll(batch);
+        state.usedCallIds.addAll(batch);
         state.rounds++;
         state.calls += calls.size();
         save();

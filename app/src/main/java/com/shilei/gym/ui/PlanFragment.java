@@ -86,7 +86,7 @@ public final class PlanFragment extends TrainingPage {
             Plan p = Training.editPlan(s,date);
             action.accept(p);
             p.source = "manual";
-            Training.applyPlan(s,p);
+            Training.editManual(s,p);
         });
     }
     private void change(Entry e, Consumer<Entry> action) {

@@ -26,7 +26,8 @@ final class TrainingChecks {
 
     private static void item(Item item, Set<String> ids) {
         text(item.id, 128);
-        check(!item.id.contains("\n") && item.revision > 0 && item.revision < Long.MAX_VALUE, "记录标识或版本无效");
+        check(item.id.matches("[A-Za-z0-9_-]{1,100}") && item.revision > 0 && item.revision < Long.MAX_VALUE,
+                "记录标识或版本无效");
         check(ids.add(item.id), "记录标识重复");
     }
 
@@ -96,6 +97,8 @@ final class TrainingChecks {
 
     private static void checkEntry(Entry e, boolean actual, Set<String> ids) {
         item(e, ids);
+        check(e.id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+                "动作条目标识无效");
         text(e.exerciseId, 128);
         text(e.name, 100);
         text(e.equipment, 64);
@@ -114,7 +117,12 @@ final class TrainingChecks {
         checkDay(plan.day);
         text(plan.source, 64);
         check(!plan.entries.isEmpty() && plan.entries.size() <= MAX_ENTRIES, "每份计划应包含 1 至 100 个动作");
-        for (Entry e : plan.entries) checkEntry(e, false, ids);
+        int total = 0;
+        for (Entry e : plan.entries) {
+            checkEntry(e, false, ids);
+            total += e.sets.size();
+        }
+        check(total <= 500, "每份计划的热身和工作组合计最多 500 组");
     }
 
     static void checkPlan(State s, Plan plan, boolean requireEnabled, Set<String> ids) {

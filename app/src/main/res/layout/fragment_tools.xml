@@ -8,6 +8,6 @@
         android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:id="@+id/content" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical"
-            android:paddingHorizontal="20dp" android:paddingBottom="36dp" />
+            android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="36dp" />
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>

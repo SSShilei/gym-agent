@@ -81,6 +81,14 @@ public class TrainingPageTest {
             click("完成");
             waitFor(() -> gym.state().getValue().active().rest != null);
             String session = gym.state().getValue().active().id;
+            android.widget.EditText weight = root.findViewById(com.shilei.gym.R.id.weight);
+            assertNotNull(weight);
+            weight.setText("42.5");
+            long version = gym.state().getValue().version;
+            click("加 15 秒");
+            waitFor(() -> gym.state().getValue().version > version);
+            android.widget.EditText rebound = root.findViewById(com.shilei.gym.R.id.weight);
+            assertEquals("42.5", rebound.getText().toString());
             click("最小化");
             click("继续训练");
             assertEquals(session,gym.state().getValue().active().id);

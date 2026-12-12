@@ -7,6 +7,12 @@ import java.util.function.Consumer;
 
 /** Runs on a worker. Mutations work on a freshly decoded transaction-local copy. */
 public final class GymRepository {
+    // Keep each selected row comfortably below a 2 MiB Android cursor window.
+    public static void checkSize(String json) {
+        if (json.length() > 768 * 1024 ||
+                json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 768 * 1024)
+            throw new IllegalArgumentException("单条记录过大，请减少条目后重试");
+    }
     private final GymDatabase db;
     private final GymDao dao;
     private final Gson gson = new Gson();
@@ -35,20 +41,55 @@ public final class GymRepository {
     }
     public List<WorkFact> recent(String exercise, long since) { return dao.recent(exercise, since); }
 
+    /** Keep at most 100 anonymous summaries for 14 days. Diagnostics may not fail a user operation. */
+    public void metrics(State seen, RunMetrics value) {
+        try {
+            db.runInTransaction(() -> {
+                List<GymRow> rows = dao.rows();
+                State s = decode(rows);
+                if (!seen.dataset.equals(s.dataset) || seen.version != s.version) return;
+                long now = System.currentTimeMillis();
+                List<Local> previous = new ArrayList<>();
+                for (Local l : s.local) if ("metrics".equals(l.kind)) previous.add(l);
+                previous.sort(Comparator.comparingLong(l -> l.expiresAt));
+                for (int i = 0; i < previous.size(); i++) {
+                    if (i < previous.size() - 99 || previous.get(i).expiresAt <= now)
+                        s.local.remove(previous.get(i));
+                }
+                Local l = new Local();
+                l.kind = "metrics";
+                l.expiresAt = now + 14 * 86400000L;
+                l.payload = gson.toJson(value);
+                s.local.add(l);
+                persist(rows, s);
+            });
+        } catch (RuntimeException ignored) { /* Best effort, no diagnostic logging. */ }
+    }
+
     /** A checkpoint is local-only and must not invalidate its own source revision. */
     public void checkpoint(State seen, Local task, java.util.function.BooleanSupplier valid) {
+        Objects.requireNonNull(task);
         db.runInTransaction(() -> {
             List<GymRow> rows = dao.rows();
             State current = decode(rows);
             if (!valid.getAsBoolean() || !current.dataset.equals(seen.dataset) || current.version != seen.version)
                 throw new IllegalStateException("来源记录已变更");
             current.local.removeIf(l -> "coachTask".equals(l.kind));
-            if (task != null) {
-                if (!"coachTask".equals(task.kind)) throw new IllegalArgumentException();
-                current.local.add(task);
-            }
+            if (!"coachTask".equals(task.kind)) throw new IllegalArgumentException();
+            current.local.add(task);
             persist(rows, current);
             if (!valid.getAsBoolean()) throw new IllegalStateException("任务已取消");
+        });
+    }
+
+    public void clearCheckpoint(State seen, String taskId) {
+        if (taskId == null) return;
+        db.runInTransaction(() -> {
+            List<GymRow> rows = dao.rows();
+            State current = decode(rows);
+            if (seen.dataset.equals(current.dataset) && seen.version == current.version
+                    && current.local.removeIf(l -> "coachTask".equals(l.kind) && taskId.equals(l.id)))
+                persist(rows, current);
         });
     }
 
@@ -56,21 +97,35 @@ public final class GymRepository {
         return db.runInTransaction(() -> {
             List<GymRow> rows = dao.rows();
             State current = decode(rows);
+            long now = System.currentTimeMillis();
+            boolean expired = current.local.removeIf(l -> l.expiresAt > 0 && l.expiresAt <= now);
             if (seen != null && (!current.dataset.equals(seen.dataset) || current.version != seen.version))
                 throw new IllegalStateException("内容已更新，请刷新后再确认");
             if (restored != null) {
                 if (current.active() != null) throw new IllegalStateException("请先结束当前训练");
                 restored.dataset = Models.id();
                 restored.version = 0;
+                restored.local.clear();
+                for (Session w : restored.sessions) {
+                    if (w.phase != Phase.COMPLETED) throw new IllegalArgumentException("只能恢复已完成场次");
+                    if (restored.local("started", w.day) != null) continue;
+                    Local marker = new Local();
+                    marker.id = marker.day = w.day;
+                    marker.kind = "started";
+                    restored.local.add(marker);
+                }
                 current = restored;
             }
             if (action != null) {
+                String preferences = gson.toJson(current.preferences);
                 action.accept(current);
+                if (!preferences.equals(gson.toJson(current.preferences)))
+                    current.local.removeIf(l -> "preferenceCandidate".equals(l.kind));
                 current.local.removeIf(l -> "coachTask".equals(l.kind)
                         || (l.expiresAt > 0 && l.expiresAt <= System.currentTimeMillis()));
                 current.version++;
             }
-            if (rows.isEmpty() || seen != null) persist(rows, current);
+            if (rows.isEmpty() || seen != null || expired) persist(rows, current);
             return current;
         });
     }
@@ -139,6 +194,7 @@ public final class GymRepository {
         row.day = day;
         row.slot = slot;
         row.json = gson.toJson(item);
+        checkSize(row.json);
         if (rows.put(key(row), row) != null) throw new IllegalArgumentException("记录编号重复");
     }
 

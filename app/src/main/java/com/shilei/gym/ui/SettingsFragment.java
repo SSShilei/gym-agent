@@ -90,6 +90,7 @@ public final class SettingsFragment extends TrainingPage {
     private void description(Exercise e, boolean custom) {
         Editor ui = new Editor(this,e.name);
         label(ui.box,e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load) + (e.timed ? "计时" : "计次"),15,false);
+        ExerciseDiagram.addTo(ui.box, e.id);
         label(ui.box,e.instructions,16,false);
         if (custom) button(ui.box,"编辑动作",false,() -> {
             ui.sheet.dismiss();

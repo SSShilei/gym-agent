@@ -37,6 +37,7 @@ public final class GymViewModel extends AndroidViewModel {
         execute(() -> repository.confirm(seen, kind, id, command), success);
     }
     private void execute(java.util.concurrent.Callable<State> action, Consumer<State> success) {
+        if (closed) return;
         worker.execute(() -> {
             try {
                 State snapshot = action.call();

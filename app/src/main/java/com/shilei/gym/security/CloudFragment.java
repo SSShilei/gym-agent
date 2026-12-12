@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.concurrent.Executors;
 
 public final class CloudFragment extends ToolsFragment {
+    private static final java.util.concurrent.ExecutorService CREDENTIALS = Executors.newSingleThreadExecutor();
     private static final String[] SCOPES = {"all", "weekdays", "weekends"};
     private static final String[] LABELS = {"每天", "工作日", "周末"};
     public CloudFragment() { super(R.string.cloud); }
@@ -103,20 +104,27 @@ public final class CloudFragment extends ToolsFragment {
 
     private interface Change { void run() throws Exception; }
     private void change(State seen, Change change) {
-        View view = binding.getRoot();
-        var worker = Executors.newSingleThreadExecutor();
-        worker.execute(() -> {
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        var owner = gym;
+        var repository = new com.shilei.gym.data.GymRepository(
+                com.shilei.gym.data.GymDatabase.open(requireContext()));
+        CREDENTIALS.execute(() -> {
             try {
                 change.run();
-                view.post(() -> {
-                    gym.write(seen, s -> s.local.removeIf(l -> "preferenceCandidate".equals(l.kind)));
+                State current = repository.read();
+                if (current.dataset.equals(seen.dataset)) repository.write(current,
+                        s -> s.local.removeIf(l -> "preferenceCandidate".equals(l.kind)));
+                main.post(() -> {
+                    owner.refresh();
                     toast("云端设置已更新");
                 });
             } catch (Exception e) {
-                view.post(() -> toast("保存失败，请检查模型名和密钥。密钥失效时先清除再填写。"));
+                main.post(() -> {
+                    owner.refresh();
+                    toast("请检查保存结果、模型名和密钥。密钥失效时先清除再填写。");
+                });
             }
         });
-        worker.shutdown();
     }
     @Override public void onDestroyView() {
         requireActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);

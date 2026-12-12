@@ -109,6 +109,11 @@ public abstract class TrainingPage extends Fragment {
         NavHostFragment.findNavController(this).navigate(destination, args);
     }
     protected void start(Plan p) {
+        if (!LocalDate.now().toString().equals(p.day)) {
+            redraw();
+            toast("日期已经变化，请核对今天的计划");
+            return;
+        }
         Training.Time now = Training.Time.now(requireContext());
         gym.write(data, s -> Training.start(s, p, now), s -> {
             if (s.active() != null) go(R.id.workout, s.active().day, s.active().id);

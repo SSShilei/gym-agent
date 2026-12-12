@@ -20,6 +20,7 @@ public abstract class ToolsFragment extends Fragment {
     protected GymViewModel gym;
     protected FragmentToolsBinding binding;
     private final int title;
+    private final java.util.Set<android.app.Dialog> windows = new java.util.HashSet<>();
 
     protected ToolsFragment(@StringRes int title) { this.title = title; }
 
@@ -76,13 +77,21 @@ public abstract class ToolsFragment extends Fragment {
         return input;
     }
     protected void confirm(String title, String message, String accept, Runnable action) {
-        new MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(message)
-                .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> action.run()).show();
+        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(message)
+                .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> action.run()));
+    }
+    protected void showDialog(androidx.appcompat.app.AlertDialog.Builder builder) {
+        android.app.Dialog dialog = builder.create();
+        windows.add(dialog);
+        dialog.setOnDismissListener(d -> windows.remove(dialog));
+        dialog.show();
     }
     protected void toast(String value) {
         if (binding != null) Toast.makeText(requireContext(), value, Toast.LENGTH_LONG).show();
     }
     @Override public void onDestroyView() {
+        for (android.app.Dialog dialog : new java.util.ArrayList<>(windows)) dialog.dismiss();
+        windows.clear();
         binding = null;
         super.onDestroyView();
     }

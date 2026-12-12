@@ -22,6 +22,18 @@ public class GymRepositoryTest {
     }
     @After public void close() { db.close(); }
 
+    @Test public void oversizedSingleRowRollsBackBeforeCursorCanBecomeUnreadable() {
+        State before = repository.read();
+        assertThrows(IllegalArgumentException.class, () -> repository.write(before, s -> {
+            Local l = new Local();
+            l.kind = "test";
+            l.payload = "测".repeat(270000);
+            s.local.add(l);
+        }));
+        assertTrue(repository.read().local.isEmpty());
+        assertEquals(before.version, repository.read().version);
+    }
+
     @Test public void uniqueSlotsRollbackAndStaleWritesAreRejected() {
         State original = repository.read();
         State v1 = repository.write(original, s -> {
@@ -50,6 +62,17 @@ public class GymRepositoryTest {
         State after = repository.replace(before, new State());
         assertNotEquals(before.dataset, after.dataset);
         assertThrows(IllegalStateException.class, () -> repository.write(before, s -> s.foods.clear()));
+    }
+    @Test public void diagnosticsAreBoundedAndDoNotInvalidateCurrentEvidence() {
+        State before = repository.read();
+        for (int i = 0; i < 102; i++)
+            repository.metrics(before, new RunMetrics(RunMetrics.Operation.REACT));
+        State after = repository.read();
+        assertEquals(before.version, after.version);
+        assertEquals(100, after.local.size());
+        repository.replace(after, new State());
+        repository.metrics(before, new RunMetrics(RunMetrics.Operation.PHOTO));
+        assertTrue(repository.read().local.isEmpty());
     }
 
     @Test public void factsFollowActualCompletedSessionsAndCorrections() {
