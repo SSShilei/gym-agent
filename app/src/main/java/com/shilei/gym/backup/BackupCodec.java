@@ -147,7 +147,10 @@ public final class BackupCodec {
             for (Plan p : s.plans) require(days.add(p.day));
             for (RestDay d : s.restDays) require(days.add(d.day) && LocalDate.parse(d.day).getYear() > 0);
             for (Session w : s.sessions) require(w.phase == Phase.COMPLETED);
-            for (Preference p : s.preferences) validatePreference(p);
+            for (Preference p : s.preferences) {
+                validatePreference(p);
+                if ("venue".equals(p.key)) State.require(s.venues, p.value);
+            }
             Training.validateBackup(s);
             Body.validateBackup(s);
             Nutrition.validateBackup(s);
@@ -193,8 +196,13 @@ public final class BackupCodec {
     }
 
     public static void validatePreference(Preference p) {
-        require(p.scope.matches("all|weekdays|weekends") && "minutes".equals(p.key)
-                && p.value.matches("[1-9][0-9]{0,2}") && Integer.parseInt(p.value) <= 300);
+        require(p.scope.matches("all|weekdays|weekends") && p.value != null);
+        require(switch (p.key) {
+            case "minutes" -> p.value.matches("[1-9][0-9]{0,2}") && Integer.parseInt(p.value) <= 300;
+            case "goal" -> "manual".equals(p.source) && com.shilei.gym.agent.WeekSurvey.Key.GOAL.choices.contains(p.value);
+            case "venue" -> "manual".equals(p.source) && p.value.matches("[a-zA-Z0-9_-]{1,100}");
+            default -> false;
+        });
         LocalDate start = LocalDate.parse(p.fromDay);
         require(p.untilDay == null || !LocalDate.parse(p.untilDay).isBefore(start));
         require("manual".equals(p.source) || "coach".equals(p.source));

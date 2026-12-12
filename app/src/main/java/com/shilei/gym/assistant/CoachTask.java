@@ -44,7 +44,8 @@ final class CoachTask {
                     + "(?:训练|最多|只有|只练|控制在|不超过|有|练|不超|为|约|安排|用时|\\s)*"
                     + "(?:([0-9]{1,4})\\s*分钟|(半小时))").matcher(goal);
             while (time.find()) task.limit(time.group(1) == null ? 30 : Integer.parseInt(time.group(1)));
-            for (Preference p : task.preferences(s)) task.limit(Integer.parseInt(p.value));
+            for (Preference p : task.preferences(s))
+                if ("minutes".equals(p.key)) task.limit(Integer.parseInt(p.value));
         }
         task.check(s, consent);
         return task;
@@ -120,6 +121,7 @@ final class CoachTask {
             if (in.exercises.isEmpty()) throw new IllegalArgumentException("没有可用动作，请检查器械和排除项");
             in.plan = s.plan(day);
             in.preferences = preferences(s);
+            in.preferences.removeIf(p -> !"minutes".equals(p.key));
             in.context = (minutes > 0 ? "含热身和换器械，最多 " + minutes + " 分钟。" : "")
                     + (weight ? latestWeight(s) : "");
         }

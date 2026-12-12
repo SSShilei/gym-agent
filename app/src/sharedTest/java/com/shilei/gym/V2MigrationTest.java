@@ -156,6 +156,68 @@ public class V2MigrationTest {
                 store.applyWeek(original, "session", 1, "receipt", "A", (s, c) -> fail()));
     }
 
+    @Test public void nonEmptyLegacyArchiveKeepsWarmupsAndUnknownNutrition() throws Exception {
+        State data = new State();
+        Plan p = editPlan(data, day);
+        Entry e = entry(data, "bench-press", 1, 30000, 8, 60);
+        e.sets.add(0, target(20000, 5, 30, true));
+        p.entries.add(e);
+        Session w = start(data, applyPlan(data, p), time);
+        complete(data, w.id, w.focusSetId, 20000, 5, time);
+        w.entries.get(0).sets.get(1).status = Status.SKIPPED;
+        w.phase = Phase.COMPLETED;
+        w.endedAt = time.wall() + 30000;
+        w.rest = null;
+        w.frozenProfile = null;
+        w.focusSetId = w.focusEntryId = w.lastSetId = null;
+        w.timerVersion = w.undoRevision = null;
+        Meal meal = Nutrition.draft(day, "午餐");
+        Food rice = Nutrition.search(data, "白米饭").get(0);
+        rice.protein = rice.carbs = rice.fat = null;
+        meal.portions.add(Nutrition.portion(rice, BigDecimal.TEN, "g", false));
+        data.meals.add(meal);
+        Gson gson = new Gson();
+        com.google.gson.JsonObject old = new com.google.gson.JsonObject();
+        old.addProperty("format", 1);
+        old.addProperty("exerciseLibrary", 1);
+        old.addProperty("foodLibrary", 1);
+        for (String key : new String[]{"profiles", "foods", "preferences", "measurements", "exercises"})
+            old.add(key, new com.google.gson.JsonArray());
+        old.add("sessions", gson.toJsonTree(data.sessions));
+        old.add("plans", gson.toJsonTree(data.plans));
+        old.add("meals", gson.toJsonTree(data.meals));
+        State restored = BackupCodec.decode(new ByteArrayInputStream(gson.toJson(old).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertEquals(w.id, restored.sessions.get(0).id);
+        assertTrue(restored.sessions.get(0).entries.get(0).sets.get(0).warmup);
+        assertNull(restored.meals.get(0).portions.get(0).food.protein);
+        assertTrue(restored.startedDays.contains(day));
+    }
+
+    @Test public void independentLongTermChoicesRoundTripAndRejectBrokenVenue() throws Exception {
+        State data = new State();
+        Venue venue = new Venue();
+        venue.name = "测试场地";
+        venue.profile = profile(data);
+        Equipment.save(data, venue);
+        for (String key : new String[]{"minutes", "venue", "goal", "goal"}) {
+            Preference p = new Preference();
+            p.key = key;
+            p.scope = "all";
+            p.source = "manual";
+            p.fromDay = day;
+            p.value = "minutes".equals(key) ? "45" : "venue".equals(key) ? venue.id
+                    : data.preferences.size() == 3 ? "提高力量" : "增肌";
+            com.shilei.gym.security.CloudFragment.remember(data, p);
+        }
+        State restored = BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(data)));
+        assertEquals(3, restored.preferences.size());
+        assertEquals("45", restored.preferences.get(0).value);
+        assertEquals(venue.id, restored.preferences.get(1).value);
+        assertEquals("提高力量", restored.preferences.get(2).value);
+        restored.venues.clear();
+        assertThrows(IOException.class, () -> BackupCodec.encode(restored));
+    }
+
     @Test public void legacyAndCurrentBackupsRetainOnlyConfirmedDataAndStartedDays() throws Exception {
         String old = "{\"format\":1,\"exerciseLibrary\":1,\"foodLibrary\":1,\"exercises\":[],"
                 + "\"profiles\":[],\"plans\":[],\"sessions\":[],\"measurements\":[],\"foods\":[],\"meals\":[],\"preferences\":[]}";

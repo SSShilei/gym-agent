@@ -16,7 +16,9 @@ public final class ReportFragment extends TrainingPage {
         card(box -> {
             box.setBackgroundResource(R.drawable.hero_gradient);
             label(box,w.day+"  ·  "+(w.snapshot.title==null?"本场记录":w.snapshot.title),15,false);
-            label(box,"完成 "+sum(w.entries,Status.DONE)+" 组",27,true);
+            int groups=w.entries.stream().mapToInt(e -> com.shilei.gym.stats.TrainingStats.groups(e,false)).sum();
+            label(box,"完成 "+groups+" 个工作组",27,true);
+            label(box,"含热身和递减子组共 "+sum(w.entries,Status.DONE)+" 组实绩",14,false);
             label(box,"跳过 "+sum(w.entries,Status.SKIPPED)+" 组  ·  "+(w.endedAt<w.startedAt?"时长未知":
                     Math.max(1,(w.endedAt-w.startedAt+59999)/60000)+" 分钟"),16,false);
             if(w.note!=null) label(box,w.note,15,false);
@@ -44,7 +46,8 @@ public final class ReportFragment extends TrainingPage {
                     else label(box,(partial?"部分统计 · ":"")+load(e.load)+"容量  "+
                             BigDecimal.valueOf(volume,3).stripTrailingZeros().toPlainString()+" kg·次",15,false);
                 }
-                if(previous.isEmpty()) label(box,"首次可比记录",14,false);
+                if(previous.isEmpty()) label(box,WorkoutFragment.matches(history,w,e).size()>1
+                        ? "上次有多项可比实绩，请在训练详情中选择" : "首次可比记录",14,false);
                 else {
                     label(box,"上次  "+previous.stream().map(r -> amount(e,r.actualGrams,r.actualCount)).collect(Collectors.joining(" / ")),
                             14,false).setTextColor(requireContext().getColor(R.color.pink_text));

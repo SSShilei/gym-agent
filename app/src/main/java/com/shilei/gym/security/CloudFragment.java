@@ -48,10 +48,10 @@ public final class CloudFragment extends ToolsFragment {
         });
         if (vault.hasKey()) button("清除本机密钥", false, () ->
                 confirm("清除密钥并关闭联网？", "训练记录和已确认偏好将保留。", "清除", () -> change(s, vault::forget)));
-        heading("训练时长上限");
+        heading("长期训练偏好");
         text("按适用日期使用已启用的限制。多条同时生效时，按最短时长安排。");
         for (Preference item : s.preferences) {
-            text(describe(item) + (item.enabled ? "" : " · 已停用") + "\n" + item.fromDay
+            text(describe(s, item) + (item.enabled ? "" : " · 已停用") + "\n" + item.fromDay
                     + " 至 " + (item.untilDay == null ? "长期" : item.untilDay)
                     + ("coach".equals(item.source) ? " · 教练建议" : " · 手动"));
             button(item.enabled ? "停用" : "启用", false, () -> gym.write(s, current -> {
@@ -59,38 +59,64 @@ public final class CloudFragment extends ToolsFragment {
                 p.enabled = !p.enabled;
                 p.revision++;
             }));
-            button("删除这条限制", false, () -> confirm("删除训练限制？", describe(item), "删除",
+            button("删除这条偏好", false, () -> confirm("删除这条偏好？", describe(s, item), "删除",
                     () -> gym.write(s, current -> current.preferences.removeIf(p -> p.id.equals(item.id)))));
         }
-        heading("新增或修改限制");
+        heading("新增或修改偏好");
         Spinner scope = add(new Spinner(requireContext()));
         scope.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, LABELS));
         scope.setMinimumHeight(dp(48));
         EditText minutes = field("分钟（1–300）", "", InputType.TYPE_CLASS_NUMBER);
         EditText from = field("生效日 yyyy-MM-dd", LocalDate.now().toString(), InputType.TYPE_CLASS_DATETIME);
         EditText until = field("截止日，留空长期", "", InputType.TYPE_CLASS_DATETIME);
-        button("保存时长限制", true, () -> {
+        text("按上面的日期与范围单独保存每项。目标与场地仅在周问卷里提示，选择后才纳入本次条件。");
+        Spinner goals = add(new Spinner(requireContext()));
+        goals.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item,
+                com.shilei.gym.agent.WeekSurvey.Key.GOAL.choices));
+        goals.setMinimumHeight(dp(48));
+        java.util.function.BiConsumer<String,String> save = (kind, value) -> {
             Preference p = new Preference();
-            p.key = "minutes";
+            p.key = kind;
             p.scope = SCOPES[scope.getSelectedItemPosition()];
-            p.value = minutes.getText().toString().trim();
+            p.value = value;
             p.fromDay = from.getText().toString().trim();
             p.untilDay = until.length() == 0 ? null : until.getText().toString().trim();
             p.source = "manual";
             try { BackupCodec.validatePreference(p); }
             catch (RuntimeException e) { toast("请核对分钟数和起止日期"); return; }
-            confirm("保存长期偏好？", describe(p) + "。会替换相同范围和起止日的旧限制。", "保存",
+            confirm("保存长期偏好？", describe(s, p) + "\n" + p.fromDay + " 至 "
+                    + (p.untilDay == null ? "长期" : p.untilDay)
+                    + "。会替换相同范围和起止日的同类偏好。", "保存",
                     () -> gym.write(s, current -> remember(current, p)));
-        });
+        };
+        button("保存训练目标", false, () -> save.accept("goal", goals.getSelectedItem().toString()));
+        if (!s.venues.isEmpty()) {
+            Spinner places = add(new Spinner(requireContext()));
+            java.util.List<String> names = new java.util.ArrayList<>();
+            s.venues.forEach(v -> names.add(v.name));
+            places.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, names));
+            places.setMinimumHeight(dp(48));
+            button("保存场地偏好", false, () -> save.accept("venue", s.venues.get(places.getSelectedItemPosition()).id));
+        } else text("在器械管理中添加场地后可保存场地偏好。");
+        button("保存时长限制", true, () -> save.accept("minutes", minutes.getText().toString().trim()));
     }
+    private static String describe(State s, Preference p) {
+        if (!"venue".equals(p.key)) return describe(p);
+        return describe(p) + " · " + State.require(s.venues, p.value).name;
+    }
+
     public static String describe(Preference p) {
         int i = java.util.Arrays.asList(SCOPES).indexOf(p.scope);
-        return LABELS[Math.max(i, 0)] + " · 最多 " + p.value + " 分钟";
+        return LABELS[Math.max(i, 0)] + " · " + switch (p.key) {
+            case "goal" -> "目标 " + p.value;
+            case "venue" -> "常用场地";
+            default -> "最多 " + p.value + " 分钟";
+        };
     }
     public static void remember(State s, Preference p) {
         BackupCodec.validatePreference(p);
         for (Preference old : s.preferences) {
-            if (old.scope.equals(p.scope) && old.fromDay.equals(p.fromDay)
+            if (old.key.equals(p.key) && old.scope.equals(p.scope) && old.fromDay.equals(p.fromDay)
                     && java.util.Objects.equals(old.untilDay, p.untilDay)) {
                 old.enabled = true;
                 old.value = p.value;
