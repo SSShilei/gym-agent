@@ -1,0 +1,266 @@
+package com.shilei.gym.agent;
+
+import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * One serial run. The model receives an immutable view of complete tool exchanges.
+ * Only the host can save a checkpoint or turn a proposed result into a business write.
+ */
+public final class AgentRunner<T> {
+    public record Limits(String version, int requests, int rounds, int calls, int seconds, int input) {
+        public Limits {
+            if (version == null || requests < 1 || requests > 8 || rounds < 0 || rounds >= requests
+                    || calls < rounds || calls > 16 || seconds < 1 || seconds > 90 || input < 1 || input > 12000)
+                throw new IllegalArgumentException("运行配置无效");
+        }
+        public static final Limits SINGLE = new Limits("single-1", 1, 0, 0, 45, 6000);
+        public static final Limits DEFAULT = new Limits("react-1", 4, 3, 6, 45, 6000);
+    }
+    public record Call(String id, String name, String arguments) {}
+    public record Evidence(String result, String conclusion, String description) {}
+    public record Exchange(List<Call> calls, List<String> results) {}
+    public record Usage(int prompt, int output, Integer hit, Integer miss) {}
+    public record Reply(String content, List<Call> calls, Usage usage) {}
+    public record Request(List<String> summaries, List<Exchange> history, boolean tools,
+                          boolean correction, int attempt, long deadline) {}
+    public record Event(String taskId, int attempt, int sequence, String type, String text) {}
+
+    public interface Model {
+        int estimate(Request request);
+        Reply complete(Request request, Runnable guard, Consumer<String> delta);
+        void cancel();
+    }
+    public interface Tools {
+        /** Validate without reading any protected facts. */
+        void validate(Call call);
+        Evidence read(Call call);
+    }
+    public interface Clock {
+        long now();
+        void pause(int ms) throws InterruptedException;
+    }
+    public interface Store {
+        /** Atomic synchronous write. Null clears the checkpoint. */
+        void save(Checkpoint state);
+    }
+    public interface Decoder<T> { T decode(String text); }
+    public static final class TransientFailure extends RuntimeException {}
+    public static final class Invalid extends IllegalArgumentException {
+        public Invalid() { super("回复格式或约束不符合要求，请手动编辑或重试"); }
+    }
+    /** A wire-safe checkpoint. No credentials, conversation, tool arguments or unconfirmed preferences. */
+    public static final class Checkpoint {
+        public String binding, configuration, route;
+        public long startedAt, deadline;
+        public int requests, calls, rounds, completedRounds, compactions, sequence, unknownUsage;
+        public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens;
+        public boolean retried, corrected, correctionPending;
+        public List<String> summaries = new ArrayList<>();
+    }
+    private final String taskId;
+    private final Limits limits;
+    private final Model model;
+    private final Tools tools;
+    private final Clock clock;
+    private final Store store;
+    private final BooleanSupplier valid;
+    private final Consumer<Event> listener;
+    private final Checkpoint state;
+    private final boolean resumed;
+    private final List<Exchange> history = new ArrayList<>();
+    private List<String> prefix = Collections.emptyList();
+    private final Map<String,Evidence> cache = new HashMap<>();
+    private final Set<String> ids = new HashSet<>();
+    private volatile boolean cancelled, finished;
+    private volatile int streaming;
+    private boolean used;
+
+    public AgentRunner(String taskId, String binding, Limits limits, Model model, Tools tools,
+                       Clock clock, Store store, BooleanSupplier valid, Consumer<Event> listener,
+                       Checkpoint checkpoint) {
+        this.taskId = taskId;
+        this.limits = limits;
+        this.model = model;
+        this.tools = tools;
+        this.clock = clock;
+        this.store = store;
+        this.valid = valid;
+        this.listener = listener;
+        resumed = checkpoint != null;
+        state = resumed ? checkpoint : new Checkpoint();
+        if (resumed) {
+            if (!binding.equals(state.binding) || !limits.toString().equals(state.configuration)
+                    || state.completedRounds < 1 || state.completedRounds > state.rounds
+                    || state.rounds > limits.rounds || state.calls < state.rounds || state.calls > limits.calls
+                    || state.requests < state.rounds || state.requests >= limits.requests
+                    || state.deadline != state.startedAt + limits.seconds * 1000L
+                    || clock.now() < state.startedAt || state.summaries == null
+                    || state.summaries.isEmpty() || state.summaries.size() > state.calls
+                    || state.unknownUsage < 0 || state.unknownUsage > state.requests
+                    || state.promptTokens < 0 || state.completionTokens < 0)
+                throw new IllegalStateException("运行记录已失效，请重新发起");
+            prefix = freeze(state.summaries);
+        } else {
+            state.binding = binding;
+            state.configuration = limits.toString();
+            state.startedAt = clock.now();
+            state.deadline = state.startedAt + limits.seconds * 1000L;
+        }
+    }
+
+    public void cancel() {
+        cancelled = true;
+        model.cancel();
+    }
+    public Checkpoint stats() { return state; }
+    private static <E> List<E> freeze(List<E> source) {
+        return Collections.unmodifiableList(new ArrayList<>(source));
+    }
+    private void guard() {
+        if (cancelled || finished || Thread.currentThread().isInterrupted())
+            throw new IllegalStateException("本次操作已取消");
+        if (!valid.getAsBoolean()) throw new IllegalStateException("授权或数据已变化，请重新发起");
+        long now = clock.now();
+        if (now >= state.deadline || now < state.startedAt)
+            throw new IllegalStateException("本次请求已超时，请重新发起");
+    }
+    private void emit(String type, String text) {
+        guard();
+        listener.accept(new Event(taskId, state.requests, ++state.sequence, type, text));
+    }
+    private void save() {
+        guard();
+        store.save(state);
+        guard();
+    }
+
+    private Request request(boolean toolsOpen) {
+        return new Request(prefix, freeze(history), toolsOpen, state.correctionPending,
+                state.requests + 1, state.deadline);
+    }
+    private Request prepare() {
+        boolean open = state.requests + 1 < limits.requests && state.calls < limits.calls
+                && state.rounds < limits.rounds;
+        Request request = request(open);
+        int before = model.estimate(request);
+        if (before <= limits.input) return request;
+        if (!history.isEmpty()) {
+            emit("context.compaction.started", "预计输入 " + before + " token，保留任务、授权与已核实结论");
+            prefix = freeze(state.summaries);
+            history.clear();
+            state.compactions++;
+            request = request(open);
+            int after = model.estimate(request);
+            emit("context.compaction.finished", "本地估算 " + before + " → " + after + " token");
+            if (after <= limits.input) return request;
+        }
+        throw new IllegalStateException("所需输入超过本次上限，请缩小任务范围");
+    }
+
+    public T run(Decoder<T> decoder) {
+        synchronized (this) {
+            if (used) throw new IllegalStateException("运行已结束");
+            used = true;
+        }
+        try {
+            if (resumed) emit("context.resumed", "已复核授权与数据版本，继续上次查询");
+            while (state.requests < limits.requests) {
+                guard();
+                Request request = prepare();
+                state.requests++;
+                state.unknownUsage++;
+                save(); // Preserve spending even if the process dies before receiving any bytes.
+                emit("model.started", "第 " + state.requests + " 次请求 · " +
+                        (request.tools ? "允许限定查询" : "仅回答"));
+                Reply reply;
+                streaming = request.attempt;
+                try {
+                    guard();
+                    reply = model.complete(request, this::guard, fragment -> {
+                        if (!cancelled && !finished && streaming == request.attempt) emit("answer.delta", fragment);
+                    });
+                } catch (TransientFailure failure) {
+                    guard();
+                    if (state.retried || state.requests >= limits.requests)
+                        throw new IllegalStateException("网络或服务暂不可用，请稍后重试");
+                    state.retried = true;
+                    emit("model.retry", "连接中断，稍后重试一次");
+                    try { clock.pause(400); }
+                    catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("已取消");
+                    }
+                    continue;
+                } finally {
+                    streaming = 0;
+                }
+                guard();
+                usage(reply.usage);
+                try {
+                    if (reply.calls.isEmpty()) {
+                        if (reply.content == null || reply.content.trim().isEmpty()) throw new Invalid();
+                        T result = decoder.decode(reply.content);
+                        guard();
+                        return result;
+                    }
+                    if (!request.tools) throw new IllegalStateException("已达到工具预算，无法继续查询");
+                    round(reply.calls);
+                    state.correctionPending = false;
+                } catch (Invalid invalid) {
+                    if (state.corrected || state.requests >= limits.requests) throw invalid;
+                    state.corrected = state.correctionPending = true;
+                    emit("model.correct", "未采用无效回复，尝试修正一次");
+                }
+            }
+            throw new IllegalStateException("请求次数已达上限");
+        } finally {
+            finished = true;
+            cache.clear();
+            history.clear();
+            store.save(null);
+        }
+    }
+    private void round(List<Call> calls) {
+        if (calls.size() > limits.calls - state.calls)
+            throw new IllegalStateException("本轮查询超过剩余额度");
+        Set<String> batch = new HashSet<>();
+        for (Call call : calls) {
+            if (call.id == null || !call.id.matches("[A-Za-z0-9_-]{1,128}") || ids.contains(call.id)
+                    || !batch.add(call.id)) throw new Invalid();
+            tools.validate(call);
+        }
+        ids.addAll(batch);
+        state.rounds++;
+        state.calls += calls.size();
+        save();
+        List<String> results = new ArrayList<>(), summaries = new ArrayList<>();
+        for (Call call : calls) {
+            emit("tool.started", "限定查询 · " + call.name);
+            String key = call.name + "\n" + call.arguments;
+            boolean reuse = cache.containsKey(key);
+            guard();
+            Evidence evidence = reuse ? cache.get(key) : tools.read(call);
+            guard();
+            cache.put(key, evidence);
+            results.add(evidence.result);
+            summaries.add(evidence.conclusion);
+            emit("tool.finished", evidence.description + (reuse ? "（复用）" : ""));
+        }
+        history.add(new Exchange(freeze(calls), freeze(results)));
+        state.summaries.addAll(summaries);
+        state.completedRounds++;
+        save();
+    }
+    private void usage(Usage u) {
+        if (u == null) { emit("usage", "本次用量未知"); return; }
+        state.unknownUsage--;
+        state.promptTokens += u.prompt;
+        state.completionTokens += u.output;
+        if (u.hit != null) state.cacheHitTokens += u.hit;
+        if (u.miss != null) state.cacheMissTokens += u.miss;
+        emit("usage", "实际输入 " + u.prompt + " · 输出 " + u.output + " · 缓存命中 "
+                + (u.hit == null ? "未知" : u.hit) + " · 未命中 " + (u.miss == null ? "未知" : u.miss));
+    }
+}
