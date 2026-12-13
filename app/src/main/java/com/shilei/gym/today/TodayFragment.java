@@ -21,7 +21,6 @@ import com.shilei.gym.ui.TrainingPage;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
-
 public final class TodayFragment extends TrainingPage {
     private android.widget.TextView countdown;
     @Override public void onViewCreated(@NonNull View view,Bundle saved) {
@@ -171,7 +170,7 @@ public final class TodayFragment extends TrainingPage {
             Goal goal=Nutrients.goal(data,day,true);
             var row=line(box);
             label(row,"体重 · "+(current==null?"未记录":kg(current.value)+" kg"),17,true);
-            button(row,"身体记录",false,() -> Hub.measure(this,"体重"));
+            button(row,"身体记录",false,() -> Hub.measure(this,null));
             if (goal!=null && goal.weightGrams!=null)
                 label(box,"今日目标 "+kg(goal.weightGrams)+" kg",14,false);
             Body.Average mean=Body.average(data,day);
