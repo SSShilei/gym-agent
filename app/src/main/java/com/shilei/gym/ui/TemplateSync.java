@@ -5,7 +5,6 @@ import com.shilei.gym.data.Models.*;
 import com.shilei.gym.data.State;
 import com.shilei.gym.training.Planning;
 import com.shilei.gym.training.Training;
-import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -84,7 +83,8 @@ final class TemplateSync {
 
     static void show(TrainingPage page,String templateId) {
         State seen=page.data;
-        String today=LocalDate.now().toString();
+        PlanDate dates=PlanDate.now();
+        String today=dates.today().toString();
         List<Plan> days=seen.plans.stream().filter(p -> templateId.equals(p.templateId) && p.day.compareTo(today)>=0)
                 .sorted(Comparator.comparing(p -> p.day)).collect(Collectors.toList());
         if (days.isEmpty()) { page.toast("没有可同步的日期"); return; }
@@ -114,7 +114,8 @@ final class TemplateSync {
             if (selected.isEmpty()) throw new IllegalArgumentException("请先勾选日期");
             List<Plan> plans=new ArrayList<>(selected.values());
             page.confirm("确认同步 "+plans.size()+" 天？",String.join("、",selected.keySet()),"确认同步",() ->
-                    page.gym.write(seen,s -> apply(s,plans,LocalDate.now().toString()),done -> page.toast("所选计划已同步")));
+                    page.gym.write(seen,dates.guard(s -> apply(s,plans,today),plans.stream().map(p -> p.day).toArray(String[]::new)),
+                            done -> page.toast("所选计划已同步")));
         });
     }
 }

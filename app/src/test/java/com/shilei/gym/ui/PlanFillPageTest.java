@@ -62,8 +62,16 @@ public class PlanFillPageTest {
             assertTrue(activity.findViewById(R.id.week).performClick());
             waitFor(() -> find(root,"杠铃卧推\n")!=null);
             assertTrue(find(root,"杠铃卧推\n").performClick());
+            var initial=ShadowDialog.getLatestDialog();
+            var noChange=initial.getWindow().getDecorView();
+            long version=gym.state().getValue().version;
+            waitFor(() -> find(noChange,"确认当前 3 组")!=null);
+            assertTrue(find(noChange,"确认当前 3 组").performClick());
+            waitFor(() -> !initial.isShowing());
+            assertEquals(version,gym.state().getValue().version);
+            assertEquals(7,(int)gym.state().getValue().plan(date).entries.get(0).sets.get(1).count);
+            assertTrue(find(root,"杠铃卧推\n").performClick());
             View sheet=ShadowDialog.getLatestDialog().getWindow().getDecorView();
-            waitFor(() -> find(sheet,"一键填充 3 个工作组")!=null);
             assertTrue(find(sheet,"120 秒").performClick());
             assertTrue(find(sheet,"120 秒").isSelected());
             assertNotNull(find(sheet,"仅修改休息"));

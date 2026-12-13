@@ -205,12 +205,14 @@ public final class WeekFragment extends TrainingPage {
 
     private void addExercise(String key) {
         State seen=data;
-        Consumer<Entry> append=entry -> gym.write(seen,s -> {
+        PlanDate dates=PlanDate.now();
+        dates.check(Clock.systemDefaultZone(),key);
+        Consumer<Entry> append=entry -> gym.write(seen,dates.guard(s -> {
             Plan p=Training.editPlan(s,key);
             p.entries.add(entry);
             p.source="manual";
             Training.applyPlan(s,p);
-        },s -> toast("已添加 "+entry.name));
+        },key),s -> toast("已添加 "+entry.name));
         Editor.picker(this,"添加动作",e -> Editor.configure(this,e,"加入计划",append),null);
     }
 
@@ -310,14 +312,13 @@ public final class WeekFragment extends TrainingPage {
 
     private void copyFuture(Plan source) {
         State before=data;
-        String today=LocalDate.now().toString();
+        PlanDate dates=PlanDate.now();
+        String today=dates.today().toString();
         Plan copy=PlanFill.copyToday(before,source,today);
         confirm("复制到今天？",source.day+" → "+today+"\n"+description(before,today)+" → "+
                 source.entries.size()+" 个动作 · "+duration(before,copy)+"\n覆盖今天原安排，保留未来计划与轮换队列。","确认复制",() ->
-                gym.write(before,s -> {
-                    if (!today.equals(LocalDate.now().toString())) throw new IllegalArgumentException("日期已变化，请重新确认");
-                    Training.applyPlan(s,PlanFill.copyToday(s,source,today));
-                },s -> { if(page!=null) select(LocalDate.parse(today)); }));
+                gym.write(before,dates.guard(s -> Training.applyPlan(s,PlanFill.copyToday(s,source,today)),
+                        source.day,today),s -> { if(page!=null) select(LocalDate.parse(today)); }));
     }
 
     private static int groups(Entry e) {
@@ -351,8 +352,8 @@ public final class WeekFragment extends TrainingPage {
             actions.put("设为休息",() -> change(key,key,s -> Planning.rest(s,key)));
             if(Planning.resting(data,key)) actions.put("取消休息例外",() ->
                     change(key,key,s -> s.restDays.removeIf(d -> d.day.equals(key))));
-            actions.put("交换两天",() -> datePicker(other -> change(key,other,s -> Planning.swap(s,key,other))));
-            actions.put("顺延一天，选择空白终点",() -> datePicker(other -> change(key,other,s -> Planning.shift(s,key,other))));
+            actions.put("交换两天",() -> futurePicker(other -> change(key,other,s -> Planning.swap(s,key,other))));
+            actions.put("顺延一天，选择空白终点",() -> futurePicker(other -> change(key,other,s -> Planning.shift(s,key,other))));
         }
         actions.put("周期排课与轮换",() -> ScheduleUi.show(this,LocalDate.parse(key).with(DayOfWeek.MONDAY).toString()));
         actions.put("同步模板",this::showTemplates);
@@ -360,9 +361,11 @@ public final class WeekFragment extends TrainingPage {
         actions.put("场地与器械",() -> go(R.id.settings,null,null));
         actions.put("复制上次",() -> {
             State seen=data;
+            PlanDate dates=PlanDate.now();
+            dates.check(Clock.systemDefaultZone(),key);
             Plan copied=Training.copyLast(seen,key);
             confirm("复制上次训练目标？",description(seen,key)+" → "+copied.entries.size()+" 个动作 · "+duration(seen,copied),
-                    "确认复制",() -> gym.write(seen,s -> Training.applyPlan(s,copied)));
+                    "确认复制",() -> gym.write(seen,dates.guard(s -> Training.applyPlan(s,copied),key)));
         });
         if(completed!=null) actions.put("查看实绩",() -> go(R.id.report,key,completed.id));
         PlanSheet.options(this,Planning.locked(data,key)?"已开练，调课锁定":"计划操作",actions);
@@ -374,11 +377,24 @@ public final class WeekFragment extends TrainingPage {
         return (p.title==null?"计划":p.title)+" · "+p.entries.stream().map(e -> e.name).collect(Collectors.joining("、"));
     }
 
+    private void futurePicker(Consumer<String> selected) {
+        LocalDate d=LocalDate.parse(day);
+        var picker=track(new android.app.DatePickerDialog(requireContext(),
+                (view,y,m,date) -> selected.accept(LocalDate.of(y,m+1,date).toString()),
+                d.getYear(),d.getMonthValue()-1,d.getDayOfMonth()));
+        ZoneId zone=ZoneId.systemDefault();
+        picker.getDatePicker().setMinDate(LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli());
+        picker.show();
+    }
+
     private void change(String first,String last,Consumer<State> apply) {
         State before=data;
         if(Math.abs(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(first),LocalDate.parse(last)))>366) {
             toast("一次最多调整一年"); return;
         }
+        PlanDate dates=PlanDate.now();
+        try { dates.check(Clock.systemDefaultZone(),first,last); }
+        catch (IllegalArgumentException invalid) { toast(invalid.getMessage()); return; }
         State after=new State();
         var json=new com.google.gson.Gson();
         for (Plan p:before.plans) after.plans.add(json.fromJson(json.toJson(p),Plan.class));
@@ -395,12 +411,13 @@ public final class WeekFragment extends TrainingPage {
             if (!old.equals(next) || date.equals(first) || date.equals(last))
                 diff.append(date).append("\n").append(old).append(" → ").append(next).append("\n\n");
         }
-        confirm("确认调整日程？",diff+"不修改长期排课规则。","确认调整",() -> gym.write(before,apply));
+        confirm("确认调整日程？",diff+"不修改长期排课规则。","确认调整",() -> gym.write(before,dates.guard(apply,first,last)));
     }
 
     static void preview(TrainingPage page,Plan plan) {
         State seen=page.data;
-        if (plan.day.compareTo(LocalDate.now().toString())<0) { page.toast("过去的日期只读"); return; }
+        PlanDate dates=PlanDate.now();
+        if (LocalDate.parse(plan.day).isBefore(dates.today())) { page.toast("过去的日期只读"); return; }
         if (Planning.locked(seen,plan.day)) { page.toast("该日已开练，不能覆盖"); return; }
         try { Training.validatePlan(seen,plan); }
         catch (IllegalArgumentException conflict) {
@@ -411,7 +428,7 @@ public final class WeekFragment extends TrainingPage {
         StringBuilder diff=new StringBuilder(description(seen,plan.day)+" → "+plan.title+"\n"+duration(seen,plan));
         for (Entry e:plan.entries) diff.append("\n").append(e.name).append("  ·  ").append(groups(e)).append(" 组");
         page.confirm(plan.day+" · 核对安排",diff.toString(),"确认排课",() ->
-                page.gym.write(seen,s -> Training.applyPlan(s,plan),saved -> page.toast("已安排 "+plan.day)));
+                page.gym.write(seen,dates.guard(s -> Training.applyPlan(s,plan),plan.day),saved -> page.toast("已安排 "+plan.day)));
     }
 
     private void templates() {
