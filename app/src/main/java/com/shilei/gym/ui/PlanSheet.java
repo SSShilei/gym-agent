@@ -56,7 +56,11 @@ final class PlanSheet {
         GradientDrawable background=WeekStrip.round(c,0,c.getColor(R.color.card_surface));
         float r=page.dp(28);
         background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        surface.setBackground(background);
+        // Material applies its tonal surface when the behavior first attaches.
+        // Paint the content too, so light and night palettes match the plan cards.
+        root.setBackground(background);
+        sheet.setOnShowListener(dialog -> surface.setBackground(
+                background.getConstantState().newDrawable().mutate()));
         if (sheet.getWindow()!=null)
             sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
@@ -89,7 +93,7 @@ final class PlanSheet {
     static void options(TrainingPage page,String title,Map<String,Runnable> actions) {
         var ui=new PlanSheet(page,title);
         actions.forEach((name,action) -> {
-            var b=chip(page,ui.box,name,R.color.fog,R.drawable.v22_chevron,() -> {
+            var b=chip(page,ui.box,name,R.color.fog,0,() -> {
                 ui.sheet.dismiss();
                 action.run();
             });
@@ -99,6 +103,9 @@ final class PlanSheet {
             b.setPadding(page.dp(14),page.dp(8),page.dp(10),page.dp(8));
             b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             b.setIconGravity(MaterialButton.ICON_GRAVITY_END);
+            b.setIconResource(R.drawable.v22_chevron);
+            b.setIconSize(page.dp(18));
+            b.setIconTint(ColorStateList.valueOf(page.requireContext().getColor(R.color.v22_nav)));
         });
         ui.show();
     }
