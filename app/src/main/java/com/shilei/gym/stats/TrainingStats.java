@@ -121,7 +121,7 @@ public final class TrainingStats {
         return !r.warmup && r.status == Status.DONE && r.actualCount != null && r.actualCount > 0;
     }
 
-    private static List<String> helpers(String id) {
+    static List<String> helpers(String id) {
         return switch (id) {
             case "bench-press","incline-bench","dumbbell-bench","incline-dumbbell","push-up","chest-press","dip"
                     -> Arrays.asList("肩部","手臂");
@@ -181,6 +181,11 @@ public final class TrainingStats {
     }
 
     public static Report report(State state, Range range, String asOf) {
+        return report(state,range,asOf,null);
+    }
+
+    /** Restrict every historical contribution by session identity, not merely its date. */
+    static Report report(State state, Range range, String asOf, Set<String> included) {
         Report result = new Report();
         Map<String,String> muscles = new HashMap<>();
         for (Exercise x : Training.exercises(state)) muscles.put(x.id, x.muscle);
@@ -207,6 +212,7 @@ public final class TrainingStats {
         Set<String> days = new HashSet<>(), completed = new HashSet<>();
         Map<RecordKey, Best> personal = new HashMap<>();
         for (Session w : history) {
+            if (included != null && !included.contains(w.id)) continue;
             boolean inRange = range.contains(w.day);
             Map<RecordKey, Best> best = new LinkedHashMap<>();
             Map<Key,Sample> points = new LinkedHashMap<>();
