@@ -13,6 +13,7 @@ public final class LocalPanels {
     public static final String REQUEST = "local.panel";
     public static void duration(Fragment page, String day) { open(page, "duration", day, null); }
     public static void suggestions(Fragment page, String day) { open(page, "suggestions", day, null); }
+    public static void receipt(Fragment page, String commitId) { open(page, "receipt", null, commitId); }
     public static void evidence(Fragment page, String workoutId) { open(page, "evidence", null, workoutId); }
 
     private static void open(Fragment page, String kind, String day, String id) {
