@@ -84,6 +84,7 @@ public class HistoryPageTest {
             panel.showNow(activity.getSupportFragmentManager(),"local-evidence");
             root=panel.requireView();
             visible("指定场次 · "+day);
+            assertTrue(visible("杠铃卧推 76.0 基线，查看估算依据").performClick());
             assertTrue(visible(day+" · 76.0 kg").performClick());
             visible("动作 1 · 第 1 组 · 60 kg × 8 次");
             assertEquals(before.version,gym.state().getValue().version);
@@ -91,6 +92,34 @@ public class HistoryPageTest {
             visible("相关记录已变更");
             assertNull(find(root,"动作 1 · 第 1 组"));
             assertNull(find(root,"查看该场实绩"));
+        }
+    }
+
+    @Test public void localPeriodAndWeekSelectionRecomputeWithoutWriting() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity=controller.get();
+            GymViewModel gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor("load",() -> gym.state().getValue()!=null);
+            State state=gym.state().getValue();
+            android.os.Bundle args=new android.os.Bundle();
+            args.putString("dataset",state.dataset);
+            args.putLong("version",state.version);
+            EvidenceSheet panel=new EvidenceSheet();
+            panel.setArguments(args);
+            panel.showNow(activity.getSupportFragmentManager(),"local-evidence");
+            root=panel.requireView();
+            assertTrue(visible("近四周").isSelected());
+            assertTrue(((View)visible("第 4 周").getParent()).performClick());
+            waitFor("week selected",() -> {
+                View week=find(root,"第 4 周");
+                return week!=null && ((View)week.getParent()).isSelected();
+            });
+            assertTrue(visible("近 7 天").performClick());
+            waitFor("week bars hidden",() -> find(root,"每周工作组")==null);
+            assertTrue(visible("近 7 天").isSelected());
+            assertTrue(visible("近四周").performClick());
+            visible("每周工作组");
+            assertEquals(state.version,gym.state().getValue().version);
         }
     }
 
