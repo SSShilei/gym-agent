@@ -154,9 +154,9 @@ public class CoachDeviceTest {
             scenario=ActivityScenario.launch(MainActivity.class);
             waitUntil("fixture",a->state(a)!=null && s.dataset.equals(state(a).dataset));
             scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
-            view("安排一周",false,false);
+            view("今天想怎么练",false,false);
             capture("coach-welcome");
-            view("安排一周",false,true);
+            view("AI 排课",false,true);
             view("增肌",true,false);
             capture("coach-question");
             view("增肌",true,true);
@@ -182,7 +182,7 @@ public class CoachDeviceTest {
             view("✓ 已导入",false,false);
             capture("coach-receipt");
             assertEquals(2,repo.read().plans.size());
-            view("新建",false,true);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_new).performClick()));
             view("今天想怎么练",false,false);
             // Synthetic transport uses the production stream assembler, never a model key.
             var stream=new com.shilei.gym.coach.ReviewFixture();
