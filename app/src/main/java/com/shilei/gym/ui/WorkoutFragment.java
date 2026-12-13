@@ -589,7 +589,7 @@ public final class WorkoutFragment extends TrainingPage {
                 if (title.equals(e.name) && count(e,Status.SKIPPED)==0) skipped.setVisibility(View.GONE);
                 summary.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,
                         skipped.getVisibility()==View.VISIBLE?R.drawable.workout_up:R.drawable.workout_down,0);
-                summary.setCompoundDrawableTintList(summary.getTextColors());
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(summary,summary.getTextColors());
                 line.setMinimumHeight(dp(48));
                 line.setContentDescription(title+" · "+summary.getText()+" · 查看待跳过的组");
                 line.setOnClickListener(v -> {
@@ -764,6 +764,7 @@ public final class WorkoutFragment extends TrainingPage {
         page.restRing.setIndicatorSize(dp(narrow?42:compactWidth()?58:70));
         page.rest.setClipToOutline(true);
         page.clock.setTextSize(narrow?27:compactWidth()?36:42);
+        page.clock.setTypeface(Typeface.create("sans-serif-black",Typeface.NORMAL));
         page.restSound.setTextSize(11);
         page.restSound.setMinWidth(dp(48));
         tint(page.restSound,R.color.workout_adjust,android.R.color.white);
@@ -829,7 +830,7 @@ public final class WorkoutFragment extends TrainingPage {
         input.setTextSize(compactWidth()?28:32);
         input.setIncludeFontPadding(false);
         input.setPadding(0,0,0,0);
-        input.setTypeface(Typeface.DEFAULT_BOLD);
+        input.setTypeface(Typeface.create("sans-serif-black",Typeface.NORMAL));
         input.setTextColor(color(R.color.ink));
         input.setSaveEnabled(false);
         input.setSelectAllOnFocus(true);
@@ -1078,7 +1079,7 @@ public final class WorkoutFragment extends TrainingPage {
             toggle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             toggle.setPadding(dp(16),dp(6),dp(14),dp(6));
             toggle.setTextSize(14);
-            tint(toggle,R.color.card_surface,R.color.ink);
+            tint(toggle,waiting?R.color.fog:R.color.card_surface,R.color.ink);
             toggle.setCornerRadius(dp(20));
             gap(toggle,6);
         } else {
