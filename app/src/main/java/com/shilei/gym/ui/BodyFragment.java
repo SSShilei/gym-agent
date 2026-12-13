@@ -139,9 +139,10 @@ public final class BodyFragment extends HealthPage {
         TextView label = caption(title,"今日" + metric,16,color(R.color.ink));
         label.setTypeface(Typeface.DEFAULT_BOLD);
         flex(label);
-        if ("体重".equals(metric)) {
-            Goal goal = Nutrients.goal(state, today, true);
-            String target = goal == null ? "设置目标" : "目标 " + kg(goal.weightGrams) + " kg";
+        if ("体重".equals(metric) || "腰围".equals(metric)) {
+            Goal goal = effectiveGoal(state,today,metric);
+            String target = goal == null ? "设置目标" : "目标 " +
+                    goalAmount(goal,metric).stripTrailingZeros().toPlainString()+" "+Body.unit(metric);
             TextView editGoal = caption(title, target + " ›",14,dark() ? color(R.color.pine) : 0xff285bd1);
             editGoal.setGravity(android.view.Gravity.CENTER_VERTICAL);
             editGoal.setTypeface(Typeface.DEFAULT_BOLD);
@@ -181,7 +182,7 @@ public final class BodyFragment extends HealthPage {
             TrendChart chart = new TrendChart(points, state, from, until);
             box.addView(chart,-1,dp(152));
             if (extended) caption(box, from + " 至 " + until +
-                    (chart.targets.isEmpty() ? "" : "\n虚线为当时体重目标"), 14, color(R.color.muted));
+                    (chart.targets.isEmpty() ? "" : "\n虚线为当时"+metric+"目标"), 14, color(R.color.muted));
         }
         divider(box,10);
         if (week.isEmpty()) caption(box, "最近 7 天无有效记录，可补录往日测量。", 14, color(R.color.muted));
@@ -293,17 +294,26 @@ public final class BodyFragment extends HealthPage {
         });
     }
 
+    private static Goal effectiveGoal(State state,String day,String key) {
+        return "体重".equals(key)?Nutrients.goal(state,day,true):Nutrients.waistGoal(state,day);
+    }
+    private static BigDecimal goalAmount(Goal goal,String key) {
+        return "体重".equals(key)?BigDecimal.valueOf(goal.weightGrams,3):BigDecimal.valueOf(goal.waistMillimeters,1);
+    }
     private void goal(State seen, String day) {
+        final String key=metric;
         Sheet form = new Sheet();
-        Goal original = Nutrients.goal(seen, day, true);
-        EditText weight = form.amount("目标体重 kg", original == null ? null : BigDecimal.valueOf(original.weightGrams, 3));
+        Goal original = effectiveGoal(seen,day,key);
+        EditText amount = form.amount("目标"+key+" "+Body.unit(key), original==null?null:goalAmount(original,key));
         var dateButton = action(day, null);
         dateButton.setOnClickListener(v -> date(dateButton.getText().toString(), dateButton::setText));
         form.fields.addView(dateButton, -1, -2);
-        form.open("修改体重目标", "保存", () -> {
+        form.open("修改"+key+"目标", "保存", () -> {
             Goal target = new Goal();
             target.day = dateButton.getText().toString();
-            target.weightGrams = Body.create("体重", target.day, number(weight), System.currentTimeMillis()).value;
+            int result=Body.create(key,target.day,number(amount),System.currentTimeMillis()).value;
+            if ("体重".equals(key)) target.weightGrams=result;
+            else target.waistMillimeters=result;
             gym.write(seen, s -> Nutrients.saveGoal(s, target));
         });
     }
@@ -419,6 +429,13 @@ public final class BodyFragment extends HealthPage {
         });
     }
 
+    // A goal starts halfway between adjacent date ticks. Keep the last day's segment visible.
+    static float goalBoundary(long day, long from, long to) {
+        if (day <= from) return 0f;
+        if (day > to) return 1f;
+        return (day - from - 0.5f) / (to - from);
+    }
+
     private final class TrendChart extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final List<Measurement> points;
@@ -448,16 +465,19 @@ public final class BodyFragment extends HealthPage {
                 bottom = Math.min(bottom, m.value);
             }
             for (int i=0;i<ticks.length;i++) ticks[i] = String.valueOf(LocalDate.ofEpochDay(from+i).getDayOfMonth());
-            if (extended && "体重".equals(metric)) {
-                Goal initial = Nutrients.goal(state, startDay, true);
-                if (initial != null) targets.put(from, initial.weightGrams);
-                for (Goal g : state.goals) if (g.weightGrams != null) {
+            if (extended && ("体重".equals(metric) || "腰围".equals(metric))) {
+                Goal initial = effectiveGoal(state,startDay,metric);
+                boolean weight="体重".equals(metric);
+                if (initial!=null) targets.put(from,weight?initial.weightGrams:initial.waistMillimeters);
+                for (Goal g : state.goals) {
+                    Integer value=weight?g.weightGrams:g.waistMillimeters;
+                    if(value==null) continue;
                     long at = LocalDate.parse(g.day).toEpochDay();
-                    if (at > from && at <= to) targets.put(at, g.weightGrams);
+                    if (at > from && at <= to) targets.put(at,value);
                 }
-                for (int grams : targets.values()) {
-                    top = Math.max(top, grams);
-                    bottom = Math.min(bottom, grams);
+                for (int target : targets.values()) {
+                    top = Math.max(top, target);
+                    bottom = Math.min(bottom, target);
                 }
             }
             StringBuilder description = new StringBuilder("最低 " + value(low) + "，最高 " + value(high));
@@ -482,10 +502,11 @@ public final class BodyFragment extends HealthPage {
                 paint.setPathEffect(goalLine);
                 for (var entry : targets.entrySet()) {
                     Long until = targets.higherKey(entry.getKey());
-                    float left = dp(10) + (entry.getKey() - from) * width / span;
-                    float right = dp(10) + (until == null ? width : (until - from) * width / span);
+                    float left = dp(10) + goalBoundary(entry.getKey(),from,to) * width;
+                    float right = dp(10) + (until == null ? 1f : goalBoundary(until,from,to)) * width;
                     float y = dp(21) + (top == bottom ? height / 2 : (top - entry.getValue()) * height / range);
-                    canvas.drawLine(left, y, right, y, paint);
+                    if (right - left < dp(4)) canvas.drawCircle((left + right) / 2, y, dp(2), paint);
+                    else canvas.drawLine(left, y, right, y, paint);
                 }
                 paint.setPathEffect(null);
             }

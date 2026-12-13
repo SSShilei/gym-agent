@@ -12,7 +12,7 @@ $pairs = [ordered]@{
   'coach-decision'='decision'; 'coach-report'='report'; 'evidence'='evidence'
   'training-collapsed'='training-collapsed'; 'training-expanded'='training-expanded'
   'rest-normal'='rest-normal'; 'rest-ten'='last-ten'; 'finish-review'='finish-review'
-  'history'='history'; 'body'='body'; 'diary'='diary'
+  'history'='history'; 'body'='body'; 'waist'='health-waist'; 'diary'='diary'
 }
 $font = [Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold)
 try {

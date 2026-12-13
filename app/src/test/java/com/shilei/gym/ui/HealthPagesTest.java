@@ -44,6 +44,34 @@ public class HealthPagesTest {
         db.close();
     }
 
+    @Test public void finalMeasurementDayHasItsOwnGoalSegment() {
+        assertEquals(0f,BodyFragment.goalBoundary(10,10,10),0f);
+        assertEquals(0.5f,BodyFragment.goalBoundary(11,10,11),0f);
+        assertEquals(0.75f,BodyFragment.goalBoundary(12,10,12),0f);
+        assertEquals(1f,BodyFragment.goalBoundary(13,10,12),0f);
+    }
+
+    @Test public void waistGoalSheetSavesCentimetersWithoutChangingWeight() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            host(activity).getNavController().navigate(R.id.body);
+            View root = activity.getWindow().getDecorView();
+            await(() -> find(root, "腰围") != null);
+            find(root,"腰围").performClick();
+            await(() -> find(root,"＋  记录今天的腰围") != null);
+            find(root,"设置目标 ›").performClick();
+            View sheet = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            firstInput(sheet).setText("80.5");
+            find(sheet,"保存").performClick();
+            await(() -> find(root,"目标 80.5 cm ›") != null);
+            assertEquals(Integer.valueOf(805),gym.state().getValue().goals.get(0).waistMillimeters);
+            find(root,"体重").performClick();
+            await(() -> find(root,"设置目标 ›") != null);
+        }
+    }
+
     @Test public void manualMeasurementPersistsAndShowsTrend() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();

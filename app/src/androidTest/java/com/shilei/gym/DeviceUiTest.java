@@ -208,11 +208,16 @@ public class DeviceUiTest {
                 LocalDate d=date.minusDays(i);
                 long at=d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
                 Body.save(s,Body.create("体重",d.toString(),BigDecimal.valueOf(new int[]{725,728,726,728,731,729,731}[i],1),at));
+                Body.save(s,Body.create("腰围",d.toString(),BigDecimal.valueOf(825+i,1),at));
             }
             var weight=new Models.Goal();
             weight.day=date.minusDays(5).toString();
             weight.weightGrams=70000;
             Nutrients.saveGoal(s,weight);
+            var waist=new Models.Goal();
+            waist.day=weight.day;
+            waist.waistMillimeters=800;
+            Nutrients.saveGoal(s,waist);
             var goal=new Models.Goal();
             goal.day=date.toString();
             goal.kcal=BigDecimal.valueOf(2200);
@@ -329,6 +334,9 @@ public class DeviceUiTest {
         capture("history");
         tab(R.id.body);
         capture("body");
+        click("腰围");
+        await("waist",a->locate(a.findViewById(android.R.id.content),"目标 80 cm ›")!=null);
+        capture("waist");
         tab(R.id.today);
         scrollClick("饮食");
         destination(R.id.diary);

@@ -13,6 +13,7 @@ import com.shilei.gym.backup.BackupCodec;
 import com.shilei.gym.body.Body;
 import com.shilei.gym.data.*;
 import com.shilei.gym.nutrition.Nutrition;
+import com.shilei.gym.nutrition.Nutrients;
 import com.shilei.gym.training.*;
 import java.io.*;
 import java.math.BigDecimal;
@@ -41,6 +42,44 @@ public class V2MigrationTest {
     private void save(SQLiteDatabase old, String kind, Item item, String date, String slot) {
         old.execSQL("INSERT INTO records VALUES (?,?,?,?,?)",
                 new Object[]{kind, item.id, new Gson().toJson(item), date, slot});
+    }
+
+    @Test public void optionalWaistTargetKeepsExistingGoalTimelinesAcrossUpgradeAndRestore() throws Exception {
+        GymRepository repo=open();
+        State original=repo.write(repo.read(),s -> {
+            Goal weight=new Goal();
+            weight.day=day;
+            weight.weightGrams=70000;
+            Nutrients.saveGoal(s,weight);
+            Goal food=new Goal();
+            food.day=day;
+            food.kcal=BigDecimal.valueOf(2200);
+            Nutrients.saveGoal(s,food);
+        });
+        State legacy=BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(original)));
+        assertNull(Nutrients.waistGoal(legacy,day));
+        State edited=repo.write(original,s -> {
+            Goal waist=new Goal();
+            waist.day=day;
+            waist.waistMillimeters=810;
+            Nutrients.saveGoal(s,waist);
+            waist.waistMillimeters=805;
+            Nutrients.saveGoal(s,waist);
+            waist.day="2026-05-03";
+            waist.waistMillimeters=800;
+            Nutrients.saveGoal(s,waist);
+            waist.weightGrams=69000;
+            assertThrows(IllegalArgumentException.class,()->Nutrients.saveGoal(s,waist));
+        });
+        assertEquals(4,edited.goals.size());
+        db.close();
+        repo=open();
+        State kept=repo.read();
+        State imported=repo.replace(kept,BackupCodec.decode(new ByteArrayInputStream(BackupCodec.encode(kept))));
+        assertEquals(805,(int)Nutrients.waistGoal(imported,day).waistMillimeters);
+        assertEquals(800,(int)Nutrients.waistGoal(imported,"2026-05-04").waistMillimeters);
+        assertEquals(70000,(int)Nutrients.goal(imported,day,true).weightGrams);
+        assertEquals(2200,Nutrients.goal(imported,day,false).kcal.intValueExact());
     }
 
     @Test public void upgradeFromExportedSchemaRetainsActiveAndPrivateBusinessData() {

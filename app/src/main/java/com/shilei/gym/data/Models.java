@@ -152,6 +152,7 @@ public final class Models {
     public static final class Goal extends Item {
         public String day;
         public Integer weightGrams;
+        public Integer waistMillimeters;
         public BigDecimal kcal, protein, carbs, fat;
     }
 

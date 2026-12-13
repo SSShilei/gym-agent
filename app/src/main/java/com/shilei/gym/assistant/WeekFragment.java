@@ -1097,7 +1097,7 @@ public final class WeekFragment extends ToolsFragment {
         }));
         if(fixed!=null) {
             boolean pure=rest==0 && replaced==0 && moved==0;
-            if(pure)apply.setText("确认新增 "+added+" 天");
+            if(pure)apply.setText(getString(R.string.v22_confirm_added,added));
             apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(pure?R.color.lime:R.color.coach22_primary)));
             apply.setTextColor(pure?requireContext().getColor(R.color.ink):android.graphics.Color.WHITE);
             apply.setMinHeight(dp(58));

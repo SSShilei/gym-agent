@@ -124,9 +124,20 @@ public final class Nutrients {
 
     /** Body goals and nutrition goals have separate timelines, even when sharing an effective date. */
     public static Goal goal(State state, String day, boolean weight) {
+        return effective(state,day,weight?Timeline.WEIGHT:Timeline.NUTRITION);
+    }
+    private enum Timeline { WEIGHT, WAIST, NUTRITION }
+    private static Timeline kind(Goal goal) {
+        if (goal.waistMillimeters!=null) return Timeline.WAIST;
+        return goal.weightGrams!=null ? Timeline.WEIGHT : Timeline.NUTRITION;
+    }
+    public static Goal waistGoal(State state,String day) {
+        return effective(state,day,Timeline.WAIST);
+    }
+    private static Goal effective(State state,String day,Timeline timeline) {
         Goal last = null;
         for (Goal g : state.goals) {
-            if ((g.weightGrams != null) != weight || g.day.compareTo(day) > 0) continue;
+            if (kind(g)!=timeline || g.day.compareTo(day)>0) continue;
             if (last == null || last.day.compareTo(g.day) < 0) last = g;
         }
         return last;
@@ -137,11 +148,12 @@ public final class Nutrients {
         Goal next = new Goal();
         next.day = input.day;
         next.weightGrams = input.weightGrams;
+        next.waistMillimeters = input.waistMillimeters;
         next.kcal = input.kcal;
         next.protein = input.protein;
         next.carbs = input.carbs;
         next.fat = input.fat;
-        Goal old = goal(state, input.day, input.weightGrams != null);
+        Goal old = effective(state,input.day,kind(input));
         if (old != null && old.day.equals(input.day)) {
             next.id = old.id;
             next.revision = old.revision + 1;
@@ -160,6 +172,11 @@ public final class Nutrients {
             Nutrition.checkNumber(m.target(g), false);
             nutrients |= m.target(g) != null;
         }
+        if (g.waistMillimeters!=null) {
+            if (g.weightGrams!=null || nutrients || g.waistMillimeters<=0 || g.waistMillimeters>10_000)
+                throw new IllegalArgumentException("腰围目标应单独填写，请检查数值范围");
+            return;
+        }
         if (g.weightGrams == null && !nutrients) throw new IllegalArgumentException("至少填写一项目标");
         if (g.weightGrams != null && (nutrients || g.weightGrams <= 0 || g.weightGrams > 1_000_000))
             throw new IllegalArgumentException("体重目标应单独填写并大于零");
@@ -169,7 +186,7 @@ public final class Nutrients {
         Set<String> timeline = new HashSet<>();
         for (Goal goal : state.goals) {
             validate(goal);
-            if (!timeline.add(goal.day + "/" + (goal.weightGrams != null)))
+            if (!timeline.add(goal.day + "/" + kind(goal)))
                 throw new IllegalArgumentException("目标生效日重复");
         }
     }
