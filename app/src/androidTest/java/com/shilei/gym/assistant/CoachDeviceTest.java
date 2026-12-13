@@ -58,8 +58,15 @@ public class CoachDeviceTest {
         AtomicReference<Bitmap> screenshot = new AtomicReference<>();
         AtomicInteger status = new AtomicInteger(-1);
         scenario.onActivity(a -> {
-            Window window = name.equals("coach-question") || name.equals("coach-edit") || name.equals("coach-confirm")
-                    ? panel(a).getWindow() : name.equals("coach-choice") ? decision(a).getWindow() : a.getWindow();
+            Window window = switch(name) {
+                case "coach-question","coach-edit","coach-confirm","coach-history-resume" -> panel(a).getWindow();
+                case "coach-choice","coach-choice-empty","coach-expired" -> decision(a).getWindow();
+                case "coach-week-drill","coach-week-details","coach-review-seven" -> evidence(a).getWindow();
+                case "coach-history" -> history(a).getWindow();
+                case "coach-reopened-decision" -> receipt(a).getWindow();
+                case "coach-future-decision","coach-future-selection" -> decision(a).getWindow();
+                default -> a.getWindow();
+            };
             View root = window.getDecorView();
             Bitmap pixels = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
             screenshot.set(pixels);
@@ -168,6 +175,36 @@ public class CoachDeviceTest {
         var sheet=a.getSupportFragmentManager().findFragmentByTag("panel.suggestions");
         return sheet instanceof androidx.fragment.app.DialogFragment f ? f.getDialog() : null;
     }
+    private static android.app.Dialog receipt(MainActivity a) {
+        var sheet=a.getSupportFragmentManager().findFragmentByTag("panel.receipt");
+        return sheet instanceof androidx.fragment.app.DialogFragment f && f.isResumed()?f.getDialog():null;
+    }
+    private static android.app.Dialog evidence(MainActivity a) {
+        var sheet=a.getSupportFragmentManager().findFragmentByTag("review-drill");
+        return sheet instanceof androidx.fragment.app.DialogFragment f && f.isResumed() ? f.getDialog() : null;
+    }
+    private static android.app.Dialog history(MainActivity a) {
+        var coach=root(a);
+        if(coach==null)return null;
+        try {
+            Field field=CoachFragment.class.getDeclaredField("menu");
+            field.setAccessible(true);
+            return (android.app.Dialog)field.get(coach);
+        } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
+    }
+    private static View content(android.app.Dialog dialog) {
+        return dialog==null || !dialog.isShowing()?null:dialog.getWindow().getDecorView();
+    }
+    private static boolean pressIn(View root,String prefix) {
+        TextView node=match(root,prefix);
+        if(node==null || !node.isLaidOut())return false;
+        View target=node;
+        while(!target.isClickable() && target!=root && target.getParent() instanceof View parent)
+            target=parent;
+        if(!target.isEnabled() || !target.isClickable())return false;
+        target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),target.getHeight()),true);
+        return target.performClick();
+    }
     private void local(String prefix,boolean press) {
         waitUntil(prefix,a->{
             var d=decision(a);
@@ -183,6 +220,163 @@ public class CoachDeviceTest {
                 return before!=box.isChecked();
             }
             return node.performClick();
+        });
+    }
+    @FunctionalInterface private interface Scene {
+        void run(GymDatabase database,GymRepository repository,State source) throws Exception;
+    }
+    private void withCoach(boolean populate,Scene scene) throws Exception {
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Field field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        Object previous=field.get(null);
+        GymDatabase db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        field.set(null,db);
+        try {
+            GymRepository repo=new GymRepository(db);
+            State seed=populate?data(repo):repo.read();
+            scenario=ActivityScenario.launch(MainActivity.class);
+            waitUntil("合成训练记录",a->state(a)!=null && seed.dataset.equals(state(a).dataset));
+            scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
+            view("今天想怎么练",false,false);
+            scene.run(db,repo,seed);
+        } finally {
+            try {if(scenario!=null)scenario.close();}
+            finally {field.set(null,previous);db.close();}
+        }
+    }
+
+    @Test public void suggestionsExpireAfterConcurrentEdit() throws Exception {
+        withCoach(true,(db,repo,seed)->{
+            String today=LocalDate.now().toString();
+            view("查看调整建议",false,true);
+            view("逐项选择",false,true);
+            local("应用已选 0 项",false);
+            scenario.onActivity(a->assertFalse(match(content(decision(a)),"应用已选").isEnabled()));
+            capture("coach-choice-empty");
+            local("1 · 杠铃卧推",true);
+            local("应用已选 1 项",false);
+            scenario.onActivity(a->assertTrue(match(content(decision(a)),"应用已选").isEnabled()));
+            // An independent local editor changes the same plan while the old decision is open.
+            State updated=repo.write(seed,s->{
+                var plan=Training.editPlan(s,today);
+                plan.title="调整后的练胸日";
+                for(var row:plan.entries.get(0).sets)if(!row.warmup)row.restSeconds=120;
+                Training.applyPlan(s,plan);
+            });
+            scenario.onActivity(a->new ViewModelProvider(a).get(GymViewModel.class).refresh());
+            local("相关记录已变更",false);
+            scenario.onActivity(a->{
+                View dialog=content(decision(a));
+                assertNull(match(dialog,"应用已选"));
+                assertNull(match(dialog,"暂不采用"));
+                assertNotNull(match(dialog,"去计划页"));
+            });
+            capture("coach-expired");
+            State saved=repo.read();
+            assertEquals(updated.version,saved.version);
+            assertEquals(updated.plan(today).revision,saved.plan(today).revision);
+            assertEquals("调整后的练胸日",saved.plan(today).title);
+            assertTrue(saved.plan(today).entries.get(0).sets.stream().filter(r->!r.warmup)
+                    .allMatch(r->r.grams==60000 && r.restSeconds==120));
+            assertFalse(saved.local.stream().anyMatch(l->com.shilei.gym.training.LocalChanges.KIND.equals(l.kind)));
+        });
+    }
+
+    @Test public void reviewWeekChartAndExpandDetails() throws Exception {
+        withCoach(true,(db,repo,seed)->{
+            LocalDate today=LocalDate.now();
+            view("四周复盘",false,true);
+            waitUntil("点击第三周柱形",a->pressIn(a.getWindow().getDecorView(),"第 3 周"));
+            waitUntil("第三周仅含三场训练",a->match(content(evidence(a)),"查看 3 场训练明细")!=null);
+            scenario.onActivity(a->{
+                View box=content(evidence(a));
+                var selected=(View)match(box,"第 3 周").getParent();
+                assertTrue(selected.isSelected());
+                assertTrue(selected.getContentDescription().toString().contains(
+                        today.minusDays(13)+" 至 "+today.minusDays(7)+"，27 组"));
+                assertNull(match(box,today.minusDays(13)+" · "));
+            });
+            capture("coach-week-drill");
+            waitUntil("展开筛选后的训练明细",a->pressIn(content(evidence(a)),"查看 3 场训练明细"));
+            waitUntil("查看三场训练组次",a->{
+                View box=content(evidence(a));
+                var row=match(box,"杠铃卧推 · ");
+                if(row==null || !row.isLaidOut())return false;
+                assertTrue(row.getText().toString().contains("57.5"));
+                for(int offset:new int[]{13,10,8})assertNotNull(match(box,today.minusDays(offset)+" · "));
+                assertNull(match(box,today.minusDays(2)+" · "));
+                row.requestRectangleOnScreen(new android.graphics.Rect(0,0,row.getWidth(),row.getHeight()),true);
+                return row.getGlobalVisibleRect(new android.graphics.Rect());
+            });
+            capture("coach-week-details");
+            waitUntil("切换至近七天",a->pressIn(content(evidence(a)),"近 7 天"));
+            waitUntil("七天统计只有两场",a->match(content(evidence(a)),"查看 2 场训练明细")!=null);
+            scenario.onActivity(a->{
+                View box=content(evidence(a));
+                assertTrue(match(box,"近 7 天").isSelected());
+                assertNull(match(box,"每周工作组"));
+                assertNull(match(box,today.minusDays(13)+" · "));
+            });
+            capture("coach-review-seven");
+            waitUntil("切换回四周",a->pressIn(content(evidence(a)),"近四周"));
+            waitUntil("回到全部八场训练",a->match(content(evidence(a)),"查看 8 场训练明细")!=null);
+            assertEquals(seed.version,repo.read().version);
+        });
+    }
+
+    @Test public void historyResumeAndStopStream() throws Exception {
+        withCoach(false,(db,repo,seed)->{
+            var service=new WeekSessions(db,Clock.systemDefaultZone(),()->-1);
+            view("AI 排课",false,true);
+            view("增肌",true,true);
+            view(EXPERIENCE.prompt,true,false);
+            var saved=service.list(seed.dataset);
+            assertEquals(1,saved.size());
+            String id=saved.get(0).id();
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
+            waitUntil("收起问题",a->panel(a)==null);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_new).performClick()));
+            view("今天想怎么练",false,false);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_history).performClick()));
+            waitUntil("历史会话保留回答进度",a->{
+                var row=match(content(history(a)),"安排一周");
+                return row!=null && row.isLaidOut() && row.getText().toString().contains("第 3 题");
+            });
+            capture("coach-history");
+            waitUntil("从历史会话继续",a->pressIn(content(history(a)),"安排一周"));
+            view(EXPERIENCE.prompt,true,false);
+            scenario.onActivity(a->assertEquals(id,week(a).current().id()));
+            capture("coach-history-resume");
+            view("规律训练",true,true);
+            view(AVAILABILITY.prompt,true,false);
+            var resumed=service.open(seed.dataset,id);
+            assertEquals("增肌",resumed.survey().value(GOAL));
+            assertEquals("规律训练",resumed.survey().value(EXPERIENCE));
+            assertEquals(1,service.list(seed.dataset).size());
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
+            waitUntil("收起续答",a->panel(a)==null);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_new).performClick()));
+            view("今天想怎么练",false,false);
+            var stream=new com.shilei.gym.coach.ReviewFixture();
+            StringBuilder visible=new StringBuilder();
+            stream.frame("正在整理四周训练。",visible::append);
+            scenario.onActivity(a->new ViewModelProvider(a).get(CoachViewModel.class).screen.setValue(
+                    new CoachViewModel.Screen(null,true,visible.toString(),"正在接收复盘正文")));
+            view("正在整理四周训练",false,false);
+            scenario.onActivity(a->{
+                View stop=a.findViewById(R.id.coach22_send);
+                assertEquals("停止",stop.getContentDescription());
+                assertTrue(stop.performClick());
+            });
+            view("本次任务已取消",false,false);
+            scenario.onActivity(a->{
+                assertEquals("发送",a.findViewById(R.id.coach22_send).getContentDescription());
+                assertNull(match(a.getWindow().getDecorView(),"一键导入"));
+            });
+            capture("coach-stopped");
+            assertTrue(repo.read().plans.isEmpty());
+            assertEquals(resumed.revision(),service.open(seed.dataset,id).revision());
         });
     }
     @Test public void reportAndSelectiveDecisionInChat() throws Exception {
@@ -249,16 +443,26 @@ public class CoachDeviceTest {
             assertTrue(entries.get(0).sets.stream().filter(r->!r.warmup).allMatch(r->r.grams==62500));
             assertEquals(9,(int)entries.get(1).sets.get(0).count);
             assertEquals(15000,(int)entries.get(2).sets.get(0).grams);
+            view("查看决定",false,true);
+            waitUntil("已处理的三项建议",a->{
+                View details=content(receipt(a));
+                return match(details,"1 · 杠铃卧推 · 已采纳")!=null &&
+                        match(details,"2 · 俯卧撑 · 已采纳")!=null &&
+                        match(details,"3 · 绳索下压 · 未采用")!=null;
+            });
+            capture("coach-reopened-decision");
+            scenario.onActivity(a->assertNull(match(content(receipt(a)),"应用已选")));
+            waitUntil("从回执查看当前计划",a->pressIn(content(receipt(a)),"查看当前计划"));
+            view("开始训练 · 9 组",false,false);
+            assertEquals(saved.version,repo.read().version);
         } finally {
             if(scenario!=null)scenario.close();
             field.set(null,previous);
             db.close();
         }
     }
-    private void nextWeek() {
-        LocalDate monday=LocalDate.now().with(DayOfWeek.MONDAY);
-        view(monday.getMonthValue()+" 月 "+monday.getDayOfMonth()+" 日",false,true);
-        waitUntil("打开下一周",a->{
+    private void planOption(String prefix) {
+        waitUntil(prefix,a->{
             var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
             var page=host.getChildFragmentManager().getPrimaryNavigationFragment();
             if(!(page instanceof com.shilei.gym.ui.WeekFragment))return false;
@@ -267,13 +471,94 @@ public class CoachDeviceTest {
                 field.setAccessible(true);
                 for(Object value:(List<?>)field.get(page)) {
                     var dialog=(android.app.Dialog)value;
-                    TextView action=match(dialog.getWindow().getDecorView(),"下一周");
+                    TextView action=match(dialog.getWindow().getDecorView(),prefix);
                     if(action!=null && action.isLaidOut())return action.performClick();
                 }
             } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
             return false;
         });
+    }
+    private void nextWeek() {
+        LocalDate monday=LocalDate.now().with(DayOfWeek.MONDAY);
+        view(monday.getMonthValue()+" 月 "+monday.getDayOfMonth()+" 日",false,true);
+        planOption("下一周");
         view("下周 · ",false,false);
+    }
+    @Test public void todaySurveyImportAndReviewDecision() throws Exception {
+        withCoach(true,(db,repo,seed)->{
+            String monday=LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)).toString();
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.today).performClick()));
+            waitUntil("今天的周历",a->root(a)==null && a.findViewById(R.id.coach22_input)==null);
+            view("AI 排课",false,true);
+            view("增肌",true,true);
+            view("规律训练",true,true);
+            view(AVAILABILITY.prompt,true,false);
+            view("确定 · 已选",true,true);
+            view("保存时长",true,true);
+            view(EQUIPMENT.prompt,true,false);
+            view("确定 · 已选",true,true);
+            view("全身",true,true);
+            view("没有排除项",true,true);
+            view("核对条件与排课方式",false,false);
+            var clock=Clock.systemDefaultZone();
+            var service=new WeekSessions(db,clock,()->-1L);
+            var threads=service.list(seed.dataset);
+            assertEquals(1,threads.size());
+            var session=service.open(seed.dataset,threads.get(0).id());
+            assertEquals(monday,session.header().monday);
+            assertNull(session.header().question);
+            // Substitute an offline structured proposal for inference only. Preserve the real
+            // questionnaire identity, preview checks, confirmation, write and navigation.
+            var planner=new WeekPlanner(seed,session.survey(),clock);
+            var proposed=planner.blank(session.header().answers,session.header().zone);
+            proposed.selected.clear();
+            for(int day:new int[]{0,2,4,6}){
+                var plan=planner.newPlan(day);
+                var exercise=planner.entry(day,"push-up",3,8,8,90,null);
+                exercise.slotId="push-up";
+                exercise.progression="linear";
+                plan.entries.add(exercise);
+                proposed.plans[day]=plan;
+                proposed.selected.add(day);
+            }
+            planner.validate(proposed);
+            scenario.onActivity(a->new ViewModelProvider(week(a)).get(WeekViewModel.class)
+                    .save(session,planner,proposed,"本机预览，尚未写入计划"));
+            view("一键导入 4 天",false,false);
+            assertNull(repo.read().plan(monday));
+            view("查看全部",false,true);
+            view("确认新增 4 天",true,true);
+            view("✓ 已导入",false,false);
+            waitUntil("同步已导入训练周",a->state(a).plan(monday)!=null);
+            var imported=repo.read();
+            assertEquals(seed.plans.size()+4,imported.plans.size());
+            assertTrue(service.open(seed.dataset,session.id()).draft().applied);
+            view("查看计划",false,true);
+            view("下周 · 星期一",false,false);
+            view("1 个动作 · 3 个工作组",false,false);
+            view("俯卧撑",false,false);
+            capture("coach-import-plan");
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.plan22_more).performClick()));
+            planOption("下次目标");
+            local("1 · 俯卧撑",true);
+            local("应用已选 1 项",false);
+            capture("coach-future-selection");
+            local("应用已选 1 项",true);
+            local("1 · 俯卧撑 · 已采纳",false);
+            var saved=repo.read();
+            assertEquals(9,(int)saved.plan(monday).entries.get(0).sets.get(0).count);
+            assertEquals(8,(int)saved.plan(LocalDate.parse(monday).plusDays(2).toString()).entries.get(0).sets.get(0).count);
+            local("×",true);
+            waitUntil("关闭决定",a->decision(a)==null);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.plan22_more).performClick()));
+            planOption("下次目标");
+            local(monday+" · 查看当时决定",true);
+            local("1 · 俯卧撑 · 已采纳",false);
+            capture("coach-future-decision");
+            local("查看当前计划",true);
+            view("下周 · 星期一",false,false);
+            assertEquals(saved.version,repo.read().version);
+        });
     }
     @Test public void todayTwoAnswersResumeFromPlanForSameMonday() throws Exception {
         var app=InstrumentationRegistry.getInstrumentation().getTargetContext();

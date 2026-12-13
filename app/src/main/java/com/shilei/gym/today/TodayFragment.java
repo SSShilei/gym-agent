@@ -151,8 +151,14 @@ public final class TodayFragment extends TrainingPage {
             } else if (forecast!=null) {
                 bind(hero,"周期预计",forecast.title==null?"预计训练":forecast.title,
                         forecast.entries.size()+" 个动作 · "+duration(data,forecast),"核对预计安排",() -> Hub.plan(this,day));
+            } else if (isRest) {
+                hero.primary.setIcon(null);
+                hero.secondary.setText("选模板");
+                hero.secondary.setOnClickListener(v -> go(R.id.week,day,"templates"));
+                bind(hero,"今日休息","休息","休息一下，保持节奏\n下次训练可在计划中查看",
+                        "安排训练",() -> Hub.plan(this,day));
             } else {
-                bind(hero,isRest?"休息日":"自由安排",isRest?"按自己的节奏":"今天还没排课",
+                bind(hero,"自由安排","今天还没排课",
                         "胸、背、肩、腿或自由训练","开始训练",() -> go(R.id.choose,day,null));
             }
         });
@@ -160,6 +166,7 @@ public final class TodayFragment extends TrainingPage {
             if (recent!=null) prompt("复盘今天的训练","查看每个动作的完成情况",() -> selectSession(sessions,true));
             else if (locked) prompt("今天已开练，自动调整已关闭","仍可手动选择训练",() -> go(R.id.choose,day,null));
             else if (p!=null) prompt("今天时间有限？","让教练调整今天的训练时长",() -> Hub.coach(this,"duration",day,null));
+            else if (isRest) prompt("复盘最近四周","查看训练趋势和实绩",() -> Hub.coach(this,"four",null,null));
             else prompt("训练模板","挑选一套适合今天的训练",() -> go(R.id.week,day,"templates"));
         }
         row(frame -> {

@@ -23,6 +23,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.shilei.gym.data.*;
+import com.shilei.gym.training.Planning;
 import com.shilei.gym.training.Training;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
@@ -114,6 +115,14 @@ public class DeviceUiTest {
             return d.requireDialog().getWindow();
         var host = (NavHostFragment) fm.findFragmentById(R.id.nav_host);
         var page = host.getChildFragmentManager().getPrimaryNavigationFragment();
+        if (page instanceof com.shilei.gym.ui.BodyFragment || page instanceof com.shilei.gym.ui.DiaryFragment) try {
+            var field = Class.forName("com.shilei.gym.ui.HealthPage").getDeclaredField("dialogs");
+            field.setAccessible(true);
+            for (Object value : (java.util.Set<?>)field.get(page)) {
+                var dialog = (android.app.Dialog)value;
+                if (dialog.isShowing() && dialog.getWindow().getDecorView().hasWindowFocus()) return dialog.getWindow();
+            }
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
         if (page instanceof com.shilei.gym.ui.TrainingPage) try {
             var field = com.shilei.gym.ui.TrainingPage.class.getDeclaredField("dialogs");
             field.setAccessible(true);
@@ -190,25 +199,39 @@ public class DeviceUiTest {
     }
 
     private void dashboard(int rest) {
+        dashboard(rest,true);
+    }
+
+    private void dashboard(int rest,boolean scheduledToday) {
+        dashboard(rest,scheduledToday,false);
+    }
+
+    private void dashboard(int rest,boolean scheduledToday,boolean visualSample) {
         GymRepository repo = new GymRepository(isolated);
         LocalDate date = LocalDate.now();
         State seed=repo.write(repo.read(),s -> {
             history(s,date.minusDays(5),57500);
             history(s,date.minusDays(2),60000);
-            var plan=Training.editPlan(s,date.toString());
-            plan.title="练胸日";
-            for(String id:new String[]{"bench-press","push-up","pushdown"}) {
-                var e=Training.entry(s,id,3,id.equals("push-up")?null:Integer.valueOf(id.equals("pushdown")?15000:60000),8,rest);
-                e.progression="linear";
-                e.slotId=id;
-                plan.entries.add(e);
+            if (scheduledToday) {
+                var plan=Training.editPlan(s,date.toString());
+                plan.title="练胸日";
+                if (visualSample) {
+                    plan.entries.add(Training.entry(s,"bench-press",3,60000,8,90));
+                    plan.entries.add(Training.entry(s,"incline-dumbbell",5,20000,10,90));
+                    plan.entries.add(Training.entry(s,"pec-deck",2,35000,12,60));
+                } else for(String id:new String[]{"bench-press","push-up","pushdown"}) {
+                    var e=Training.entry(s,id,3,id.equals("push-up")?null:Integer.valueOf(id.equals("pushdown")?15000:60000),8,rest);
+                    e.progression="linear";
+                    e.slotId=id;
+                    plan.entries.add(e);
+                }
+                Training.applyPlan(s,plan);
             }
-            Training.applyPlan(s,plan);
             for(int i=0;i<7;i++) {
                 LocalDate d=date.minusDays(i);
                 long at=d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
                 Body.save(s,Body.create("体重",d.toString(),BigDecimal.valueOf(new int[]{725,728,726,728,731,729,731}[i],1),at));
-                Body.save(s,Body.create("腰围",d.toString(),BigDecimal.valueOf(825+i,1),at));
+                Body.save(s,Body.create("腰围",d.toString(),BigDecimal.valueOf(new int[]{805,807,810,812,811,815,814}[i],1),at));
             }
             var weight=new Models.Goal();
             weight.day=date.minusDays(5).toString();
@@ -216,7 +239,7 @@ public class DeviceUiTest {
             Nutrients.saveGoal(s,weight);
             var waist=new Models.Goal();
             waist.day=weight.day;
-            waist.waistMillimeters=800;
+            waist.waistMillimeters=780;
             Nutrients.saveGoal(s,waist);
             var goal=new Models.Goal();
             goal.day=date.toString();
@@ -225,10 +248,19 @@ public class DeviceUiTest {
             goal.carbs=BigDecimal.valueOf(240);
             goal.fat=BigDecimal.valueOf(75);
             Nutrients.saveGoal(s,goal);
-            for(int i=0;i<2;i++) {
-                var meal=Nutrition.draft(date.toString(),Nutrition.TYPES.get(i));
-                for(int index : i==0 ? new int[]{1,4,7} : new int[]{0,5,10})
-                    meal.portions.add(Nutrition.portion(Nutrition.foods(s).get(index),BigDecimal.valueOf(150),"g",false));
+            int[][] macros={{430,22,54,14},{735,52,89,19},{165,12,18,5}};
+            for(int i=0;i<macros.length;i++) {
+                var meal=Nutrition.draft(date.toString(),new String[]{"早餐","午餐","加餐"}[i]);
+                var food=new Models.Food();
+                food.name=new String[]{"燕麦牛奶","鸡肉饭","原味酸奶"}[i];
+                food.basis=BigDecimal.ONE;
+                food.unit="份";
+                food.energy=BigDecimal.valueOf(macros[i][0]);
+                food.protein=BigDecimal.valueOf(macros[i][1]);
+                food.carbs=BigDecimal.valueOf(macros[i][2]);
+                food.fat=BigDecimal.valueOf(macros[i][3]);
+                meal.whole=true;
+                meal.portions.add(Nutrition.portion(food,BigDecimal.ONE,"份",false));
                 Nutrition.confirm(s,meal,null,0);
             }
         });
@@ -240,9 +272,209 @@ public class DeviceUiTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void emptyAndRestDayDashboard() throws Exception {
+        dashboard(90,false);
+        String today=LocalDate.now().toString();
+        await("unplanned day",a -> state(a).plan(today)==null && !Planning.resting(state(a),today)
+                && locate(a.findViewById(android.R.id.content),"今天还没排课")!=null);
+        capture("today-empty");
+        tab(R.id.week);
+        await("open plan menu",a -> a.findViewById(R.id.plan22_more)!=null
+                && a.findViewById(R.id.plan22_more).performClick());
+        sheet("设为休息");
+        sheet("确认调整");
+        await("explicit rest day saved",a -> Planning.resting(state(a),today));
+        tab(R.id.today);
+        await("rest day",a -> locate(a.findViewById(android.R.id.content),"今日休息")!=null
+                && find(a.findViewById(android.R.id.content),"安排训练")!=null
+                && find(a.findViewById(android.R.id.content),"选模板")!=null);
+        capture("today-rest-day");
+        click("安排训练");
+        destination(R.id.week);
+        State restored=new GymRepository(isolated).read();
+        assertTrue(Planning.resting(restored,today));
+        assertNull(restored.plan(today));
+        assertNull(restored.active());
+    }
+
+    @Test public void activeDashboardAndUndo() throws Exception {
+        dashboard(90);
+        primary(R.id.primary,"开始训练");
+        destination(R.id.workout);
+        await("first set",a -> a.findViewById(R.id.count)!=null);
+        GymRepository repo=new GymRepository(isolated);
+        var active=repo.read().active();
+        var first=active.entries.get(0).sets.get(0);
+        click("收起训练");
+        destination(R.id.today);
+        await("active without rest",a -> find(a.findViewById(android.R.id.content),"继续训练")!=null
+                && a.findViewById(R.id.timer)!=null && !a.findViewById(R.id.timer).isShown()
+                && state(a).active().rest==null);
+        capture("today-active");
+        primary(R.id.primary,"继续训练");
+        destination(R.id.workout);
+        await("count input",a -> a.findViewById(R.id.count)!=null);
+        scenario.onActivity(a -> ((EditText)a.findViewById(R.id.count)).setText("9"));
+        primary(R.id.record_set,"60 kg × 9 次");
+        await("receipt for the first set",a -> state(a).active().rest!=null
+                && first.id.equals(state(a).active().rest.setId) && a.findViewById(R.id.undo_record)!=null);
+        click("撤销记录");
+        await("undo restores actual input and stops rest",a -> state(a).active().rest==null
+                && first.id.equals(state(a).active().focusSetId)
+                && a.findViewById(R.id.count) instanceof EditText count && "9".contentEquals(count.getText())
+                && a.findViewById(R.id.record_set) instanceof TextView action && action.isShown()
+                && action.getText().toString().contains("60 kg × 9 次")
+                && locate(a.findViewById(android.R.id.content),"撤销记录")==null);
+        capture("training-undo");
+        var resumed=repo.read().active();
+        assertEquals(active.id,resumed.id);
+        assertEquals(active.entries.get(0).id,resumed.focusEntryId);
+        assertEquals(first.id,resumed.focusSetId);
+        assertNull(resumed.rest);
+        assertNull(resumed.lastSetId);
+        assertEquals(Models.Status.PENDING,resumed.entries.get(0).sets.get(0).status);
+        assertNull(resumed.entries.get(0).sets.get(0).actualCount);
+        assertEquals(8,(int)resumed.entries.get(0).sets.get(0).count);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void inlinePlanAndWholeDayRest() throws Exception {
+        dashboard(90);
+        String today=LocalDate.now().toString();
+        var repo=new GymRepository(isolated);
+        var original=repo.read().plan(today);
+        tab(R.id.week);
+        scrollClick("杠铃卧推");
+        sheet("逐组微调");
+        await("inline grid",a -> {
+            View root=screenshotWindow(a).getDecorView();
+            var below=locate(root,"按第 1 个普通组填充其余组");
+            if (below==null || !below.isLaidOut()) return false;
+            reveal(below);
+            return locate(root,"保存 3 组")!=null;
+        });
+        scenario.onActivity(a -> {
+            var fields=new java.util.ArrayList<View>();
+            screenshotWindow(a).getDecorView().findViewsWithText(fields,"第 2 组次数",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1,fields.size());
+            var count=(EditText)fields.get(0);
+            assertEquals("8",count.getText().toString());
+            count.setText("7");
+        });
+        capture("plan-each");
+        sheet("保存 3 组");
+        await("one override saved",a -> state(a).plan(today).entries.get(0).sets.get(1).count==7
+                && a.getWindow().getDecorView().hasWindowFocus());
+        scrollClick("统一休息");
+        sheet("120 秒");
+        capture("plan-rest");
+        sheet("一键填充休息时间");
+        await("all rest periods saved",a -> state(a).plan(today).entries.stream()
+                .flatMap(e -> e.sets.stream()).allMatch(r -> r.restSeconds==120));
+        var edited=repo.read().plan(today);
+        for (int i=0;i<original.entries.size();i++) {
+            var entry=edited.entries.get(i);
+            assertEquals(original.entries.get(i).id,entry.id);
+            for (int j=0;j<entry.sets.size();j++) {
+                var before=original.entries.get(i).sets.get(j);
+                var after=entry.sets.get(j);
+                assertEquals(before.id,after.id);
+                assertEquals(before.grams,after.grams);
+                assertEquals(i==0 && j==1?7:8,(int)after.count);
+                assertEquals(120,after.restSeconds);
+            }
+        }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void planToHistoryWithLocalReview() throws Exception {
+        dashboard(90);
+        String day=LocalDate.now().toString();
+        var repo=new GymRepository(isolated);
+        tab(R.id.week);
+        scrollClick("杠铃卧推");
+        sheet("120 秒");
+        sheet("一键填充 3 个工作组");
+        await("updated plan ready to start",a -> a.getWindow().getDecorView().hasWindowFocus()
+                && state(a).plan(day).entries.get(0).sets.stream().allMatch(r -> r.restSeconds==120));
+        click("开始训练 · 9 组");
+        destination(R.id.workout);
+        primary(R.id.record_set,"60 kg × 8 次");
+        await("recorded first set with new rest duration",a -> state(a).active().rest!=null
+                && state(a).active().rest.seconds==120 && a.findViewById(R.id.skip_rest).isShown());
+        var running=repo.read().active();
+        assertEquals(running.entries.get(0).sets.get(0).id,running.rest.setId);
+        click("收起训练");
+        destination(R.id.today);
+        await("countdown on dashboard",a -> a.findViewById(R.id.timer)!=null && a.findViewById(R.id.timer).isShown());
+        primary(R.id.primary,"继续训练");
+        destination(R.id.workout);
+        await("same rest after resuming",a -> a.findViewById(R.id.skip_rest)!=null
+                && a.findViewById(R.id.skip_rest).isShown());
+        var resumed=repo.read().active();
+        assertEquals(running.id,resumed.id);
+        assertEquals(running.rest.elapsedEnd,resumed.rest.elapsedEnd);
+        click("结束本场");
+        sheet("保存 1 组并结束");
+        destination(R.id.report);
+        assertNull(repo.read().active());
+        click("看历史");
+        destination(R.id.history);
+        await("select today's single work set",a -> {
+            var bars=new java.util.ArrayList<View>();
+            a.findViewById(android.R.id.content).findViewsWithText(bars,day+"，1 个工作组",
+                    View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            return bars.size()==1 && bars.get(0).getGlobalVisibleRect(new android.graphics.Rect())
+                    && bars.get(0).performClick();
+        });
+        await("filtered session visible",a -> locate(a.findViewById(android.R.id.content),"全部记录")!=null
+                && locate(a.findViewById(android.R.id.content),"练胸日 · 1 个工作组")!=null);
+        capture("history-day");
+        scrollClick("练胸日");
+        destination(R.id.report);
+        scenario.onActivity(a -> {
+            var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            assertEquals(running.id,host.getChildFragmentManager().getPrimaryNavigationFragment()
+                    .requireArguments().getString("id"));
+        });
+        await("one group report",a -> locate(a.findViewById(android.R.id.content),"完成 1 个工作组")!=null);
+        capture("history-report");
+        scenario.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+        destination(R.id.history);
+        scrollClick("日历、动作及训练报告  ›");
+        click("查看本机四周统计");
+        await("local review chart",a -> locate(screenshotWindow(a).getDecorView(),"每周工作组")!=null);
+        capture("history-review");
+        await("select last weekly bucket",a -> {
+            var caption=locate(screenshotWindow(a).getDecorView(),"第 4 周");
+            if (caption==null || !caption.isLaidOut()) return false;
+            if (!caption.getGlobalVisibleRect(new android.graphics.Rect())) { reveal(caption); return false; }
+            return caption.getParent() instanceof View bar && bar.performClick();
+        });
+        await("selected week includes all three sessions",a -> {
+            View root=screenshotWindow(a).getDecorView();
+            var caption=locate(root,"第 4 周");
+            return caption!=null && caption.getParent() instanceof View bar && bar.isSelected()
+                    && locate(root,"查看 3 场训练明细  ﹀")!=null;
+        });
+        capture("history-week");
+        sheet("查看 3 场训练明细  ﹀");
+        await("detail for just saved workout",a -> {
+            View root=screenshotWindow(a).getDecorView();
+            var row=locate(root,day+" · 练胸日");
+            var actual=locate(root,"杠铃卧推 · 总重 · 60 kg × 8 次");
+            if (row==null || actual==null || !actual.isLaidOut()) return false;
+            reveal(actual);
+            return row.getGlobalVisibleRect(new android.graphics.Rect())
+                    && actual.getGlobalVisibleRect(new android.graphics.Rect());
+        });
+        capture("history-details");
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test public void trainingAcrossRootsAndLastTenSeconds() throws Exception {
         dashboard(10);
-        capture("today");
+        capture("today-before-session");
         primary(R.id.primary,"开始训练");
         destination(R.id.workout);
         await("ready",a -> a.findViewById(R.id.weight)!=null);
@@ -329,18 +561,63 @@ public class DeviceUiTest {
     }
 
     @Test public void profileAndMealDashboard() throws Exception {
-        dashboard(90);
+        dashboard(90,true,true);
+        capture("today");
         tab(R.id.history);
         capture("history");
         tab(R.id.body);
         capture("body");
         click("腰围");
-        await("waist",a->locate(a.findViewById(android.R.id.content),"目标 80 cm ›")!=null);
+        await("waist",a->locate(a.findViewById(android.R.id.content),"目标 78 cm ›")!=null);
         capture("waist");
         tab(R.id.today);
         scrollClick("饮食");
         destination(R.id.diary);
         capture("diary");
+    }
+
+    private void healthFields(String... fields) {
+        await("health sheet",a -> {
+            Window window = screenshotWindow(a);
+            if (window == a.getWindow()) return false;
+            View root=window.getDecorView();
+            for (int i=0;i<fields.length;i+=2) {
+                var label=locate(root,fields[i]);
+                if (label==null) return false;
+                ((EditText)root.findViewById(label.getLabelFor())).setText(fields[i+1]);
+            }
+            return true;
+        });
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void measurementAndMealUpdateToday() throws Exception {
+        dashboard(90);
+        tab(R.id.body);
+        click("目标 70 kg ›");
+        healthFields("目标体重 kg","70.5");
+        capture("body-goal");
+        sheet("保存");
+        await("goal",a->locate(a.getWindow().getDecorView(),"目标 70.5 kg ›")!=null);
+        click("＋  记录今天的体重");
+        healthFields("体重 · kg","72.4");
+        capture("body-measure");
+        sheet("保存");
+        await("weight",a->state(a).measurements.size()==15);
+        tab(R.id.today);
+        scrollClick("饮食");
+        destination(R.id.diary);
+        click("记一餐");
+        healthFields("餐次名称","鸡蛋面","热量 · 千卡","520","蛋白质 · g","24","碳水 · g","70","脂肪 · g","16");
+        capture("diary-add");
+        sheet("保存餐次");
+        await("meal",a->state(a).meals.size()==4);
+        capture("diary-saved");
+        scenario.onActivity(a->a.getOnBackPressedDispatcher().onBackPressed());
+        destination(R.id.today);
+        await("summary",a->locate(a.getWindow().getDecorView(),"72.4")!=null
+                && locate(a.getWindow().getDecorView(),"1,850")!=null);
+        capture("today-updated");
     }
 
     @Test public void declinePreservesOtherEvidenceAndBlocksStaleRestore() {

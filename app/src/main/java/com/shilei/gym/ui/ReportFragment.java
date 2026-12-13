@@ -20,8 +20,8 @@ public final class ReportFragment extends TrainingPage {
             label(box,groups == 0 ? "仅热身" : "完成 "+groups+" 个工作组",27,true);
             if (groups == 0) label(box,"保留原始记录，不计入训练统计或进阶。",14,false);
             label(box,"含热身和递减子组共 "+sum(w.entries,Status.DONE)+" 组实绩",14,false);
-            label(box,"跳过 "+sum(w.entries,Status.SKIPPED)+" 组  ·  "+(w.endedAt<w.startedAt?"时长未知":
-                    Math.max(1,(w.endedAt-w.startedAt+59999)/60000)+" 分钟"),16,false);
+            label(box,"跳过 "+sum(w.entries,Status.SKIPPED)+" 组  ·  "+(w.startedAt<=0 || w.endedAt<w.startedAt?"时长未知":
+                    ReviewCard.displayedMinutes((w.endedAt-w.startedAt)/60000d)+" 分钟"),16,false);
             if(w.note!=null) label(box,w.note,15,false);
         });
         card(box -> {

@@ -199,7 +199,7 @@ final class HistoryOverview {
         LinearLayout metrics = box(true);
         metric(metrics, Integer.toString(report.sessions),"训练次数");
         metric(metrics, Integer.toString(report.groups),"工作组");
-        String minutes = report.sessions==report.unknownDurations ? "未知" : Long.toString(report.millis/60000);
+        String minutes = report.sessions==report.unknownDurations ? "未知" : Long.toString(ReviewCard.displayedMinutes(report.millis/60000d));
         metric(metrics,minutes,"训练分钟");
         panel.addView(metrics,MATCH_PARENT,WRAP_CONTENT);
         if (report.unknownDurations>0)
@@ -324,7 +324,7 @@ final class HistoryOverview {
         int count=groups(w);
         String work=count==0 ? "仅热身" : count+" 组";
         String time=w.startedAt<=0 || w.endedAt<w.startedAt ? "时长未知" :
-                Math.round((w.endedAt-w.startedAt)/60000d)+" 分钟";
+                ReviewCard.displayedMinutes((w.endedAt-w.startedAt)/60000d)+" 分钟";
         String date=LocalDate.parse(w.day).format(DateTimeFormatter.ofPattern("M 月 d 日",Locale.CHINA));
         row.addView(caption(title(w),date+" · "+work+" · "+time,11),stretch());
         row.addView(icon(R.drawable.v22_chevron),dp(18),dp(18));

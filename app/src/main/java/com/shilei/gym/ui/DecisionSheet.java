@@ -125,6 +125,7 @@ public final class DecisionSheet extends LocalSheet {
         }
     }
     private void receipt(Local marker) {
+        day = marker.day;
         Receipt value = LocalChanges.receipt(seen,marker);
         clear("本地调整回执");
         if (value == null) label("相关记录已变更，不再展示原依据。",true);

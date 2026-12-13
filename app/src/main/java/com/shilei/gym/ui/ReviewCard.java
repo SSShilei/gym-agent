@@ -159,11 +159,16 @@ public final class ReviewCard {
         v.setOnClickListener(ignored -> action.run());
     }
 
+    /** Round only for display, leaving raw session totals and averages intact. */
+    static long displayedMinutes(double minutes) {
+        return Math.max(1L, Math.round(minutes));
+    }
+
     void metrics(LinearLayout parent,EvidenceView view,Runnable sessions) {
         LinearLayout grid=row();
         add(parent,grid,12);
         tile(grid,Integer.toString(view.workouts().size()),"训练场次",sessions);
-        tile(grid,view.averageMinutes()==null ? "未知" : Long.toString(Math.round(view.averageMinutes())),
+        tile(grid,view.averageMinutes()==null ? "未知" : Long.toString(displayedMinutes(view.averageMinutes())),
                 "分钟 / 场",null);
         if (compact) {
             grid=row();

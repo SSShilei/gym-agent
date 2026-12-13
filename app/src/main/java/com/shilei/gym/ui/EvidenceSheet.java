@@ -176,7 +176,7 @@ public final class EvidenceSheet extends LocalSheet {
         if (view.workouts().isEmpty()) return;
         for (Workout w : view.workouts()) {
             String name=w.day()+" · "+w.title()+" · "+w.groups()+" 组 · "+
-                    (w.duration()==null ? "时长未知" : Math.round(w.duration()/60000d)+" 分钟");
+                    (w.duration()==null ? "时长未知" : ReviewCard.displayedMinutes(w.duration()/60000d)+" 分钟");
             link(details,name,() -> open(w.day(),w.id()));
         }
         var facts=block();

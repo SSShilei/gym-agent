@@ -21,6 +21,13 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "w390dp-h900dp")
 public class HistoryPageTest {
+    @org.junit.Test public void shortSessionsUseOneDisplayMinuteAcrossHistoryAndReport() {
+        assertEquals(1L,ReviewCard.displayedMinutes(0));
+        assertEquals(1L,ReviewCard.displayedMinutes(0.1));
+        assertEquals(1L,ReviewCard.displayedMinutes(1.1));
+        assertEquals(2L,ReviewCard.displayedMinutes(1.5));
+    }
+
     private View root;
     private GymDatabase database;
     @Before public void isolate() {

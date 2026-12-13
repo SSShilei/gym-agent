@@ -24,6 +24,11 @@ fs.mkdirSync(dest, { recursive: true })
         console.log(name,(await controls()).join(" "))
       } else if(step === "reset") await page.reload()
       else if(step === "more") await page.getByText("更多训练操作",{exact:true}).click()
+      else if(step === "openRecords") {
+        const list=page.locator("#layer details").filter({hasText:"场训练明细"})
+        await list.locator("summary").click()
+        await list.locator("summary").evaluate(node=>node.scrollIntoView({block:"start"}))
+      }
       else if(/^\d+$/.test(step)) await page.waitForTimeout(+step)
       else await page.locator('#phone [data-a="'+step+'"]:visible').first().click()
     }
