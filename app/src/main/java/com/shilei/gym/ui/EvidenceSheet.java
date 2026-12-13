@@ -138,7 +138,7 @@ public final class EvidenceSheet extends LocalSheet {
         v.setTextSize(15);
         v.setMinHeight(dp(76));
         v.setTextColor(requireContext().getColor(R.color.ink));
-        v.setText(title+"\n"+value);
+        v.setText(android.text.TextUtils.concat(title,"\n",value));
         GradientDrawable background = new GradientDrawable();
         background.setCornerRadius(dp(14));
         background.setColor(requireContext().getColor(R.color.blue_panel));

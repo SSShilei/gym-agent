@@ -11,20 +11,30 @@ import java.util.concurrent.Executors;
 
 /** Distinct query and snapshot identities prevent late chart results from replacing corrections. */
 public final class HistoryModel extends ViewModel {
-    enum Tab { CALENDAR, EXERCISE, REPORT }
+    enum Tab { OVERVIEW, CALENDAR, EXERCISE, REPORT }
     record Query(String dataset, long version, Period period, LocalDate date, LocalDate today) {}
-    record Data(Query request, Range range, Report current, Report prior) {}
+    record Data(Query request, Range range, Report current, Report prior, java.util.List<Bucket> buckets) {}
     final MutableLiveData<Data> result = new MutableLiveData<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile Query active;
-    Tab tab = Tab.CALENDAR;
+    Tab tab = Tab.OVERVIEW;
+    boolean four;
+    String filter;
     Period period = Period.FOUR;
     String selected;
     boolean strength, allDays;
 
     Data request(State state, LocalDate day) {
-        Period requested = tab == Tab.CALENDAR ? Period.MONTH : period;
+        Period requested = switch (tab) {
+            case CALENDAR -> Period.MONTH;
+            case OVERVIEW -> four ? Period.FOUR : Period.SEVEN;
+            default -> period;
+        };
         LocalDate today = LocalDate.now();
+        if (active != null && !active.dataset().equals(state.dataset)) {
+            selected = null;
+            filter = null;
+        }
         Query query = new Query(state.dataset, state.version, requested, day, today);
         if (!query.equals(active)) {
             active = query;
@@ -36,7 +46,8 @@ public final class HistoryModel extends ViewModel {
                 if (!query.equals(active)) return;
                 Report previous = requested == Period.ALL ? null : TrainingStats.report(state,
                         requested.range(requested.move(day, -1)), cutoff);
-                if (query.equals(active)) result.postValue(new Data(query, range, current, previous));
+                if (query.equals(active)) result.postValue(new Data(query, range, current, previous,
+                        TrainingStats.buckets(current,day,requested == Period.FOUR)));
             });
         }
         Data value = result.getValue();

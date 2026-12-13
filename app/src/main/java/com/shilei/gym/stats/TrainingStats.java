@@ -14,11 +14,12 @@ public final class TrainingStats {
     private TrainingStats() {}
 
     public enum Period {
-        FOUR("近四周"), WEEK("周"), MONTH("月"), YEAR("年"), ALL("全部");
+        SEVEN("近 7 天"), FOUR("近 4 周"), WEEK("周"), MONTH("月"), YEAR("年"), ALL("全部");
         public final String label;
         Period(String name) { label = name; }
         public Range range(LocalDate day) {
             LocalDate first = switch (this) {
+                case SEVEN -> day.minusDays(6);
                 case FOUR -> day.minusDays(27);
                 case WEEK -> day.with(DayOfWeek.MONDAY);
                 case MONTH -> day.withDayOfMonth(1);
@@ -35,6 +36,7 @@ public final class TrainingStats {
         }
         public LocalDate move(LocalDate date, int direction) {
             return switch (this) {
+                case SEVEN -> date.plusWeeks(direction);
                 case FOUR -> date.plusWeeks(4L * direction);
                 case WEEK -> date.plusWeeks(direction);
                 case MONTH -> date.plusMonths(direction);
@@ -47,6 +49,22 @@ public final class TrainingStats {
     public record Range(String start, String end) {
         public boolean contains(String day) { return day.compareTo(start) >= 0 && day.compareTo(end) <= 0; }
     }
+    public record Bucket(Range range, int groups) {}
+
+    /** Rolling 7/28-day windows, independent of month and week boundaries. */
+    public static List<Bucket> buckets(Report report, LocalDate end, boolean weeks) {
+        int length = weeks ? 7 : 1;
+        LocalDate start = end.minusDays(weeks ? 27 : 6);
+        List<Bucket> result = new ArrayList<>();
+        while (!start.isAfter(end)) {
+            int n = 0;
+            for (int i = 0; i < length; i++) n += report.heat.getOrDefault(start.plusDays(i).toString(),0);
+            result.add(new Bucket(new Range(start.toString(),start.plusDays(length-1).toString()),n));
+            start = start.plusDays(length);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
     public record Key(String exerciseId, Load load, boolean timed) {
         public static Key of(Entry e) { return new Key(e.exerciseId, e.load, e.timed); }
     }

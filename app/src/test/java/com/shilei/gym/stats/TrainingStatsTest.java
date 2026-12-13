@@ -38,6 +38,87 @@ public class TrainingStatsTest {
         return entry;
     }
 
+    @Test public void localEvidenceRespectsSampleCountAndExactWorkoutSelection() {
+        Session a=session(first,1000), b=session(last,2500000), warm=session(last,4700000);
+        a.endedAt=a.startedAt+40*60000;
+        b.endedAt=0;
+        work(a,"bench-press",60000,8);
+        Entry entry=work(b,"bench-press",62500,8);
+        work(warm,"bench-press",90000,10).sets.get(0).warmup=true;
+        var today=LocalDate.parse(last);
+        EvidenceView summary=EvidenceView.build(state,null,today);
+        assertEquals(2,summary.workouts().size());
+        assertEquals(2,summary.groups());
+        assertEquals(1,summary.knownTimes());
+        assertEquals(40d,summary.averageMinutes(),0);
+        assertEquals(980000L,summary.amounts().get(0).gramReps());
+        var strength=summary.strength().get(0);
+        assertEquals(76,strength.first().kg(),1e-8);
+        assertEquals(79.2,strength.last().kg(),0.05);
+        assertEquals(4.2,strength.percent(),0.05);
+        assertEquals(entry.sets.get(0).id,strength.last().source().setId());
+        assertEquals(b.id,strength.last().source().sessionId());
+        assertEquals(2,summary.primary().get(0).groups());
+        assertTrue(summary.weights().isEmpty());
+        work(session(last,4900000),"bench-press",70000,8);
+        EvidenceView one=EvidenceView.build(state,b.id,today);
+        assertEquals(1,one.workouts().size());
+        assertEquals(500000L,one.amounts().get(0).gramReps());
+        assertNull(one.averageMinutes());
+        assertNull(one.strength().get(0).percent());
+        assertEquals(0,EvidenceView.build(state,warm.id,today).groups());
+        assertThrows(IllegalArgumentException.class,() -> EvidenceView.build(state,"removed",today));
+        assertThrows(UnsupportedOperationException.class,() -> summary.workouts().clear());
+        for (int i=0;i<20;i++) {
+            assertEquals(one,EvidenceView.build(state,b.id,today));
+            assertEquals(0,state.version);
+            assertTrue(state.local.isEmpty());
+        }
+    }
+
+    @Test public void gapsGoalsAndMissingLoadsStayDistinctAcrossRangeChanges() {
+        Session w=session(first,1000);
+        work(w,"bench-press",null,8);
+        work(w,"dumbbell-bench",13000,10);
+        work(w,"plank",null,60);
+        work(w,"bench-press",60000,10).supersetId="linked";
+        work(w,"bench-press",62000,10).sets.get(0).dropId="drop";
+        Body.save(state,Body.create("体重",first,BigDecimal.valueOf(73),1000));
+        Body.save(state,Body.create("体重",first,BigDecimal.valueOf(72.5),2000));
+        Body.save(state,Body.create("体重","2027-01-02",BigDecimal.valueOf(72.3),3000));
+        Goal g=new Goal(); g.day=first; g.weightGrams=70000; state.goals.add(g);
+        Goal next=new Goal(); next.day=last; next.weightGrams=69000; state.goals.add(next);
+        EvidenceView data=EvidenceView.build(state,null,LocalDate.parse("2027-01-02"));
+        assertEquals(60,data.seconds());
+        assertEquals(1,data.amounts().stream().filter(a -> a.load()==Load.TOTAL).findFirst().get().missing());
+        assertTrue(data.strength().isEmpty());
+        assertEquals(130000L,data.amounts().stream().filter(a -> a.load()==Load.EACH).findFirst().get().gramReps());
+        assertEquals(Integer.valueOf(72500),data.weights().get(25).grams());
+        assertEquals(Integer.valueOf(70000),data.weights().get(25).target());
+        assertNull(data.weights().get(26).grams());
+        assertEquals(Integer.valueOf(69000),data.weights().get(26).target());
+        assertNull(data.weights().get(24).target());
+        assertEquals(2,data.secondary().size());
+        assertEquals(4,data.primary().get(0).groups());
+    }
+
+    @Test public void rollingBarsCrossYearBoundaryAndMatchVisibleSessions() {
+        work(session(first,1000),"bench-press",60000,8);
+        work(session(last,2000),"bench-press",62000,8);
+        LocalDate end=LocalDate.parse(last);
+        var daily=buckets(result(),end,false);
+        assertEquals(7,daily.size());
+        assertEquals(1,daily.get(5).groups());
+        assertEquals(first,daily.get(5).range().start());
+        assertEquals(1,daily.get(6).groups());
+        var weeks=buckets(result(),end,true);
+        assertEquals(4,weeks.size());
+        assertEquals(2,weeks.get(3).groups());
+        assertTrue(weeks.get(3).range().contains(first));
+        assertTrue(weeks.get(3).range().contains(last));
+        assertEquals(end.minusDays(6).toString(),Period.SEVEN.range(end).start());
+    }
+
     @Test public void crossingMidnightAndDropParentsRemainInStartDayAndOwnEntries() {
         Session w = session(first, java.time.Instant.parse("2026-12-31T23:59:40Z").toEpochMilli());
         work(w,"bench-press",100000,1).sets.get(0).warmup = true;

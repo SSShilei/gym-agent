@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import com.shilei.gym.Hub;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.ViewModelProvider;
 import com.shilei.gym.R;
@@ -33,6 +34,8 @@ public final class HistoryFragment extends TrainingPage {
             model.selected = saved.getString("exercise");
             model.allDays = saved.getBoolean("allDays");
             model.strength = saved.getBoolean("strength");
+            model.filter = saved.getString("filter");
+            model.four = saved.getBoolean("four");
         } else if (id != null && id.startsWith("exercise/")) {
             model.tab = Tab.EXERCISE;
             model.selected = id.substring("exercise/".length());
@@ -51,11 +54,15 @@ public final class HistoryFragment extends TrainingPage {
         out.putString("exercise", model.selected);
         out.putBoolean("allDays", model.allDays);
         out.putBoolean("strength", model.strength);
+        out.putString("filter",model.filter);
+        out.putBoolean("four",model.four);
     }
 
     @Override protected void render() {
         title("历史",false);
-        button(page.top, "选日期", false, () -> datePicker(this::selectDay));
+        if (model.tab == Tab.OVERVIEW)
+            button(page.top,"四周复盘",false,() -> Hub.coach(this,"four",null,null));
+        else button(page.top, "选日期", false, () -> datePicker(this::selectDay));
         if (model.tab == Tab.CALENDAR) button(page.top, model.allDays ? "按日看" : "全部日期", false, () -> {
             model.allDays = !model.allDays;
             top();
@@ -63,16 +70,20 @@ public final class HistoryFragment extends TrainingPage {
         card(box -> {
             box.setPadding(dp(4),dp(4),dp(4),dp(4));
             var tabs = line(box);
-            String[] names = {"日历","动作","报告"};
+            String[] names = {"概览","日历","动作","报告"};
             for (Tab tab : Tab.values()) button(tabs,names[tab.ordinal()],model.tab == tab,() -> {
                 model.tab = tab;
                 top();
             });
         });
-        LocalDate selected = LocalDate.parse(day);
+        LocalDate selected = model.tab == Tab.OVERVIEW ? LocalDate.now() : LocalDate.parse(day);
         HistoryModel.Data result = model.request(data, selected);
         if (result == null) {
             card(box -> label(box, "正在整理本地记录…", 15, false));
+            return;
+        }
+        if (model.tab == Tab.OVERVIEW) {
+            new HistoryOverview(this,model).show(result);
             return;
         }
         if (model.tab == Tab.CALENDAR) {
@@ -94,7 +105,9 @@ public final class HistoryFragment extends TrainingPage {
         card(box -> {
             box.setPadding(dp(6), dp(6), dp(6), dp(6));
             var controls = line(box);
+            int count = 0;
             for (Period period : Period.values()) {
+                if (count++ == 3) controls = line(box);
                 var b = button(controls,period.label,model.period == period,() -> {
                     model.period = period;
                     top();
@@ -186,6 +199,7 @@ public final class HistoryFragment extends TrainingPage {
                         trend(Key.of(e),false);
                     });
                 button(box,"训练报告",true,() -> go(R.id.report,date,w.id));
+                if (groups>0) button(box,"复盘这场 · "+date+" "+time,false,() -> Hub.coach(this,"review",date,w.id));
                 button(box,"查看实绩与纠错",false,() -> go(R.id.workout,date,w.id));
             }
             long meals = data.meals.stream().filter(m -> date.equals(m.day)).count();
@@ -203,7 +217,7 @@ public final class HistoryFragment extends TrainingPage {
         });
     }
 
-    private static String duration(long millis) {
+    static String duration(long millis) {
         return millis / 60000 + " 分 " + millis / 1000 % 60 + " 秒";
     }
 
@@ -326,7 +340,7 @@ public final class HistoryFragment extends TrainingPage {
             if (model.period == Period.WEEK)
                 button(box,"请教练分析这一周",false,() -> Insights.week(this,data,result.range().start()));
             if (model.period == Period.FOUR)
-                button(box,"去教练页讨论训练",false,() -> go(R.id.coach,day,null));
+                button(box,"复盘最近四周",false,() -> Hub.coach(this,"four",null,null));
         });
         Set<String> muscles = new TreeSet<>(current.muscles.keySet());
         muscles.addAll(current.planned.keySet());
