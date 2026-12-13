@@ -5,7 +5,7 @@
             <corners android:radius="23dp"/>
         </shape>
     </item>
-    <item android:width="236dp" android:height="236dp" android:gravity="end|top" android:right="-35dp" android:top="-65dp">
+    <item android:width="236dp" android:height="236dp" android:gravity="end|top" android:right="-35dp" android:top="-65dp" android:bottom="-65dp">
         <shape android:shape="oval">
             <stroke android:width="30dp" android:color="#0DFFFFFF"/>
         </shape>
