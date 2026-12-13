@@ -189,6 +189,63 @@ public class HealthPagesTest {
         }
     }
 
+    @Test public void quickWaistSurvivesRotationAndReturnsOnce() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            var current = host(activity).getChildFragmentManager().getPrimaryNavigationFragment();
+            com.shilei.gym.Hub.measure(current,"腰围");
+            await(() -> ShadowDialog.getLatestDialog() != null && ShadowDialog.getLatestDialog().isShowing());
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            firstInput(dialog.getWindow().getDecorView()).setText("80.5");
+            controller.recreate();
+            await(() -> ShadowDialog.getLatestDialog() != dialog && ShadowDialog.getLatestDialog().isShowing());
+            AlertDialog restored = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertEquals("80.5", firstInput(restored.getWindow().getDecorView()).getText().toString());
+            restored.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            await(() -> gym.state().getValue().measurements.size() == 1 &&
+                    host(controller.get()).getNavController().getCurrentDestination().getId() == R.id.today);
+            var result = gym.state().getValue().measurements.get(0);
+            assertEquals("腰围",result.metric);
+            assertEquals(805,result.value);
+        }
+    }
+
+    @Test @Config(qualifiers="w320dp-h640dp-night")
+    public void quickMealCommitsOnlyOnceReturnsAndShowsHistoricDateSeparately() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            GymViewModel gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            var host = host(activity);
+            View root = activity.getWindow().getDecorView();
+            Bundle args = new Bundle();
+            args.putBoolean("quickMeal",true);
+            args.putString("day", "2026-01-02");
+            host.getNavController().navigate(R.id.diary,args);
+            await(() -> find(root,"餐照识别") != null);
+            Portion p = Nutrition.portion(Nutrition.foods(gym.state().getValue()).get(0),
+                    BigDecimal.valueOf(100), "g", true);
+            Bundle result = new Bundle();
+            result.putString("portions",new Gson().toJson(Collections.singletonList(p)));
+            host.getChildFragmentManager().setFragmentResult("photoCandidates",result);
+            await(() -> find(root,"确认新建餐次") != null);
+            find(root,"确认新建餐次").performClick();
+            assertTrue(gym.state().getValue().meals.isEmpty());
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            await(() -> gym.state().getValue().meals.size()==1 &&
+                    host.getNavController().getCurrentDestination().getId() == R.id.today);
+            args.remove("quickMeal");
+            host.getNavController().navigate(R.id.diary,args);
+            await(() -> find(root,"当天餐次 · 1 条记录") != null);
+            find(root,"前一天").performClick();
+            await(() -> find(root,"当天餐次 · 0 条记录") != null);
+            assertEquals("2026-01-02",gym.state().getValue().meals.get(0).day);
+        }
+    }
+
     private static NavHostFragment host(MainActivity activity) {
         return (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
     }

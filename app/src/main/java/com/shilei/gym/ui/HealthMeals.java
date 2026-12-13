@@ -19,8 +19,89 @@ abstract class HealthMeals extends HealthFoodEditor {
     abstract void addToMeal(Meal draft, Portion part);
     abstract void startDraft(Meal draft);
 
+    /** Uses the same archived-day values and effective goal as the home summary. */
+    void nutritionCard(State state, String day, String comparison) {
+        Goal goal = Nutrients.goal(state, day, false);
+        var totals = Nutrients.day(state, day).values();
+        var energy = totals.get(Nutrients.Metric.ENERGY);
+        LinearLayout box = card();
+        caption(box, day + (day.equals(java.time.LocalDate.now().toString()) ? " · 今天" : " · 饮食记录"), 15, color(R.color.muted));
+        boolean stack = getResources().getConfiguration().fontScale > 1.25f ||
+                getResources().getConfiguration().screenWidthDp <= 320;
+        LinearLayout main = new LinearLayout(requireContext());
+        main.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        main.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        main.setPadding(0,dp(8),0,dp(8));
+        box.addView(main,-1,-2);
+        FrameLayout ring = new FrameLayout(requireContext());
+        int size = dp(112);
+        var arc = new com.google.android.material.progressindicator.CircularProgressIndicator(requireContext());
+        arc.setIndicatorSize(size);
+        arc.setIndicatorInset(0);
+        arc.setTrackThickness(dp(9));
+        arc.setIndicatorColor(color(R.color.pine));
+        arc.setTrackColor(color(R.color.blue_panel));
+        arc.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arc.setMax(1000);
+        arc.setProgressCompat(energy.progress(Nutrients.Metric.ENERGY.target(goal)), false);
+        ring.addView(arc,new FrameLayout.LayoutParams(size,size,android.view.Gravity.CENTER));
+        LinearLayout center = column();
+        TextView amount = caption(center, energy.known()==0 ? energy.missing()>0 ? "待补" : "未记录" :
+                (energy.approximate() ? "约 " : "") + decimal(energy.sum()),21,color(R.color.ink));
+        amount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        amount.setMaxLines(1);
+        amount.setFontFeatureSettings("tnum");
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(amount,9,22,1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        amount.setGravity(android.view.Gravity.CENTER);
+        TextView unit = caption(center,"千卡",14,color(R.color.muted));
+        unit.setGravity(android.view.Gravity.CENTER);
+        ring.addView(center,new FrameLayout.LayoutParams(dp(86),-2,android.view.Gravity.CENTER));
+        LinearLayout.LayoutParams ringParams = new LinearLayout.LayoutParams(size,size);
+        ringParams.gravity = android.view.Gravity.CENTER;
+        main.addView(ring,ringParams);
+        LinearLayout meta = column();
+        meta.setPadding(stack ? 0 : dp(14),0,0,0);
+        main.addView(meta,stack ? new LinearLayout.LayoutParams(-1,-2) : new LinearLayout.LayoutParams(0,-2,1));
+        if (goal == null || goal.kcal == null) caption(meta, "未设能量目标", 16,color(R.color.ink));
+        else {
+            if (energy.complete()) {
+                BigDecimal delta = goal.kcal.subtract(energy.sum());
+                caption(meta, delta.signum()<0 ? "超出目标" : "当日剩余", 14,color(R.color.muted));
+                caption(meta,(energy.approximate() ? "约 " : "")+decimal(delta.abs())+" 千卡",21,
+                        color(delta.signum()<0 ? R.color.pink_text : R.color.ink)).setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            }
+            caption(meta,"目标 "+decimal(goal.kcal)+" 千卡",15,color(R.color.ink));
+        }
+        if (energy.missing()>0) caption(meta,(energy.known()>0 ? "部分统计 · " : "") + energy.missing()+" 项待补",
+                14,color(R.color.pink_text));
+        if (goal!=null) caption(meta,goal.day+" 起生效",14,color(R.color.muted));
+        for (var metric : Nutrients.Metric.values()) {
+            if (metric==Nutrients.Metric.ENERGY) continue;
+            var total = totals.get(metric);
+            caption(box,total.label(metric,goal),15,color(R.color.ink)).setPadding(0,dp(9),0,dp(5));
+            BigDecimal target = metric.target(goal);
+            if (target!=null && total.known()>0) {
+                var track = new com.google.android.material.progressindicator.LinearProgressIndicator(requireContext());
+                track.setTrackThickness(dp(6));
+                track.setTrackCornerRadius(dp(3));
+                track.setTrackColor(color(R.color.edge));
+                track.setIndicatorColor(color(metric == Nutrients.Metric.PROTEIN ? R.color.pine :
+                        metric == Nutrients.Metric.CARBS ? R.color.pink_text : R.color.muted));
+                track.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                track.setMax(1000);
+                track.setProgressCompat(total.progress(target),false);
+                box.addView(track,-1,dp(6));
+            }
+        }
+        caption(box, comparison,14,color(R.color.muted)).setPadding(0,dp(12),0,0);
+    }
+
+    private static String decimal(BigDecimal value) {
+        return value.setScale(1,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
     void dailyActions(State state, String day) {
-        detail(Nutrients.summary(state, day));
         pair("设置目标", () -> goals(state, day), "本周饮食", () -> week(state, day));
         pair("再吃一次", () -> recent(state, day), "常用餐与食谱", () -> recipes(state, day, null));
     }
@@ -32,9 +113,13 @@ abstract class HealthMeals extends HealthFoodEditor {
         EditText protein = form.amount("蛋白质 · g", before == null ? null : before.protein);
         EditText carbs = form.amount("碳水 · g", before == null ? null : before.carbs);
         EditText fat = form.amount("脂肪 · g", before == null ? null : before.fat);
-        form.open(day + " 起生效 · 留空表示不设", "保存目标", () -> {
+        var effective = action(day, null);
+        effective.setContentDescription("选择营养目标生效日");
+        effective.setOnClickListener(v -> date(effective.getText().toString(), effective::setText));
+        form.fields.addView(effective,-1,-2);
+        form.open("营养目标与生效日 · 留空表示不设", "保存目标", () -> {
             Goal goal = new Goal();
-            goal.day = day;
+            goal.day = effective.getText().toString();
             goal.kcal = number(kcal);
             goal.protein = number(protein);
             goal.carbs = number(carbs);

@@ -30,6 +30,29 @@ public class HealthV2Test {
         return f;
     }
 
+    @Test public void dailyGaugesRespectEffectiveGoalsUnknownsAndOverages() {
+        meal.portions.add(Nutrition.portion(food(), n("100"), "g", false));
+        Nutrition.confirm(state,meal,null,0);
+        Goal a = new Goal();
+        a.day = "2026-12-09";
+        a.kcal = n("80");
+        Nutrients.saveGoal(state,a);
+        Goal b = new Goal();
+        b.day = "2026-12-11";
+        b.kcal = n("200");
+        Nutrients.saveGoal(state,b);
+        var values = Nutrients.day(state,day).values();
+        var kcal = values.get(ENERGY);
+        assertEquals(1000,kcal.progress(Nutrients.goal(state,day,false).kcal));
+        assertEquals(500,kcal.progress(b.kcal));
+        assertEquals(0,kcal.progress(null));
+        assertTrue(kcal.label(ENERGY,a).contains("100 千卡 / 80 千卡"));
+        assertFalse(values.get(PROTEIN).complete());
+        assertTrue(values.get(PROTEIN).label(PROTEIN,a).contains("待补"));
+        assertTrue(values.get(FAT).complete());
+        assertTrue(Nutrients.day(state,b.day).values().get(ENERGY).label(ENERGY,b).contains("未记录"));
+    }
+
     @Test public void missingProteinDoesNotDiscardKnownEnergyOrZeroFat() {
         meal.portions.add(Nutrition.portion(food(), n("0.5"), "份", true));
         Nutrition.confirm(state, meal, null, 0);
