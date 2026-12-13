@@ -196,6 +196,10 @@ public final class WorkoutFragment extends TrainingPage {
     private Entry focused;
     private SetRow target;
     private MaterialButton primary;
+    private View demonstrationPanel;
+    private boolean lastSeconds;
+    private boolean compactWidth() { return getResources().getConfiguration().screenWidthDp<=360; }
+    private int gutter() { return dp(compactWidth()?10:15); }
     // The shared clock drives all pages. Re-check our visible session on navigation or a write.
     private void updateRest() {
         if (page==null || data==null || primary==null) return;
@@ -206,6 +210,11 @@ public final class WorkoutFragment extends TrainingPage {
         boolean rest=left>0 && (target!=null || next(w,focused)!=null);
         if (rest) {
             boolean skew=Workout.checkClock(w.rest,now);
+            boolean near=!skew && left<=10;
+            if (!waiting || near!=lastSeconds) {
+                lastSeconds=near;
+                page.rest.setBackgroundResource(near?R.drawable.workout_rest_near:R.drawable.workout_rest_panel);
+            }
             int phase=skew?R.string.rest_check:left<=10?R.string.rest_prepare:R.string.rest_phase;
             String label=getString(phase);
             if (!label.contentEquals(page.restPhase.getText())) page.restPhase.setText(label);
@@ -217,6 +226,7 @@ public final class WorkoutFragment extends TrainingPage {
             if (!waiting) updateSound();
         }
         waiting=rest;
+        if (demonstrationPanel!=null) demonstrationPanel.setVisibility(rest?View.GONE:View.VISIBLE);
         page.rest.setVisibility(rest?View.VISIBLE:View.GONE);
         page.workoutPrimary.setVisibility(rest?View.GONE:View.VISIBLE);
         primary.setVisibility(rest?View.GONE:View.VISIBLE);
@@ -226,6 +236,7 @@ public final class WorkoutFragment extends TrainingPage {
         boolean voice=Reminders.sound(requireContext());
         String label=getString(voice?R.string.rest_voice_on:R.string.rest_voice_off);
         boolean denied=Reminders.notificationsBlocked(requireContext());
+        page.restSound.setIconResource(voice?R.drawable.workout_sound:R.drawable.workout_mute);
         page.restSound.setText(denied?label+"\n"+getString(R.string.rest_voice_denied):label);
         page.restSound.setContentDescription(getString(R.string.rest_voice_toggle,page.restSound.getText()));
     }
@@ -235,6 +246,7 @@ public final class WorkoutFragment extends TrainingPage {
         if (waiting) updateSound();
     }
     @Override public void onDestroyView() {
+        demonstrationPanel=null;
         primary=null;
         focused=null;
         target=null;
@@ -263,6 +275,7 @@ public final class WorkoutFragment extends TrainingPage {
         page.workoutPrimary.setVisibility(View.GONE);
         page.workoutProgress.setVisibility(View.GONE);
         page.pageTitle.setVisibility(View.VISIBLE);
+        demonstrationPanel=null;
         primary=null;
         waiting=saving=false;
         Session current = data.sessions.stream().filter(w -> w.id.equals(id)).findFirst().orElse(null);
@@ -281,11 +294,19 @@ public final class WorkoutFragment extends TrainingPage {
             page.pageTitle.setVisibility(View.GONE);
             page.top.setPadding(dp(8),dp(3),dp(8),dp(3));
             page.top.setMinimumHeight(dp(54));
-            button(page.top,getString(R.string.set_minimize),false,this::minimize);
-            var progress=label(page.top,"本场 "+done+"/"+sum(current.entries,null)+" 组",14,false);
+            page.list.setPadding(gutter(),0,gutter(),dp(10));
+            page.workoutPrimary.setPadding(gutter(),dp(6),gutter(),dp(10));
+            int navSize=compactWidth()?13:14;
+            var minimize=button(page.top,getString(R.string.set_minimize),false,this::minimize);
+            minimize.setTextSize(navSize);
+            minimize.setTextColor(color(R.color.v22_active));
+            var progress=label(page.top,"本场 "+done+"/"+sum(current.entries,null)+" 组",navSize,false);
+            progress.setTextColor(color(R.color.ink));
             progress.setGravity(Gravity.CENTER);
             progress.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-            button(page.top,"结束本场",false,() -> end(current)).setTextColor(color(R.color.pink_text));
+            var end=button(page.top,"结束本场",false,() -> end(current));
+            end.setTextSize(navSize);
+            end.setTextColor(color(R.color.pink_text));
             page.workoutProgress.setMax(sum(current.entries,null));
             page.workoutProgress.setProgress(done);
             page.workoutProgress.setVisibility(View.VISIBLE);
@@ -605,6 +626,7 @@ public final class WorkoutFragment extends TrainingPage {
         locate=true;
         saving=true;
         primary.setEnabled(false);
+        inputs.moreOpen=inputs.logOpen=false;
         blockUntil=android.os.SystemClock.uptimeMillis()+ACTION_GUARD_MS;
         gym.write(data,s -> Training.complete(s,id,row.id,grams,count,now,scale,effort));
     }
@@ -653,7 +675,7 @@ public final class WorkoutFragment extends TrainingPage {
     }
     private void main(MaterialButton button) {
         button.setTextSize(17);
-        button.setMinHeight(dp(56));
+        button.setMinHeight(dp(51));
         tint(button,R.color.lime,R.color.ink);
     }
     private LinearLayout column(LinearLayout parent) {
@@ -692,9 +714,15 @@ public final class WorkoutFragment extends TrainingPage {
         });
         boolean narrow=getResources().getConfiguration().screenWidthDp<=320 ||
                 getResources().getConfiguration().fontScale>1.2f;
-        page.restRing.setIndicatorSize(dp(narrow?28:42));
-        page.clock.setTextSize(narrow?23:29);
-        page.restSound.setTextSize(narrow?12:14);
+        page.restRing.setIndicatorSize(dp(narrow?42:compactWidth()?58:70));
+        page.clock.setTextSize(narrow?27:compactWidth()?36:42);
+        page.restSound.setTextSize(11);
+        page.restSound.setMinWidth(dp(48));
+        tint(page.restSound,R.color.workout_adjust,android.R.color.white);
+        for (MaterialButton b:new MaterialButton[]{page.minus,page.plus,page.skipRest}) {
+            b.setTextSize(compactWidth()?13:14);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+        }
         page.clock.setOnClickListener(v -> {
             if(Workout.checkClock(w.rest,Time.now(requireContext())))
                 confirm("系统时间已变化","剩余时间仅供参考。确认结束当前休息？","结束休息",() -> adjustRest(w,-3600));
@@ -720,7 +748,7 @@ public final class WorkoutFragment extends TrainingPage {
         String name="记录第 "+(focused.sets.indexOf(target)+1)+" 组"+(target.warmup?"（热身）":"");
         String amount=amountLabel(focused,drafts[0],drafts[1]);
         var caption=new android.text.SpannableString(name+"    "+amount);
-        caption.setSpan(new android.text.style.RelativeSizeSpan(0.84f),name.length(),caption.length(),0);
+        caption.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),name.length(),caption.length(),0);
         if (inputs.table) caption=new android.text.SpannableString(identity(data.active(),focused)+" · "+caption);
         primary.setText(caption);
         primary.setContentDescription(inputs.table?caption:identity(data.active(),focused)+" · "+caption);
@@ -738,22 +766,21 @@ public final class WorkoutFragment extends TrainingPage {
         return null;
     }
     private EditText stepper(LinearLayout box,Session w,Entry e,SetRow r,boolean weight) {
-        var divider=new View(requireContext());
-        divider.setBackgroundColor(color(R.color.edge));
-        box.addView(divider,-1,dp(1));
         String unit=weight?(e.load==Load.TOTAL?"重量":load(e.load))+" kg":e.timed?"时间 秒":"次数";
         String object=identity(w,e)+" 第 "+(e.sets.indexOf(r)+1)+" 组 ";
         boolean wide=getResources().getConfiguration().fontScale>1.22;
         if (wide) label(box,unit,14,false);
         var row=line(box);
-        row.setPadding(0,dp(6),0,dp(6));
-        if (!wide) label(row,unit,14,false);
+        row.setPadding(0,dp(4),0,dp(4));
+        if (!wide) label(row,unit,13,false);
         EditText input=new androidx.appcompat.widget.AppCompatEditText(requireContext());
         input.setBackground(null);
         input.setGravity(Gravity.CENTER);
         input.setInputType(InputType.TYPE_CLASS_NUMBER|(weight?InputType.TYPE_NUMBER_FLAG_DECIMAL:0));
         input.setSingleLine(true);
-        input.setTextSize(stacked()?26:32);
+        input.setTextSize(compactWidth()?28:32);
+        input.setIncludeFontPadding(false);
+        input.setPadding(0,0,0,0);
         input.setTypeface(Typeface.DEFAULT_BOLD);
         input.setTextColor(color(R.color.ink));
         input.setSaveEnabled(false);
@@ -778,12 +805,52 @@ public final class WorkoutFragment extends TrainingPage {
             action.setContentDescription(object+(dir<0?"减少":"增加")+unit);
             action.setTextSize(22);
             action.setPadding(0,0,0,0);
-            tint(action,R.color.blue_panel,R.color.pine);
+            tint(action,R.color.v22_chip,R.color.v22_active);
             action.setLayoutParams(new LinearLayout.LayoutParams(dp(48),-2));
-            if (dir<0) row.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+            if (dir<0) row.addView(input,new LinearLayout.LayoutParams(wide?0:dp(compactWidth()?82:98),-2,wide?1:0));
         }
         return input;
     }
+    private void gap(View view,int size) {
+        ((ViewGroup.MarginLayoutParams)view.getLayoutParams()).topMargin=dp(size);
+    }
+
+    /** Keep the full movement and any user media available through the detail sheet. */
+    private void preview(LinearLayout box,Entry entry,Runnable detail) {
+        var panel=new android.widget.FrameLayout(requireContext());
+        int height=compactWidth()?105:getResources().getConfiguration().screenHeightDp<=740?108:148;
+        box.addView(panel,-1,dp(height));
+        gap(panel,8);
+        demonstrationPanel=panel;
+        panel.setVisibility(waiting?View.GONE:View.VISIBLE);
+        GradientDrawable background=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{color(R.color.blue_panel),color(R.color.v22_chip),color(R.color.v22_prompt)});
+        background.setCornerRadius(dp(20));
+        panel.setBackground(background);
+        panel.setClipToOutline(true);
+        boolean privateArt=data.local("media","exercise/"+entry.exerciseId)!=null;
+        if (!privateArt && "bench-press".equals(entry.exerciseId)) {
+            var image=new android.widget.ImageView(requireContext());
+            image.setImageResource(R.drawable.workout_bench);
+            panel.addView(image,-1,-1);
+        } else {
+            var picture=new LinearLayout(requireContext());
+            picture.setOrientation(LinearLayout.VERTICAL);
+            panel.addView(picture,-1,-1);
+            demonstration(picture,entry.exerciseId,false);
+            if (picture.getChildCount()>0) picture.getChildAt(0).getLayoutParams().height=-1;
+        }
+        panel.setContentDescription(entry.name+" · 查看完整示范");
+        panel.setOnClickListener(v -> detail.run());
+        var tips=WeekStrip.text(requireContext(),"查看要点 ›",12,true,color(R.color.v22_active));
+        round(tips,R.color.card_surface,16);
+        tips.setPadding(dp(10),dp(5),dp(10),dp(5));
+        var layout=new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
+        layout.setMargins(0,0,dp(8),dp(7));
+        panel.addView(tips,layout);
+        if (privateArt) tips.setOnClickListener(v -> detail.run());
+    }
+
     private void focusPage(Session w,Entry e,SetRow r) {
         int pos=w.entries.indexOf(e);
         Exercise exercise=Training.exercises(data).stream().filter(x -> x.id.equals(e.exerciseId)).findFirst().orElse(null);
@@ -791,6 +858,7 @@ public final class WorkoutFragment extends TrainingPage {
         Runnable detail=() -> {
             Editor ui=new Editor(this,e.name);
             demonstration(ui.box,e.exerciseId,false);
+            label(ui.box,exercise==null?e.equipment:exercise.muscle+" · "+e.equipment,14,false);
             label(ui.box,tip,16,false);
             button(ui.box,"返回训练",false,ui.sheet::dismiss);
             ui.show();
@@ -802,29 +870,20 @@ public final class WorkoutFragment extends TrainingPage {
             frame.addView(box,-1,-2);
             var top=line(box);
             var heading=column(top);
-            label(heading,"动作 "+(pos+1)+" / "+w.entries.size(),14,false);
-            label(heading,e.name,24,true);
+            var indexLabel=label(heading,"动作 "+(pos+1)+" / "+w.entries.size(),13,false);
+            indexLabel.setPadding(0,0,0,0);
+            indexLabel.setIncludeFontPadding(false);
+            var exerciseTitle=label(heading,e.name,21,true);
+            exerciseTitle.setIncludeFontPadding(false);
+            exerciseTitle.setPadding(0,dp(2),0,0);
             var change=button(top,w.entries.size()>1?"切换动作":"动作详情",false,() -> overview(w));
             change.setId(R.id.switch_exercise);
             change.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-            tint(change,R.color.blue_panel,R.color.pine);
-            var picture=column(box);
-            round(picture,R.color.card_surface,18);
-            demonstration(picture,e.exerciseId,false);
-            if (picture.getChildCount()>0) {
-                View image=picture.getChildAt(0);
-                image.getLayoutParams().height=dp(Math.max(112,Math.min(156,Math.round(getResources().getConfiguration().screenHeightDp*.19f))));
-                if (image instanceof ExerciseDiagram) {
-                    image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-                    image.setContentDescription(e.name+" · 查看完整示范");
-                    image.setOnClickListener(v -> detail.run());
-                } else if (data.local("media","exercise/"+e.exerciseId)==null) label(box,tip,14,false);
-            }
-            var info=line(box);
-            label(info,exercise==null?e.equipment:exercise.muscle+" · "+e.equipment,14,false);
-            var tips=button(info,"查看要点 ›",false,detail);
-            tips.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            tint(change,R.color.v22_chip,R.color.v22_active);
+            change.setTextSize(13);
+            preview(box,e,detail);
             var card=column(box);
+            gap(card,6);
             round(card,R.color.card_surface,20);
             card.setPadding(dp(14),dp(8),dp(14),dp(6));
             if (r!=null) {
@@ -838,9 +897,16 @@ public final class WorkoutFragment extends TrainingPage {
                 var last=selected(sources,e);
                 int index=(int)e.sets.subList(0,e.sets.indexOf(r)).stream().filter(x -> !x.warmup).count();
                 SetRow previous=!r.warmup && index<last.size()?last.get(index):null;
-                label(card,"目标 "+amountLabel(e,kg(r.grams),String.valueOf(r.count)),14,false);
-                if (previous!=null && sources.size()==1)
-                    label(card,"上次 "+amount(e,previous.actualGrams,previous.actualCount),14,false);
+                String goal="目标 "+amountLabel(e,kg(r.grams),String.valueOf(r.count));
+                if (previous!=null && sources.size()==1) {
+                    String actual="上次 "+amount(e,previous.actualGrams,previous.actualCount);
+                    goal+=(goal.length()+actual.length()>30 || getResources().getConfiguration().fontScale>1.1f?"\n":"   ")+actual;
+                }
+                label(card,goal,13,false);
+                var divider=new View(requireContext());
+                divider.setBackgroundColor(color(R.color.edge));
+                card.addView(divider,-1,dp(1));
+                gap(divider,6);
                 comparison(card,sources,e);
                 if (r.warmup || r.dropId!=null || e.supersetId!=null)
                     label(card,(r.warmup?"热身组":r.dropId!=null?"递减组":"超级组"),14,false);
@@ -850,7 +916,9 @@ public final class WorkoutFragment extends TrainingPage {
                 EditText weight=e.load==Load.BODY?null:stepper(card,w,e,r,true);
                 EditText count=stepper(card,w,e,r,false);
                 var tools=line(card);
-                button(tools,"＋ 增组",false,() -> addSet(e,false));
+                var addRow=button(tools,"＋ 增组",false,() -> addSet(e,false));
+                addRow.setTextColor(color(R.color.v22_active));
+                addRow.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 fold(tools,card,"本组设置",r.id.equals(inputs.openSet),open -> inputs.openSet=open?r.id:null,settings -> {
                     copyToNext(settings,w,e,r);
                     copyAction(settings,new CopySource(w,e,r));
@@ -865,10 +933,18 @@ public final class WorkoutFragment extends TrainingPage {
             }
             Entry next=next(w,e);
             if (next!=null) {
-                var upcoming=button(box,"下一动作    "+identity(w,next)+"    待练 "+count(next,Status.PENDING)+" 组",
-                        false,() -> focus(w,next));
-                tint(upcoming,R.color.card_surface,R.color.ink);
-                upcoming.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                var upcoming=line(box);
+                round(upcoming,R.color.card_surface,20);
+                gap(upcoming,6);
+                upcoming.setMinimumHeight(dp(51));
+                upcoming.setPadding(dp(15),0,dp(12),0);
+                label(upcoming,"下一动作",13,false).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+                label(upcoming,identity(w,next),14,true).setGravity(Gravity.CENTER);
+                var arrow=new android.widget.ImageView(requireContext());
+                arrow.setImageResource(R.drawable.v22_chevron);
+                upcoming.addView(arrow,dp(18),dp(18));
+                upcoming.setContentDescription("下一动作 "+identity(w,next)+" · 待练 "+count(next,Status.PENDING)+" 组");
+                upcoming.setOnClickListener(v -> focus(w,next));
             }
             int done=sum(w.entries,Status.DONE);
             if (done>0) fold(box,box,"已完成 "+done+" 组",inputs.logOpen,open -> inputs.logOpen=open,log -> {
@@ -899,10 +975,49 @@ public final class WorkoutFragment extends TrainingPage {
                 if (w.note!=null) label(options,w.note,14,false);
                 button(options,"本场备注",false,() -> note(null,w.note));
                 button(options,"休息结束提醒",false,() -> Reminders.settings(this));
+                compactActions(options);
             });
         });
         if (locate) page.list.scrollToPosition(0);
         locate=false;
+    }
+    /** Keep all tools reachable without a full-height stack of individual buttons. */
+    private void compactActions(LinearLayout options) {
+        List<View> actions=new ArrayList<>();
+        while (options.getChildCount()>0) {
+            View v=options.getChildAt(0);
+            options.removeViewAt(0);
+            if (v instanceof LinearLayout row) {
+                while (row.getChildCount()>0) {
+                    actions.add(row.getChildAt(0));
+                    row.removeViewAt(0);
+                }
+            } else actions.add(v);
+        }
+        var config=getResources().getConfiguration();
+        int columns=config.fontScale>1.25f?1:config.screenWidthDp>=360?3:2;
+        int used=columns;
+        LinearLayout row=options;
+        for (View action:actions) {
+            if (!(action instanceof MaterialButton b)) {
+                options.addView(action,-1,-2);
+                used=columns;
+                continue;
+            }
+            int span=Math.min(columns,b.getText().length()>7?2:1);
+            if(used+span>columns) {
+                row=line(options);
+                row.setWeightSum(columns);
+                used=0;
+            }
+            b.setTextSize(13);
+            b.setPadding(dp(4),dp(6),dp(4),dp(6));
+            tint(b,R.color.fog,R.color.pine);
+            var lp=new LinearLayout.LayoutParams(0,-2,span);
+            lp.setMargins(dp(3),dp(3),dp(3),dp(3));
+            row.addView(b,lp);
+            used+=span;
+        }
     }
     private void fold(LinearLayout header,LinearLayout parent,String name,boolean expanded,
                       java.util.function.Consumer<Boolean> changed,java.util.function.Consumer<LinearLayout> build) {
@@ -911,15 +1026,26 @@ public final class WorkoutFragment extends TrainingPage {
         panel.setPadding(dp(10),dp(6),dp(10),dp(8));
         round(panel,R.color.card_surface,16);
         MaterialButton toggle=button(header,name,false,() -> {});
-        if (header==parent) toggle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        if (header==parent) {
+            toggle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            toggle.setPadding(dp(16),dp(6),dp(14),dp(6));
+            toggle.setTextSize(14);
+            tint(toggle,R.color.card_surface,R.color.ink);
+            toggle.setCornerRadius(dp(20));
+            gap(toggle,6);
+        } else {
+            toggle.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            toggle.setTextColor(color(R.color.v22_active));
+        }
         add(parent,panel);
         java.util.function.Consumer<Boolean> display=open -> {
             if (open && panel.getChildCount()==0) build.accept(panel);
             panel.setVisibility(open?View.VISIBLE:View.GONE);
             toggle.setContentDescription(name+(open?" · 已展开，点按收起":" · 已收起，点按展开"));
-            toggle.setIconResource(open?android.R.drawable.arrow_up_float:android.R.drawable.arrow_down_float);
-            toggle.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_END);
-            toggle.setIconSize(dp(12));
+            toggle.setIconResource(open?R.drawable.workout_up:header==parent?R.drawable.workout_down:R.drawable.v22_chevron);
+            toggle.setIconTint(android.content.res.ColorStateList.valueOf(color(R.color.outline)));
+            toggle.setIconGravity(MaterialButton.ICON_GRAVITY_END);
+            toggle.setIconSize(dp(17));
         };
         display.accept(expanded);
         toggle.setOnClickListener(v -> {
@@ -1024,12 +1150,12 @@ public final class WorkoutFragment extends TrainingPage {
         if (!Objects.equals(w.undoRevision,w.revision)) return;
         for (Entry e:w.entries) for (SetRow r:e.sets) if (r.id.equals(w.lastSetId) && r.status==Status.DONE) {
             page.actions.setVisibility(View.VISIBLE);
-            page.actions.setPadding(dp(16),dp(8),dp(16),dp(6));
+            page.actions.setPadding(gutter(),dp(6),gutter(),dp(6));
             var receipt=line(page.actions);
             round(receipt,R.color.pink_panel,14);
-            receipt.setPadding(dp(10),dp(3),dp(4),dp(3));
+            receipt.setPadding(dp(10),0,dp(4),0);
             String name=identity(w,e)+" 第 "+(e.sets.indexOf(r)+1)+" 组";
-            var message=label(receipt,"已记录 · "+name,14,false);
+            var message=label(receipt,"已记录 · "+name,13,false);
             message.setMaxLines(3);
             message.setEllipsize(android.text.TextUtils.TruncateAt.END);
             message.setTextColor(color(R.color.pink_text));
@@ -1046,6 +1172,7 @@ public final class WorkoutFragment extends TrainingPage {
                     redraw();
                 });
             });
+            undo.setTextSize(13);
             undo.setId(R.id.undo_record);
             undo.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
             undo.setTextColor(color(R.color.pink_text));
