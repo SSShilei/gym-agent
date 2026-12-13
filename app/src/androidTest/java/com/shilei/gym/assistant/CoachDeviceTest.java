@@ -59,7 +59,7 @@ public class CoachDeviceTest {
         AtomicInteger status = new AtomicInteger(-1);
         scenario.onActivity(a -> {
             Window window = name.equals("coach-question") || name.equals("coach-edit") || name.equals("coach-confirm")
-                    ? panel(a).getWindow() : a.getWindow();
+                    ? panel(a).getWindow() : name.equals("coach-choice") ? decision(a).getWindow() : a.getWindow();
             View root = window.getDecorView();
             Bitmap pixels = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
             screenshot.set(pixels);
@@ -140,6 +140,116 @@ public class CoachDeviceTest {
         planner.validate(d);
         return service.preview(v,d,"本机预览，尚未写入计划",null,()->true);
     }
+    private static State data(GymRepository repo) {
+        return repo.write(repo.read(),s->{
+            LocalDate date=LocalDate.now();
+            for(int offset:new int[]{26,19,18,13,10,8,5,2,0}) {
+                LocalDate day=date.minusDays(offset);
+                var plan=Training.editPlan(s,day.toString());
+                plan.title=offset==2?null:"练胸日";
+                for(String id:new String[]{"bench-press","push-up","pushdown"}) {
+                    Integer grams=id.equals("push-up")?null:Integer.valueOf(id.equals("pushdown")?15000:offset<=2?60000:57500);
+                    var e=Training.entry(s,id,3,grams,8,90);
+                    e.slotId=id;
+                    if(offset==0)e.progression="linear";
+                    plan.entries.add(e);
+                }
+                var applied=Training.applyPlan(s,plan);
+                if(offset==0)continue;
+                var zone=java.time.ZoneId.systemDefault();
+                var time=new Training.Time(day.atTime(10,0).atZone(zone).toInstant().toEpochMilli(),1000,1,zone.getId());
+                var w=Training.start(s,applied,time);
+                for(var e:w.entries)for(var r:e.sets)Training.complete(s,w.id,r.id,r.grams,r.count,time);
+                Training.finish(s,w.id,false,new Training.Time(time.wall()+2400000L,2401000,1,time.zone()));
+            }
+        });
+    }
+    private static android.app.Dialog decision(MainActivity a) {
+        var sheet=a.getSupportFragmentManager().findFragmentByTag("panel.suggestions");
+        return sheet instanceof androidx.fragment.app.DialogFragment f ? f.getDialog() : null;
+    }
+    private void local(String prefix,boolean press) {
+        waitUntil(prefix,a->{
+            var d=decision(a);
+            if(d==null || !d.isShowing())return false;
+            TextView node=match(d.getWindow().getDecorView(),prefix);
+            if(node==null || !node.isLaidOut())return false;
+            if(!press)return true;
+            if(!node.isEnabled() || !node.isClickable())return false;
+            node.requestRectangleOnScreen(new android.graphics.Rect(0,0,node.getWidth(),node.getHeight()),true);
+            return node.performClick();
+        });
+    }
+    @Test public void reportAndSelectiveDecisionInChat() throws Exception {
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Field field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        Object previous=field.get(null);
+        GymDatabase db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        field.set(null,db);
+        try {
+            GymRepository repo=new GymRepository(db);
+            var seed=data(repo);
+            scenario=ActivityScenario.launch(MainActivity.class);
+            waitUntil("fixture",a->state(a)!=null && seed.dataset.equals(state(a).dataset));
+            scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
+            view("今天想怎么练",false,false);
+            capture("coach-welcome-live");
+            if(Build.VERSION.SDK_INT>=30) {
+                waitUntil("window ready",a->a.hasWindowFocus());
+                scenario.onActivity(a->{
+                    EditText input=a.findViewById(R.id.coach22_input);
+                    assertTrue(input.requestFocus());
+                    input.setText("看看最近四周");
+                    input.setSelection(input.length());
+                    input.getWindowInsetsController().show(WindowInsets.Type.ime());
+                });
+                waitUntil("keyboard visible",a->a.getWindow().getDecorView().getRootWindowInsets()
+                        .isVisible(WindowInsets.Type.ime()));
+                capture("coach-keyboard");
+                scenario.onActivity(a->{
+                    EditText input=a.findViewById(R.id.coach22_input);
+                    int[] pos=new int[2];
+                    input.getLocationInWindow(pos);
+                    View frame=a.getWindow().getDecorView();
+                    int edge=frame.getHeight()-frame.getRootWindowInsets().getInsets(WindowInsets.Type.ime()).bottom;
+                    assertTrue("composer remains reachable",pos[1]+input.getHeight()<=edge+1);
+                    assertTrue(a.findViewById(R.id.coach22_send).performClick());
+                });
+                waitUntil("keyboard hidden",a->!a.getWindow().getDecorView().getRootWindowInsets()
+                        .isVisible(WindowInsets.Type.ime()));
+            } else view("四周复盘",false,true);
+            view("第 4 周",false,false);
+            capture("coach-report");
+            view("复盘上次",false,true);
+            view("训练场次",false,false);
+            String day=LocalDate.now().minusDays(2).toString();
+            view(day+" · 训练复盘",false,false);
+            capture("coach-latest");
+            view("查看调整建议",false,true);
+            view("逐项选择",false,false);
+            capture("coach-ideas");
+            view("逐项选择",false,true);
+            local("1 · 杠铃卧推",true);
+            local("2 · 俯卧撑",true);
+            local("应用已选 2 项",false);
+            capture("coach-choice");
+            local("应用已选 2 项",true);
+            local("本地调整回执",false);
+            local("×",true);
+            view("已应用选中的调整",false,false);
+            capture("coach-decision");
+            State saved=repo.read();
+            var entries=saved.plan(LocalDate.now().toString()).entries;
+            assertTrue(entries.get(0).sets.stream().filter(r->!r.warmup).allMatch(r->r.grams==62500));
+            assertEquals(9,(int)entries.get(1).sets.get(0).count);
+            assertEquals(15000,(int)entries.get(2).sets.get(0).grams);
+        } finally {
+            if(scenario!=null)scenario.close();
+            field.set(null,previous);
+            db.close();
+        }
+    }
     @Test public void answerEditAdoptReceiptAndInterruptedStream() throws Exception {
         var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Field field=GymDatabase.class.getDeclaredField("instance");
@@ -170,6 +280,24 @@ public class CoachDeviceTest {
             view("规律训练",true,false);
             scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
             waitUntil("editor dismissed",a->panel(a)==null);
+            AtomicReference<String> original=new AtomicReference<>();
+            scenario.onActivity(a->{
+                original.set(week(a).current().id());
+                EditText draft=a.findViewById(R.id.coach22_input);
+                draft.setText("保留未发消息");
+                a.findViewById(R.id.today).performClick();
+            });
+            waitUntil("left coach",a->root(a)==null);
+            scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
+            waitUntil("same session",a->week(a)!=null && week(a).current()!=null &&
+                    original.get().equals(week(a).current().id()));
+            view("提高力量",false,false);
+            scenario.onActivity(a->{
+                EditText draft=a.findViewById(R.id.coach22_input);
+                assertEquals("保留未发消息",draft.getText().toString());
+                draft.setText("");
+                if(panel(a)!=null)panel(a).dismiss();
+            });
             assertTrue(repo.read().plans.isEmpty());
             var candidate=draft(db,s,monday);
             scenario.onActivity(a->Hub.coach(root(a),"week",monday,candidate.id(),null,candidate.draft().id));
