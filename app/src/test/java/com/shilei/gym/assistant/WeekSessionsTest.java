@@ -95,6 +95,9 @@ public class WeekSessionsTest {
         State edited = repo.write(applied, s -> Training.deleteHistory(s, past.id));
         View cleaned = sessions.open(edited.dataset, waiting.id());
         assertTrue(cleaned.versions().isEmpty());
+        assertEquals("已应用",cleaned.header().status);
+        assertNotNull(cleaned.header().firstWrittenDay);
+        assertTrue(cleaned.header().receipt.contains("已导入"));
         assertTrue(cleaned.messages().stream().noneMatch(m -> used.id.equals(m.draftId())));
         assertEquals(2, edited.plans.size());
         assertEquals(edited.version, sessions.applyWeek(state, waiting).version);

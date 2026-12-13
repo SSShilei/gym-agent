@@ -28,7 +28,14 @@ public final class ChatViewModel extends AndroidViewModel {
     private volatile int ticket;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     String unsent = "";
-    boolean busy;
+    private long lastGrant = Long.MIN_VALUE;
+    private Page shownPanel;
+    boolean consumePanel(Page value) {
+        if (value == shownPanel) return false;
+        shownPanel=value;
+        remember("home",null,null,null);
+        return true;
+    }
 
     public ChatViewModel(Application app, SavedStateHandle saved) {
         super(app);
@@ -49,7 +56,9 @@ public final class ChatViewModel extends AndroidViewModel {
     void attach(State s) {
         State previous = source;
         source = s;
-        if (previous != null && previous.dataset.equals(s.dataset) && previous.version == s.version) return;
+        long currentGrant=grant();
+        if (previous != null && previous.dataset.equals(s.dataset) && previous.version == s.version && currentGrant==lastGrant) return;
+        lastGrant=currentGrant;
         if (previous != null && !previous.dataset.equals(s.dataset)) {
             ticket++;
             unsent = "";
@@ -63,7 +72,8 @@ public final class ChatViewModel extends AndroidViewModel {
             return;
         }
         String kind = s.dataset.equals(saved.get("dataset")) ? saved.get("mode") : null;
-        Bundle args = route(kind == null ? "recent" : kind, saved.get("session"));
+        if ("choose".equals(kind)) kind="history";
+        Bundle args = route(kind == null ? "recent" : kind, kind == null ? null : saved.get("session"));
         args.putString("dayOrMonday", saved.get("day"));
         args.putString("workoutId", saved.get("workout"));
         request(args);

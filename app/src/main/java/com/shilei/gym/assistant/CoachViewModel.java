@@ -22,6 +22,7 @@ public final class CoachViewModel extends AndroidViewModel {
     private volatile Coach client;
     private volatile int generation;
     private State seen;
+    private volatile long attachedConsent = Long.MIN_VALUE;
     private boolean running;
     private String taskId;
 
@@ -35,11 +36,13 @@ public final class CoachViewModel extends AndroidViewModel {
     }
 
     void attach(State s) {
-        if (seen != null && seen.dataset.equals(s.dataset) && seen.version == s.version) {
+        long currentConsent = vault.version();
+        if (seen != null && seen.dataset.equals(s.dataset) && seen.version == s.version && attachedConsent == currentConsent) {
             seen = s;
             return;
         }
         cancelClient();
+        attachedConsent = currentConsent;
         seen = s;
         int ticket = generation;
         screen.setValue(new Screen(null, false, "", ""));
@@ -174,6 +177,11 @@ public final class CoachViewModel extends AndroidViewModel {
                 State fresh = repository.read();
                 if (!source.dataset.equals(fresh.dataset) || source.version != fresh.version) return;
                 CoachTask task = CoachTask.pending(fresh, vault.version(), id);
+                if (task != null && task.result == null) {
+                    var cp = CoachTask.JSON.fromJson(task.checkpoint, AgentRunner.Checkpoint.class);
+                    if (cp == null || cp.completedRounds < 1 || cp.requests >= 4 ||
+                            cp.deadline <= System.currentTimeMillis()) return;
+                }
                 if (task != null && vault.enabled()) post(ticket, new Screen(task, false, "", ""));
             } catch (RuntimeException changed) {
                 post(ticket,new Screen(null,false,"无法恢复旧任务，请重新发起",""));
@@ -203,6 +211,11 @@ public final class CoachViewModel extends AndroidViewModel {
     private void post(int ticket, Screen value) {
         main.post(() -> {
             if (ticket != generation) return;
+            if (attachedConsent != vault.version()) {
+                cancelClient();
+                screen.setValue(new Screen(null, false, "授权已变化，请重新核对", ""));
+                return;
+            }
             if (value.task != null) taskId = value.task.id;
             running = value.busy;
             screen.setValue(value);

@@ -17,7 +17,7 @@ final class WeekPlanner {
     static final class Draft {
         String id = Models.id(), parentId, runId, zone, monday, commitId = Models.id();
         long version, consent, preview, expires, answers, appliedAt;
-        String receipt;
+        String receipt, previewDay;
         Plan[] plans = new Plan[7]; // null is rest for selected days, otherwise display the original
         Set<Integer> selected = new TreeSet<>();
         Map<Integer,Integer> minutes = new TreeMap<>();
@@ -168,6 +168,7 @@ final class WeekPlanner {
         check(clock.getZone().getId().equals(zone), "时区已变化，请重新选择训练周");
         Draft d = new Draft();
         d.version = state.version;
+        d.previewDay = today.toString();
         d.target = target;
         d.answers = answers;
         d.zone = zone;
@@ -349,6 +350,7 @@ final class WeekPlanner {
 
     void current(Draft draft) {
         check(state.version == draft.version && day(0).equals(draft.monday), "来源已变化，请重新核对本周");
+        check(draft.previewDay == null || LocalDate.now(clock).toString().equals(draft.previewDay), "日期已变化，请重新预览");
         check(clock.getZone().getId().equals(draft.zone) && clock.millis() < draft.expires,
                 "时区已变化或本周已结束");
         check(editable.containsAll(draft.selected), "日期已锁定或已有安排已变化");

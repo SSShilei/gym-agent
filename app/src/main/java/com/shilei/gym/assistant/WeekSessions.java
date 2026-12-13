@@ -22,7 +22,8 @@ public final class WeekSessions {
         String title = "安排一周", zone, monday, current, run, status = "答题";
         Key question;
         int schema = WeekSurvey.VERSION;
-        long created, updated, answers;
+        long created, updated, answers, appliedAt;
+        String firstWrittenDay, receipt;
         boolean archived;
     }
     static final class Run {
@@ -190,7 +191,7 @@ public final class WeekSessions {
     View answer(View v, State s, Answer answer, String visible) {
         check(s.dataset.equals(v.dataset), "数据集已变化");
         return edit(v, (c, h) -> {
-            check(h.run == null && !"已应用".equals(h.status), "会话已处理，请沿用并重新核对");
+            check(h.run == null && !"已应用".equals(h.status) && !"已拒绝".equals(h.status), "会话已处理，请沿用并重新核对");
             WeekSurvey form = survey(c);
             LocalDate today = LocalDate.now(clock);
             boolean modified = form.get(answer.key) != null;
@@ -231,7 +232,7 @@ public final class WeekSessions {
 
     View review(View v) {
         return edit(v, (c, h) -> {
-            check(h.run == null, "请先取消生成");
+            check(h.run == null && !"已应用".equals(h.status) && !"已拒绝".equals(h.status), "会话已处理，请沿用并重新核对");
             h.current = null;
             h.status = "核对";
         });
@@ -276,6 +277,7 @@ public final class WeekSessions {
 
     View preview(View v, Draft d, String reason, Run run, BooleanSupplier valid) {
         return edit(v, (c, h) -> {
+            check(!"已应用".equals(h.status) && !"已拒绝".equals(h.status), "会话已处理，请沿用并重新核对");
             check(valid.getAsBoolean() && Objects.equals(h.current, d.parentId)
                     && h.answers == d.answers, "草案已变化，请刷新");
             check(d.consent == 0 || d.consent == permission.getAsLong(), "本次授权已撤销");
@@ -325,6 +327,9 @@ public final class WeekSessions {
             draft.receipt = (moves > 0 ? "已移动 " + moves + " 项 · 涉及 " + (moves * 2) + " 天\n" : "")
                     + "已导入 " + training + " 个训练日、" + (draft.selected.size() - training)
                     + " 个休息日 · 保留 " + (7 - draft.selected.size()) + " 天";
+            h.appliedAt = draft.appliedAt;
+            h.receipt = draft.receipt;
+            h.firstWrittenDay = planner.day(Collections.min(draft.selected));
             draft.applied = true;
             row.payload = JSON.toJson(draft);
             h.status = "已应用";
@@ -354,7 +359,7 @@ public final class WeekSessions {
                 Header h = header(c);
                 if (expired.contains(h.current)) {
                     h.current = null;
-                    if (h.run == null && h.question == null) h.status = "核对";
+                    if (h.run == null && h.question == null && h.appliedAt==0) h.status = "核对";
                 }
                 c.thread.payload = JSON.toJson(h);
                 append(c, "系统", "训练记录已更改，相关建议已清理。已确认计划保留。", null);
@@ -385,7 +390,7 @@ public final class WeekSessions {
                     });
                     if (h.run != null && data.runs.stream().noneMatch(r -> r.id.equals(h.run))) h.run = null;
                     if (h.current != null && data.drafts.stream().noneMatch(r -> r.id.equals(h.current))) h.current = null;
-                    if (h.current == null && h.run == null && h.question == null) h.status = "核对";
+                    if (h.current == null && h.run == null && h.question == null && h.appliedAt==0) h.status = "核对";
                     service.persist(data, h);
                 });
             }
