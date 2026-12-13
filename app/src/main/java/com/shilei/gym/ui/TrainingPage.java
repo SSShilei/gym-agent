@@ -269,6 +269,9 @@ public abstract class TrainingPage extends Fragment {
         track(new MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(body)
                 .setNegativeButton("取消", null).setPositiveButton(accept, (d,i) -> perform(run)).create()).show();
     }
+    protected final void optionsSheet(String title,Map<String,Runnable> choices) {
+        PlanSheet.options(this,title,choices);
+    }
     protected void menu(String title, Map<String,Runnable> choices) {
         String[] names = choices.keySet().toArray(new String[0]);
         track(new MaterialAlertDialogBuilder(requireContext()).setTitle(title)

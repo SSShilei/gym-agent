@@ -74,6 +74,9 @@ public class HealthPagesTest {
             View root = activity.getWindow().getDecorView();
             var nav = host(activity).getNavController();
             nav.navigate(R.id.settings);
+            await(() -> find(root, "外观") != null);
+            androidx.recyclerview.widget.RecyclerView list=root.findViewById(R.id.list);
+            list.scrollToPosition(list.getAdapter().getItemCount()-1);
             await(() -> find(root, "云端功能与教练偏好") != null);
             find(root, "云端功能与教练偏好").performClick();
             await(() -> find(root, "保存云端设置") != null);

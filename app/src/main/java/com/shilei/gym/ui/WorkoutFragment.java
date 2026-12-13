@@ -637,7 +637,7 @@ public final class WorkoutFragment extends TrainingPage {
         float r=dp(28);
         shape.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
         shape.setColor(color(R.color.card_surface));
-        ((View)ui.getRoot().getParent()).setBackground(shape);
+        dialog.setOnShowListener(d -> ((View)ui.getRoot().getParent()).setBackground(shape));
         dialog.show();
     }
     private void finish(State seen,boolean complete) {

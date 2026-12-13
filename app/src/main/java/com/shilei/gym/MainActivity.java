@@ -90,6 +90,9 @@ public final class MainActivity extends AppCompatActivity {
         nav.addOnDestinationChangedListener((controller, destination, args) -> {
             android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId()==R.id.diary ? R.id.today : destination.getId());
             binding.tabs.setVisibility(item == null ? View.GONE : View.VISIBLE);
+            boolean gradient = light && (destination.getId()==R.id.today || destination.getId()==R.id.week
+                    || destination.getId()==R.id.history);
+            binding.getRoot().setBackgroundResource(gradient?R.drawable.v22_page:R.color.fog);
             if (item != null) item.setChecked(true);
             resumeLabel();
         });

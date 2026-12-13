@@ -263,6 +263,52 @@ public class CoachTest {
         assertEquals(1,result.requests);
     }
 
+    @Test public void simulatedHttpExchangeStaysIdenticalWithTwentyLocalProjections() {
+        // Inject a closed transport. Exercise the real HTTP request builder and SSE listener without sockets.
+        List<String> requests=new ArrayList<>();
+        okhttp3.sse.EventSource.Factory local=(exchange,listener) -> {
+            var buffer=new okio.Buffer();
+            try { Objects.requireNonNull(exchange.body()).writeTo(buffer); }
+            catch(java.io.IOException e) {throw new AssertionError(e);}
+            assertEquals("POST",exchange.method());
+            requests.add(buffer.readUtf8());
+            var source=new okhttp3.sse.EventSource() {
+                public okhttp3.Request request() { return exchange; }
+                public void cancel() {}
+            };
+            listener.onEvent(source,null,null,frame("{\"content\":\"同步\",\"reasoning_content\":\"hidden\"}",null));
+            listener.onEvent(source,null,null,frame("{\"content\":\"完成\"}","stop"));
+            listener.onEvent(source,null,null,"{\"choices\":[],\"usage\":{\"prompt_tokens\":25,\"completion_tokens\":10}}");
+            listener.onEvent(source,null,null,"[DONE]");
+            return source;
+        };
+        for(int round=0;round<2;round++) {
+            Host host=new Host();
+            Coach.Input in=input(false);
+            in.review=true;
+            in.instruction="概括这次训练的实绩和下一次可关注的事项。";
+            in.context="2026-01-01 已完成工作组，重量单位为克。杠铃卧推 8次 TOTAL 60000。";
+            var model=new DeepSeek("offline","test",new Contract(in,host),local);
+            Coach.Result result=new Coach(model).run(in,host);
+            assertEquals(1,result.requests);
+            assertEquals(0,result.toolCalls);
+            assertEquals(25,result.promptTokens);
+            assertEquals(10,result.completionTokens);
+            assertEquals(0,result.unknownUsage);
+            assertEquals("同步完成",result.text);
+            if(round==1) for(int i=0;i<20;i++) {
+                in.exercises.get(0).instructions="仅本地展示 "+i;
+                String rebuilt=new DeepSeek("offline","test",new Contract(in,host),local)
+                        .body(new Request(List.of(),List.of(),false,false,1,1000L));
+                assertTrue(requests.get(0).equals(rebuilt));
+            }
+            assertEquals(round+1,requests.size());
+        }
+        assertTrue(requests.get(0).equals(requests.get(1)));
+        assertFalse(parse(requests.get(0)).has("tools"));
+        assertEquals(1500,parse(requests.get(0)).get("max_tokens").getAsInt());
+    }
+
     @Test public void malformedStreamsNeverYieldResults() {
         StreamFrames duplicate = new StreamFrames();
         duplicate.append(piece(0,"a","{}"),null);

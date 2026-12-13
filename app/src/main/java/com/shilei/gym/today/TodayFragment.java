@@ -65,6 +65,7 @@ public final class TodayFragment extends TrainingPage {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(2),0,0,0);
         header.addView(type("今天",24,true),-2,-2);
+        header.setContentDescription("今天，选择日期查看计划");
         header.addView(type(LocalDate.now().format(DateTimeFormatter.ofPattern("M 月 d 日 · EEEE", Locale.CHINA)),12,false),-2,-2);
         header.setOnClickListener(v -> datePicker(d -> Hub.plan(this,d)));
         page.top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
@@ -138,8 +139,7 @@ public final class TodayFragment extends TrainingPage {
                         new int[]{color(R.color.v22_done),color(R.color.blue_panel)});
                 done.setCornerRadius(dp(26));
                 hero.getRoot().setBackground(done);
-                long valid=sessions.stream().flatMap(w->w.entries.stream()).flatMap(e->e.sets.stream())
-                        .filter(r->!r.warmup && r.status==Status.DONE).count();
+                int valid=sessions.stream().flatMap(w->w.entries.stream()).mapToInt(e->TrainingStats.groups(e,false)).sum();
                 bind(hero,completedPlan?"今日已完成":"今日实绩",
                         sessions.size()==1 && recent.snapshot.title!=null?recent.snapshot.title:sessions.size()+" 场已完成",
                         valid+" 个有效工作组\n已收录至训练历史","查看报告",() -> selectSession(sessions,false));
@@ -181,9 +181,9 @@ public final class TodayFragment extends TrainingPage {
             var energy=Nutrients.day(data,day).values().get(Nutrients.Metric.ENERGY);
             var target=Nutrients.Metric.ENERGY.target(Nutrients.goal(data,day,false));
             String intake=energy.known()==0?"未记录":(energy.approximate()?"约 ":"")+
-                    new java.text.DecimalFormat("#,##0.#",java.text.DecimalFormatSymbols.getInstance(Locale.CHINA)).format(energy.sum());
+                    formatEnergy(energy.sum());
             tile(tiles,"饮食",intake,energy.known()==0?"":"千卡",
-                    (energy.missing()>0?"待补 "+energy.missing()+" 项 · ":"")+(target==null?"设置目标":"目标 "+target.toPlainString()+" 千卡"),
+                    (energy.missing()>0?"待补 "+energy.missing()+" 项 · ":"")+(target==null?"设置目标":"目标 "+formatEnergy(target)+" 千卡"),
                     new SnapshotChart(requireContext(),energy.progress(target),null),() -> go(R.id.diary,day,null));
             View space=new View(requireContext());
             tiles.addView(space,dp(10),dp(10));
@@ -201,6 +201,9 @@ public final class TodayFragment extends TrainingPage {
         });
     }
 
+    private static String formatEnergy(java.math.BigDecimal value) {
+        return new java.text.DecimalFormat("#,##0.#",java.text.DecimalFormatSymbols.getInstance(Locale.CHINA)).format(value);
+    }
     private int color(int id) { return requireContext().getColor(id); }
     private TextView type(String text,int size,boolean bold) {
         TextView label=WeekStrip.text(requireContext(),text,size,bold,color(bold?R.color.ink:R.color.muted));
@@ -261,7 +264,10 @@ public final class TodayFragment extends TrainingPage {
         LinearLayout measure=line(tile);
         measure.setGravity(Gravity.BOTTOM);
         measure.setPadding(0,dp(6),0,dp(4));
-        measure.addView(type(value,value.length()>6?18:23,true),-2,-2);
+        if (value.length()>7) measure.setOrientation(LinearLayout.VERTICAL);
+        var reading=type(value,value.length()>6?18:23,true);
+        reading.setTypeface(Typeface.create("sans-serif-black",Typeface.NORMAL));
+        measure.addView(reading,-2,-2);
         measure.addView(type(" "+unit,12,false),-2,-2);
         tile.addView(chart,-1,dp(30));
         var caption=type(foot,12,false);
@@ -279,7 +285,7 @@ public final class TodayFragment extends TrainingPage {
             });
         }
         if(actions.size()==1) actions.values().iterator().next().run();
-        else menu("选择训练场次",actions);
+        else optionsSheet("选择训练场次",actions);
     }
     private void quick() {
         Map<String,Runnable> actions=new LinkedHashMap<>();
@@ -294,7 +300,7 @@ public final class TodayFragment extends TrainingPage {
         actions.put("记腰围",() -> Hub.measure(this,"腰围"));
         if(data.active()==null) actions.put(Training.history(data).stream().anyMatch(w -> day.equals(w.day) &&
                 TrainingStats.validSession(w))?"再练一场":"选择训练",() -> go(R.id.choose,day,null));
-        menu("记一笔",actions);
+        optionsSheet("记一笔",actions);
     }
     private void bind(FragmentTodayBinding view, String eyebrow, String headline, String subtitle,
                       String action, Runnable click) {

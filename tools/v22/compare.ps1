@@ -1,0 +1,42 @@
+# Compare full frames at equal logical widths. No cropping, masking or edits.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$base = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$dest = New-Item -ItemType Directory -Force (Join-Path $base 'build/compare22')
+$pairs = [ordered]@{
+  'today'='today'; 'today-rest'='today-rest'; 'today-complete'='today-complete'
+  'plan'='plan'; 'edit'='edit'; 'fill'='fill'; 'filled'='filled'
+  'coach-welcome-live'='welcome'; 'coach-question'='coach-q2'; 'coach-card'='coach-card'
+  'coach-confirm'='coach-detail'; 'coach-receipt'='coach-receipt'; 'coach-stream'='coach-stream'
+  'coach-interrupt'='coach-interrupt'; 'coach-ideas'='suggestions'; 'coach-choice'='chosen'
+  'coach-decision'='decision'; 'coach-report'='report'; 'evidence'='evidence'
+  'training-collapsed'='training-collapsed'; 'training-expanded'='training-expanded'
+  'rest-normal'='rest-normal'; 'rest-ten'='last-ten'; 'finish-review'='finish-review'
+  'history'='history'; 'body'='body'; 'diary'='diary'
+}
+$font = [Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold)
+try {
+  foreach ($name in $pairs.Keys) {
+    $ref = [Drawing.Image]::FromFile((Join-Path $base ("build/prototype22/360/"+$pairs[$name]+".png")))
+    $actual = [Drawing.Image]::FromFile((Join-Path $base "build/device22/$name.png"))
+    $rh = [int]($ref.Height*360/$ref.Width)
+    $ah = [int]($actual.Height*360/$actual.Width)
+    $frame = [Drawing.Bitmap]::new(756,([Math]::Max($rh,$ah)+52))
+    $g = [Drawing.Graphics]::FromImage($frame)
+    try {
+      $g.Clear([Drawing.Color]::FromArgb(226,233,246))
+      $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+      $g.DrawString('HTML   /   360 px',$font,[Drawing.Brushes]::MidnightBlue,12,10)
+      $g.DrawString('ANDROID   /   360 dp',$font,[Drawing.Brushes]::MidnightBlue,384,10)
+      $g.DrawImage($ref,12,40,360,$rh)
+      $g.DrawImage($actual,384,40,360,$ah)
+      $frame.Save((Join-Path $dest.FullName "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+      $g.Dispose()
+      $frame.Dispose()
+      $actual.Dispose()
+      $ref.Dispose()
+    }
+  }
+} finally { $font.Dispose() }
+Write-Output ("Compared "+$pairs.Count+" screen states.")

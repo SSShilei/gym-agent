@@ -35,6 +35,7 @@ final class DeepSeek implements Model {
             """;
     private final String key, model;
     private final Contract contract;
+    private final EventSource.Factory events;
     private final JsonObject week;
     private static final String WEEK = """
             生成训练周候选，只返回 JSON，不要代码块。示例：
@@ -49,6 +50,10 @@ final class DeepSeek implements Model {
     private volatile boolean cancelled;
 
     DeepSeek(String key, String model, Contract contract) {
+        this(key,model,contract,EventSources.createFactory(HTTP));
+    }
+    DeepSeek(String key, String model, Contract contract, EventSource.Factory events) {
+        this.events=events;
         this.key = key;
         this.model = model;
         this.contract = contract;
@@ -57,6 +62,7 @@ final class DeepSeek implements Model {
     DeepSeek(String key, String model, JsonObject week) {
         this.key = key;
         this.model = model;
+        this.events = EventSources.createFactory(HTTP);
         this.week = week.deepCopy();
         contract = null;
     }
@@ -158,7 +164,7 @@ final class DeepSeek implements Model {
         };
         guard.run();
         if (cancelled) throw new IllegalStateException("已取消");
-        current = EventSources.createFactory(HTTP).newEventSource(exchange, listener);
+        current = events.newEventSource(exchange, listener);
         try {
             StreamFrames assembler = new StreamFrames();
             while (!cancelled) {
