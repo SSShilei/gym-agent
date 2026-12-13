@@ -29,7 +29,8 @@ public final class ReportFragment extends TrainingPage {
             var actions=line(box);
             if (com.shilei.gym.stats.TrainingStats.validSession(w)) button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
             button(actions,"另存模板",false,() -> TemplateUi.copy(this,w.snapshot,w));
-            button(box,"请教练复盘最近一场",false,() -> go(R.id.coach,w.day,null));
+            if (com.shilei.gym.stats.TrainingStats.validSession(w))
+                button(box,"复盘本场",false,() -> com.shilei.gym.Hub.coach(this,"review",w.day,w.id));
         });
         for (Entry e:w.entries) {
             List<SetRow> rows=e.sets.stream().filter(r -> !r.warmup && r.status==Status.DONE).collect(Collectors.toList());

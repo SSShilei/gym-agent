@@ -135,7 +135,8 @@ public class TrainingPageTest {
             picker.dismiss();
             draw();
             click("开始训练");
-            waitFor(() -> find(root,"调整本场") != null);
+            waitFor(() -> find(root,"更多训练操作") != null);
+            click("更多训练操作");
             record();
             waitFor(() -> gym.state().getValue().active().rest != null);
             Session before = gym.state().getValue().active();
@@ -196,6 +197,7 @@ public class TrainingPageTest {
             click("撤销记录");
             waitFor(() -> gym.state().getValue().active().lastSetId==null);
             assertNull(gym.state().getValue().active().rest);
+            if (find(root,"全表")==null) click("更多训练操作");
             click("全表");
             click("返回专注");
             record();
@@ -311,6 +313,54 @@ public class TrainingPageTest {
     private static View sheet() {
         return ShadowDialog.getLatestDialog().getWindow().getDecorView();
     }
+    @Test public void copyDraftToNextKeepsTargetsAndFocusAndRequiresExplicitRecord() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var gym=startBench(controller.get(),2,0);
+            ((TextView)root.findViewById(R.id.weight)).setText("62.5");
+            ((TextView)root.findViewById(R.id.count)).setText("7");
+            click("本组设置");
+            long version=gym.state().getValue().version;
+            click("复制到下一组");
+            sheetClick("复制");
+            assertEquals(version,gym.state().getValue().version);
+            assertEquals(0,TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE));
+            record();
+            waitFor(() -> find(root,"记录第 2 组    62.5 kg × 7 次")!=null);
+            var second=gym.state().getValue().active().entries.get(0).sets.get(1);
+            assertEquals(60000,(int)second.grams);
+            assertEquals(8,(int)second.count);
+            assertNull(second.actualGrams);
+            assertNull(second.actualCount);
+        }
+    }
+    @Test public void foldedToolsAndLastTenSecondsPreserveInputUntilExplicitRecord() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            android.provider.Settings.Global.putInt(controller.get().getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,2);
+            var gym=startBench(controller.get(),2,9);
+            assertNull(find(root,"全表"));
+            assertNull(find(root,"上次  暂无可比记录"));
+            assertNull(find(root,"移除此组"));
+            click("本组设置");
+            assertNotNull(find(root,"移除此组"));
+            assertNotNull(find(root,"RIR / RPE"));
+            click("本组设置");
+            assertNull(find(root,"移除此组"));
+            record();
+            waitFor(() -> find(root,"即将结束 · 准备好")!=null);
+            assertTrue(((TextView)root.findViewById(R.id.clock)).getText().toString().matches("00:0[1-9]"));
+            assertNull(find(root,"纠错"));
+            click("已完成 1 组");
+            assertNotNull(find(root,"纠错"));
+            ((TextView)root.findViewById(R.id.weight)).setText("64");
+            click("更多训练操作");
+            assertNotNull(find(root,"跳过本动作剩余 1 组"));
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(10,TimeUnit.SECONDS);
+            assertTrue(find(root,"休息结束，可以继续训练").isShown());
+            assertNotNull(find(root,"记录第 2 组    64 kg × 8 次"));
+            assertTrue(find(root,"全表").isShown());
+            assertEquals(1,TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE));
+        }
+    }
     @Test public void reviewCanCancelAbandonOrRejectConcurrentChange() throws Exception {
         try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             var gym=startBench(controller.get(),1,90);
@@ -416,6 +466,7 @@ public class TrainingPageTest {
             assertNotNull(find(root,"撤销记录"));
             assertTrue(root.findViewById(R.id.record_set).isShown());
             ((TextView)root.findViewById(R.id.count)).setText("7");
+            click("更多训练操作");
             click("跳过本动作剩余 2 组");
             sheetClick("跳过 2 组");
             waitFor(() -> find(root,"记录第 1 组    40 kg × 12 次")!=null);
@@ -427,6 +478,7 @@ public class TrainingPageTest {
             var active=gym.state().getValue().active();
             assertEquals(1,TrainingPage.sum(active.entries,Status.DONE));
             assertEquals(4,TrainingPage.sum(active.entries,Status.PENDING));
+            if (find(root,"全表")==null) click("更多训练操作");
             click("全表");
             var before=new ViewModelProvider(controller.get()).get(WorkoutFragment.Inputs.class);
             var saved=new androidx.lifecycle.SavedStateHandle();
