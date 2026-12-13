@@ -95,7 +95,7 @@ final class ChatCards {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         int tint=suggestions?R.color.pink_text:R.color.pine;
         TextView name=label(caption,12,tint,true);
-        var mark=Objects.requireNonNull(context.getDrawable(icon)).mutate();
+        var mark=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(context,icon)).mutate();
         mark.setTint(color(tint));
         mark.setBounds(0,0,dp(16),dp(16));
         name.setCompoundDrawablesRelative(mark,null,null,null);
