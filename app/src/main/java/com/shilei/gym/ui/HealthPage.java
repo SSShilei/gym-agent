@@ -52,7 +52,17 @@ abstract class HealthPage extends ToolsFragment {
         line.setPadding(dp(16),dp(12),dp(16),dp(12));
     }
 
-    private TextView caption(LinearLayout box, String value, int size, int color) {
+    LinearLayout card() {
+        LinearLayout box = column();
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(16));
+        surface.setColor(color(R.color.card_surface));
+        box.setBackground(surface);
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return add(box);
+    }
+
+    TextView caption(LinearLayout box, String value, int size, int color) {
         TextView line = new TextView(requireContext());
         line.setText(value);
         line.setTextSize(size);
@@ -60,6 +70,22 @@ abstract class HealthPage extends ToolsFragment {
         line.setTextColor(color);
         box.addView(line);
         return line;
+    }
+
+    void formatPage() {
+        binding.content.setPadding(dp(16), 0, dp(16), dp(32));
+        binding.bar.setTitleTextColor(color(R.color.ink));
+    }
+
+    MaterialButton row(LinearLayout box, String title, Runnable click) {
+        MaterialButton button = action(title, click);
+        button.setStrokeWidth(0);
+        button.setTextColor(color(R.color.ink));
+        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        button.setTextSize(15);
+        button.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        box.addView(button, -1, -2);
+        return button;
     }
 
     LinearLayout column() {
@@ -85,6 +111,18 @@ abstract class HealthPage extends ToolsFragment {
         Space gap = new Space(requireContext());
         row.addView(gap, dp(8), 1);
         row.addView(action(b, second), new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    /** One-shot navigation after a confirmed quick add, including rotation during the write. */
+    void returnToSource() {
+        if (binding == null) return;
+        binding.getRoot().post(() -> {
+            if (binding == null || !isResumed()) return;
+            var controller = androidx.navigation.fragment.NavHostFragment.findNavController(this);
+            if (controller.getCurrentDestination() != null &&
+                    getParentFragmentManager().getPrimaryNavigationFragment() == this)
+                controller.popBackStack();
+        });
     }
 
     void show(Dialog dialog) {

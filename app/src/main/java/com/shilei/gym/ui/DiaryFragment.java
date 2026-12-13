@@ -25,8 +25,8 @@ public final class DiaryFragment extends HealthMeals {
     public static final class Editor extends ViewModel {
         String day, dataset;
         Meal draft, append;
-        boolean editing, saving;
-        final MutableLiveData<Long> success = new MutableLiveData<>();
+        boolean editing, saving, quick;
+        final MutableLiveData<String> success = new MutableLiveData<>();
 
         void begin(Meal value, boolean edit, Meal target) {
             draft = value;
@@ -37,6 +37,7 @@ public final class DiaryFragment extends HealthMeals {
         void reset() {
             begin(null, false, null);
             saving = false;
+            quick = false;
         }
     }
 
@@ -45,12 +46,14 @@ public final class DiaryFragment extends HealthMeals {
     private OnBackPressedCallback back;
 
     @Override public void onViewCreated(@NonNull View view, Bundle saved) {
+        formatPage();
         editor = new ViewModelProvider(this).get(Editor.class);
         if (editor.day == null) {
             Bundle args = getArguments() == null ? Bundle.EMPTY : getArguments();
             String today = LocalDate.now().toString();
             editor.day = saved == null ? args.getString("day", today) : saved.getString("day", today);
-            if (saved == null && "new".equals(args.getString("id"))) {
+            if (saved == null && ("new".equals(args.getString("id")) || args.getBoolean("quickMeal"))) {
+                editor.quick = args.getBoolean("quickMeal");
                 int hour = LocalTime.now().getHour();
                 String type = hour < 10 ? "早餐" : hour < 15 ? "午餐" : hour < 21 ? "晚餐" : "加餐";
                 editor.begin(Nutrition.draft(editor.day, type), false, null);
@@ -60,7 +63,14 @@ public final class DiaryFragment extends HealthMeals {
             @Override public void handleOnBackPressed() { back(); }
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), back);
-        editor.success.observe(getViewLifecycleOwner(), ignored -> { render(); top(); });
+        editor.success.observe(getViewLifecycleOwner(), dataset -> {
+            if (dataset == null) return;
+            editor.success.setValue(null);
+            render();
+            top();
+            State current = gym.state().getValue();
+            if (current != null && dataset.equals(current.dataset)) returnToSource();
+        });
         gym.state().observe(getViewLifecycleOwner(), latest -> {
             if (editor.dataset != null && !editor.dataset.equals(latest.dataset)) editor.reset();
             editor.dataset = latest.dataset;
@@ -106,7 +116,9 @@ public final class DiaryFragment extends HealthMeals {
     }
 
     private void discard() {
+        boolean quick = editor.quick;
         editor.reset();
+        if (quick) { super.back(); return; }
         render();
         top();
     }
@@ -132,22 +144,27 @@ public final class DiaryFragment extends HealthMeals {
                     + (difference.signum() > 0 ? "+" : "") + difference.toPlainString() + " 千卡"
                     + (today.missing + yesterday.missing > 0 ? "（部分统计）" : "");
         }
-        summary(day + "  ·  已记录", today.label(), hint);
+        nutritionCard(state, day, hint);
+        button("记一餐", true, () -> choose("选择餐次", Nutrition.TYPES, index ->
+                begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null)));
         pair("前一天", () -> change(date.minusDays(1).toString()), "后一天",
                 () -> change(date.plusDays(1).toString()));
         button("选择日期  ·  " + day, false, () -> date(day, this::change));
-        button("记一餐", true, () -> choose("选择餐次", Nutrition.TYPES, index ->
-                begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null)));
-        dailyActions(state, day);
         List<Meal> meals = Nutrition.meals(state, day);
+        heading("当天餐次 · " + meals.size() + " 条记录");
+        var box = card();
         for (String type : Nutrition.TYPES) {
             String label = Nutrition.total(state, day, type).label();
-            button(type + "    " + label, false, () -> begin(Nutrition.draft(day, type), false, null));
+            row(box, type + "    " + label, () -> begin(Nutrition.draft(day, type), false, null))
+                    .setTextColor(color(R.color.pine));
             for (Meal meal : meals) {
                 if (!meal.type.equals(type)) continue;
-                button(describe(meal) + "\n" + Nutrition.total(meal).label(), false, () -> existing(meal));
+                var protein = Nutrients.Metric.PROTEIN;
+                row(box, describe(meal) + "\n" + Nutrition.total(meal).label() + " · "
+                        + Nutrients.total(meal.portions,protein).label(protein,null), () -> existing(meal));
             }
         }
+        dailyActions(state, day);
         button("管理自建食物", false, () -> search(state, null));
     }
 
@@ -327,7 +344,8 @@ public final class DiaryFragment extends HealthMeals {
     private void saved(Meal draft) {
         if (editor.draft != draft) return;
         editor.day = draft.day;
+        String returnDataset = editor.quick ? editor.dataset : "";
         editor.reset();
-        editor.success.setValue(System.nanoTime());
+        editor.success.setValue(returnDataset);
     }
 }

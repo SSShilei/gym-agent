@@ -26,7 +26,11 @@ import java.util.List;
 public final class BodyFragment extends HealthPage {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private String metric = Body.METRICS.get(0);
-    private int limit = 25;
+    private int limit = 5;
+    private boolean extended;
+    private QuickEntry quick;
+    private androidx.appcompat.app.AlertDialog quickDialog;
+    private EditText quickInput;
     private final MediaPicker photos = new MediaPicker(this);
     private final String[] dates = {LocalDate.now().minusDays(7).toString(), LocalDate.now().toString()};
     private String angle = "正面";
@@ -37,91 +41,194 @@ public final class BodyFragment extends HealthPage {
     public BodyFragment() { super(R.string.body); }
 
     @Override public void onViewCreated(@NonNull View view, Bundle saved) {
+        formatPage();
         binding.bar.setNavigationIcon(null);
+        quick = new androidx.lifecycle.ViewModelProvider(this).get(QuickEntry.class);
         if (saved != null) {
             metric = saved.getString("metric", metric);
             limit = saved.getInt("limit", limit);
+            extended = saved.getBoolean("extended", false);
             dates[0] = saved.getString("first", dates[0]);
             dates[1] = saved.getString("second", dates[1]);
             angle = saved.getString("angle", angle);
         }
+        com.shilei.gym.Hub.receive(this, args -> {
+            String choice = args.getString("metric");
+            if (choice == null || !Body.METRICS.contains(choice) || quick.saving) return;
+            quick.reset();
+            quick.metric = choice;
+            State state = gym.state().getValue();
+            if (state != null) select(state, choice);
+        });
+        quick.completed.observe(getViewLifecycleOwner(), key -> {
+            if (key == null) return;
+            quick.completed.setValue(null);
+            State state = gym.state().getValue();
+            if (state != null && key.equals(state.dataset)) returnToSource();
+        });
         gym.state().observe(getViewLifecycleOwner(), this::render);
+        gym.errors().observe(getViewLifecycleOwner(), error -> {
+            if (error != null && quick.saving) {
+                quick.saving = false;
+                quickDialog = null;
+                quickInput = null;
+            }
+        });
     }
 
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("metric", metric);
         out.putInt("limit", limit);
+        out.putBoolean("extended", extended);
         out.putString("first", dates[0]);
         out.putString("second", dates[1]);
         out.putString("angle", angle);
     }
 
     private void render(State state) {
-        if (!state.dataset.equals(dataset)) visible = false;
+        if (!state.dataset.equals(dataset)) {
+            visible = false;
+            if (dataset != null) quick.reset();
+        }
         dataset = state.dataset;
         secure(visible);
         binding.content.removeAllViews();
+        if (quick.metric != null) metric = quick.metric;
+        String today = LocalDate.now().toString();
+        LinearLayout tabs = add(new LinearLayout(requireContext()));
+        for (String item : Arrays.asList("体重", "腰围", "其他")) {
+            boolean other = item.equals("其他");
+            boolean active = other ? !"体重".equals(metric) && !"腰围".equals(metric) : item.equals(metric);
+            MaterialButton tab = action(item, () -> {
+                if (other) choose("测量项目", Body.METRICS, index -> select(state, Body.METRICS.get(index)));
+                else select(state, item);
+            });
+            tab.setSelected(active);
+            tab.setStrokeWidth(0);
+            tab.setTextColor(color(active ? R.color.pine : R.color.muted));
+            tab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    color(active ? R.color.blue_panel : R.color.card_surface)));
+            tabs.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+        }
         List<Measurement> trend = Body.trend(state, metric);
         List<Measurement> history = Body.history(state, metric);
-        if (trend.isEmpty()) summary(metric, "还没有测量记录", "可补录往日数据，同一天支持多次测量");
-        else {
-            Measurement latest = trend.get(trend.size() - 1);
-            String change = "";
-            if (trend.size() > 1) {
-                BigDecimal delta = Body.display(latest).subtract(Body.display(trend.get(trend.size() - 2)));
-                change = "  ·  较上次记录日 " + (delta.signum() > 0 ? "+" : "")
-                        + delta.toPlainString() + " " + Body.unit(metric);
-            }
-            summary(metric + "  ·  " + latest.day, value(latest), history.size() + " 次测量" + change);
+        String firstDay = LocalDate.parse(today).minusDays(6).toString();
+        List<Measurement> week = new java.util.ArrayList<>();
+        Measurement recent = null;
+        for (Measurement m : trend) if (m.day.compareTo(today) <= 0) {
+            recent = m;
+            if (m.day.compareTo(firstDay) >= 0) week.add(m);
         }
-        button("记录" + metric, true, () -> edit(state, null));
-        button("切换项目  ·  " + metric, false, () -> choose("测量项目", Body.METRICS, index -> {
-            metric = Body.METRICS.get(index);
-            limit = 25;
-            render(state);
-            top();
-        }));
+        Measurement current = recent != null && today.equals(recent.day) ? recent : null;
+        LinearLayout box = card();
+        caption(box, "今日" + metric + "   ·   " + today, 15, color(R.color.muted));
+        TextView actual = caption(box, current == null ? "未记录" : value(current), 32, color(R.color.ink));
+        actual.setTypeface(Typeface.DEFAULT_BOLD);
+        actual.setFontFeatureSettings("tnum");
+        if (current == null && recent != null)
+            caption(box, "最近一次  " + recent.day + "  ·  " + value(recent), 14, color(R.color.muted));
         if ("体重".equals(metric)) {
-            String today = LocalDate.now().toString();
             Goal goal = Nutrients.goal(state, today, true);
             String target = "未设置体重目标";
             if (goal != null) {
-                target = "目标 " + kg(goal.weightGrams) + " kg · " + goal.day + " 起";
-                Measurement last = null;
-                for (Measurement m : trend) if (m.day.compareTo(today) <= 0) last = m;
-                if (last != null) {
-                    int gap = last.value - goal.weightGrams;
-                    target += "\n" + last.day + (gap == 0 ? " 已达到目标"
-                            : (gap > 0 ? " 高于目标 " : " 低于目标 ") + kg(Math.abs(gap)) + " kg");
+                target = "目标 " + kg(goal.weightGrams) + " kg  ·  " + goal.day + " 起";
+                if (current != null) {
+                    int gap = current.value - goal.weightGrams;
+                    target += gap == 0 ? "\n已达到目标" :
+                            "\n" + (gap > 0 ? "高于目标 " : "低于目标 ") + kg(Math.abs(gap)) + " kg";
                 }
             }
-            detail(Body.average(state, today).label() + "\n" + target);
+            caption(box, target, 14, color(R.color.pine));
+        }
+        if (!trend.isEmpty()) {
+            caption(box, "变化趋势", 16, color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
+            List<Measurement> points = extended ? trend.subList(Math.max(0,trend.size()-30),trend.size()) : week;
+            if (!points.isEmpty()) {
+                String from = extended ? points.get(0).day : firstDay;
+                String until = extended ? points.get(points.size()-1).day : today;
+                TrendChart chart = new TrendChart(points, state, from, until);
+                box.addView(chart,-1,dp(122));
+                caption(box, from + " 至 " + until +
+                        (chart.targets.isEmpty() ? "" : "\n虚线为当时体重目标"), 14, color(R.color.muted));
+            }
+            if (trend.size() > week.size()) row(box, extended ? "返回最近 7 天" : "查看近 30 个测量日", () -> {
+                extended = !extended;
+                render(state);
+            });
+        }
+        if (week.isEmpty()) caption(box, "最近 7 天无有效记录，可补录往日测量。", 14, color(R.color.muted));
+        else {
+            BigDecimal total = BigDecimal.ZERO;
+            for (Measurement m : week) total = total.add(Body.display(m));
+            String average = total.divide(BigDecimal.valueOf(week.size()), metric.equals("体重") ? 3 : 1,
+                    java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            caption(box, "7 日均值  " + average + " " + Body.unit(metric) + "  ·  覆盖 " + week.size() + "/7 天",
+                    15, color(R.color.ink));
+            if (week.size() >= 2) {
+                BigDecimal delta = Body.display(week.get(week.size()-1)).subtract(Body.display(week.get(0)));
+                caption(box, "首末有效日变化  " + (delta.signum() > 0 ? "+" : "") + delta.toPlainString()
+                        + " " + Body.unit(metric), 14, color(R.color.muted));
+            }
+        }
+        button("记录" + metric, true, () -> edit(state, null));
+        if ("体重".equals(metric))
             pair("快速记体重", () -> quick(state), "体重目标", () -> goal(state, today));
+        if (!history.isEmpty()) {
+            heading("最近测量");
+            LinearLayout list = card();
+            for (int i = 0; i < Math.min(history.size(), limit); i++) {
+                Measurement m = history.get(i);
+                String label = m.day + "   " + localTime(m).format(CLOCK) + "     " + value(m);
+                row(list, label, () -> choose(label + "\n" + m.zone, Arrays.asList("更正", "删除"), index -> {
+                    if (index == 0) edit(state, m);
+                    else confirm("删除这次测量？", label, "删除",
+                            () -> gym.write(state, s -> Body.delete(s, m.id, m.revision)));
+                }));
+            }
+            if (history.size() > limit) button("显示更多", false, () -> { limit += 25; render(state); });
         }
-        if (trend.isEmpty()) {
-            compare(state);
-            return;
-        }
-        heading("变化趋势");
-        List<Measurement> window = trend.subList(Math.max(0, trend.size() - 30), trend.size());
-        TrendChart chart = add(new TrendChart(window, state));
-        chart.getLayoutParams().height = dp(138);
-        text(window.get(0).day + "   至   " + window.get(window.size() - 1).day
-                + "\n最近 " + window.size() + " 个测量日，每日取最后一次"
-                + (chart.targets.isEmpty() ? "" : " · 虚线为体重目标"));
         compare(state);
-        heading("测量明细");
-        for (int i = 0; i < Math.min(history.size(), limit); i++) {
-            Measurement m = history.get(i);
-            String label = m.day + "   " + localTime(m).format(CLOCK) + "     " + value(m);
-            button(label, false, () -> choose(label + "\n" + m.zone, Arrays.asList("更正", "删除"), index -> {
-                if (index == 0) edit(state, m);
-                else confirm("删除这次测量？", label, "删除",
-                        () -> gym.write(state, s -> Body.delete(s, m.id, m.revision)));
-            }));
-        }
-        if (history.size() > limit) button("显示更多", false, () -> { limit += 25; render(state); });
+        if (quick.metric != null && !quick.saving && quickDialog == null) quickEntry(state);
+    }
+
+    private void select(State state, String item) {
+        metric = item;
+        extended = false;
+        limit = 5;
+        render(state);
+        top();
+    }
+
+    public static final class QuickEntry extends androidx.lifecycle.ViewModel {
+        String metric, input = "", dataset;
+        boolean saving;
+        final androidx.lifecycle.MutableLiveData<String> completed = new androidx.lifecycle.MutableLiveData<>();
+        void reset() { metric = dataset = null; input = ""; saving = false; }
+    }
+
+    private void quickEntry(State state) {
+        if (quick.dataset != null && !quick.dataset.equals(state.dataset)) { quick.reset(); return; }
+        quick.dataset = state.dataset;
+        String item = quick.metric;
+        Form form = new Form();
+        EditText value = form.amount(item + " · " + Body.unit(item), null);
+        value.setText(quick.input);
+        QuickEntry entry = quick;
+        quickDialog = form.open("记" + item, "保存", () -> {
+            if (entry.saving || !item.equals(entry.metric)) return;
+            Measurement measurement = Body.create(item, LocalDate.now().toString(), number(value), System.currentTimeMillis());
+            entry.saving = true;
+            entry.input = value.getText().toString();
+            gym.write(state, s -> Body.save(s, measurement), result -> {
+                entry.reset();
+                entry.completed.setValue(result.dataset);
+            });
+        });
+        quickDialog.setOnCancelListener(dialog -> { entry.reset(); quickDialog = null; quickInput = null; });
+        quickDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
+                .setOnClickListener(v -> quickDialog.cancel());
+        quickInput = value;
     }
 
     private static String kg(int grams) {
@@ -207,6 +314,9 @@ public final class BodyFragment extends HealthPage {
 
     @Override public void onDestroyView() {
         secure(false);
+        if (quickInput != null && quick.metric != null) quick.input = quickInput.getText().toString();
+        quickInput = null;
+        quickDialog = null;
         visible = false;
         super.onDestroyView();
     }
@@ -266,9 +376,13 @@ public final class BodyFragment extends HealthPage {
         private final java.util.TreeMap<Long,Integer> targets = new java.util.TreeMap<>();
         private int top, bottom;
 
-        TrendChart(List<Measurement> points, State state) {
+        private final long from, to;
+
+        TrendChart(List<Measurement> points, State state, String startDay, String endDay) {
             super(requireContext());
             this.points = points;
+            from = LocalDate.parse(startDay).toEpochDay();
+            to = LocalDate.parse(endDay).toEpochDay();
             days = new long[points.size()];
             high = low = points.get(0);
             top = bottom = low.value;
@@ -281,18 +395,20 @@ public final class BodyFragment extends HealthPage {
                 bottom = Math.min(bottom, m.value);
             }
             if ("体重".equals(metric)) {
-                Goal initial = Nutrients.goal(state, points.get(0).day, true);
-                if (initial != null) targets.put(days[0], initial.weightGrams);
+                Goal initial = Nutrients.goal(state, startDay, true);
+                if (initial != null) targets.put(from, initial.weightGrams);
                 for (Goal g : state.goals) if (g.weightGrams != null) {
                     long at = LocalDate.parse(g.day).toEpochDay();
-                    if (at > days[0] && at <= days[days.length - 1]) targets.put(at, g.weightGrams);
+                    if (at > from && at <= to) targets.put(at, g.weightGrams);
                 }
                 for (int grams : targets.values()) {
                     top = Math.max(top, grams);
                     bottom = Math.min(bottom, grams);
                 }
             }
-            setContentDescription("最低 " + value(low) + "，最高 " + value(high));
+            StringBuilder description = new StringBuilder("最低 " + value(low) + "，最高 " + value(high));
+            for (Measurement m : points) description.append("。").append(m.day).append(" ").append(value(m));
+            setContentDescription(description);
             paint.setColor(color(R.color.pine));
             paint.setTextSize(dp(13));
             paint.setStrokeWidth(dp(2));
@@ -302,6 +418,7 @@ public final class BodyFragment extends HealthPage {
             super.onDraw(canvas);
             float height = getHeight() - dp(54);
             float width = getWidth() - dp(16);
+            long span = Math.max(1,to-from);
             canvas.drawText(value(high), 0, dp(16), paint);
             if (low != high) canvas.drawText(value(low), 0, getHeight() - dp(5), paint);
             float lastX = 0, lastY = 0;
@@ -311,9 +428,8 @@ public final class BodyFragment extends HealthPage {
                 paint.setPathEffect(goalLine);
                 for (var entry : targets.entrySet()) {
                     Long until = targets.higherKey(entry.getKey());
-                    long span = Math.max(1, days[days.length - 1] - days[0]);
-                    float left = dp(8) + (entry.getKey() - days[0]) * width / span;
-                    float right = dp(8) + (until == null ? width : (until - days[0]) * width / span);
+                    float left = dp(8) + (entry.getKey() - from) * width / span;
+                    float right = dp(8) + (until == null ? width : (until - from) * width / span);
                     float y = dp(27) + (top == bottom ? height / 2 : (top - entry.getValue()) * height / range);
                     canvas.drawLine(left, y, right, y, paint);
                 }
@@ -321,12 +437,17 @@ public final class BodyFragment extends HealthPage {
                 paint.setColor(color(R.color.pine));
             }
             for (int i = 0; i < points.size(); i++) {
-                float x = dp(8) + (days.length == 1 ? width / 2 :
-                        (days[i] - days[0]) * width / (days[days.length - 1] - days[0]));
+                float x = dp(8) + (to == from ? width / 2 : (days[i] - from) * width / span);
                 float y = dp(27) + (top == bottom ? height / 2 :
                         (top - points.get(i).value) * height / range);
-                if (i > 0 && days[i] == days[i-1] + 1) canvas.drawLine(lastX, lastY, x, y, paint);
-                canvas.drawCircle(x, y, dp(4), paint);
+                if (i > 0 && days[i] == days[i-1] + 1) {
+                    paint.setStrokeWidth(dp(3));
+                    canvas.drawLine(lastX, lastY, x, y, paint);
+                }
+                canvas.drawCircle(x, y, dp(5), paint);
+                paint.setColor(color(R.color.card_surface));
+                canvas.drawCircle(x, y, dp(2), paint);
+                paint.setColor(color(R.color.pine));
                 lastX = x;
                 lastY = y;
             }

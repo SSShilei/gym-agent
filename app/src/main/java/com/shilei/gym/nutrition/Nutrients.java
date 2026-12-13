@@ -26,6 +26,11 @@ public final class Nutrients {
     }
 
     public record Value(BigDecimal sum, int known, int missing, boolean approximate) {
+        /** Paint only a bounded arc. The label always preserves the actual intake, including overages. */
+        public int progress(BigDecimal target) {
+            if (known == 0 || target == null || target.signum() <= 0) return 0;
+            return sum.min(target).movePointRight(3).divide(target,0,RoundingMode.HALF_UP).intValueExact();
+        }
         public boolean complete() { return known > 0 && missing == 0; }
         public String label(Metric metric, Goal goal) {
             String text = known == 0 ? (missing == 0 ? "未记录" : "待补 " + missing + " 项")
@@ -74,15 +79,19 @@ public final class Nutrients {
     public record Average(BigDecimal amount, int count, boolean approximate) {}
     public record Week(List<Day> days, Map<Metric,Average> means) {}
 
+    public static Day day(State state, String day) {
+        List<Portion> parts = portions(state, day);
+        Map<Metric,Value> metrics = new EnumMap<>(Metric.class);
+        for (Metric metric : Metric.values()) metrics.put(metric, total(parts, metric));
+        return new Day(day, Body.on(state, "体重", day), Collections.unmodifiableMap(metrics));
+    }
+
     public static Week week(State state, String date) {
         LocalDate monday = LocalDate.parse(date).with(DayOfWeek.MONDAY);
         List<Day> days = new ArrayList<>();
         for (int i = 0; i < 7; i++) {
             String day = monday.plusDays(i).toString();
-            List<Portion> parts = portions(state, day);
-            Map<Metric,Value> metrics = new EnumMap<>(Metric.class);
-            for (Metric metric : Metric.values()) metrics.put(metric, total(parts, metric));
-            days.add(new Day(day, Body.on(state, "体重", day), metrics));
+            days.add(day(state, day));
         }
         Map<Metric,Average> means = new EnumMap<>(Metric.class);
         for (Metric metric : Metric.values()) {
