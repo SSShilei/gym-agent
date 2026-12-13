@@ -1,5 +1,6 @@
 package com.shilei.gym.assistant;
 
+import com.shilei.gym.training.PlanFill;
 import com.google.gson.Gson;
 import com.shilei.gym.coach.Coach;
 import com.shilei.gym.data.*;
@@ -19,6 +20,25 @@ final class CoachTask {
     boolean review, react, weight, fourWeeks;
     List<String> excluded = new ArrayList<>();
     Coach.Result result;
+    String threadId, dialogueContext;
+    long threadRevision;
+    transient DailyThreads.Card reply;
+
+    static CoachTask ask(State s, long consent, String question, DailyThreads.Card previous) {
+        if (consent < 0 || question == null || question.isBlank() || question.length() > 160)
+            throw new IllegalArgumentException("请核对问题与云端授权");
+        CoachTask task = create(s, consent, question, true, false, false, 0, List.of());
+        task.threadId = previous == null ? task.id : previous.id();
+        task.dialogueContext = "";
+        if (previous != null) {
+            DailyThreads.Header h = previous.header();
+            if (!"chat".equals(h.taskKind) || h.archived || h.consent != consent)
+                throw new IllegalStateException("会话已归档或授权变化，请另建会话");
+            task.threadRevision = previous.revision();
+            task.dialogueContext = DailyThreads.context(previous.turns());
+        }
+        return task;
+    }
 
     static CoachTask create(State s, long consent, String goal, boolean review, boolean react,
             boolean weight, int minutes, List<String> excluded) {
@@ -68,7 +88,7 @@ final class CoachTask {
                 || !day.equals(LocalDate.now().toString()) || System.currentTimeMillis() >= expires
                 || !zone.equals(ZoneId.systemDefault().getId()))
             throw new IllegalStateException("授权、日期或来源记录已变化，请重新生成");
-        if (!review && (s.local("started", day) != null || s.sessions.stream().anyMatch(w -> day.equals(w.day))))
+        if (!review && (s.startedDays.contains(day) || s.local("started", day) != null || s.sessions.stream().anyMatch(w -> day.equals(w.day))))
             throw new IllegalStateException("今天已经开练，请手动调整本场");
         String reason = review ? null : manualReason(s, day);
         if (reason != null) throw new IllegalStateException(reason);
@@ -101,6 +121,11 @@ final class CoachTask {
         in.react = react;
         in.allowWeight = weight;
         in.checkpoint = checkpoint;
+        if (threadId != null) {
+            in.dialogue = true;
+            in.context = dialogueContext;
+            return in;
+        }
         if (review) {
             List<Session> history = Training.history(s);
             if (history.isEmpty()) throw new IllegalStateException("没有已完成的训练可复盘");
@@ -182,6 +207,30 @@ final class CoachTask {
         counts.forEach((name, row) -> summary.append("\n").append(name).append(" ")
                 .append(row[0]).append("/").append(row[1]).append("/").append(row[2]));
         return summary.toString();
+    }
+
+    PlanFill.Draft fill(State state, String entryId) {
+        State local=new State();
+        local.exercises=state.exercises;
+        local.profiles=state.profiles;
+        local.venues=state.venues;
+        local.plans.add(result.plan);
+        return new PlanFill.Draft(local,result.plan,entryId);
+    }
+
+    CoachTask withTargets(State state, String entryId, int groups, Integer grams, int count, int rest) {
+        var fill=fill(state,entryId);
+        var first=fill.snapshot().sets.stream().filter(PlanFill::ordinary)
+                .findFirst().orElseThrow(()->new IllegalArgumentException("没有可编辑的工作组"));
+        fill.resize(groups);
+        if (!java.util.Objects.equals(grams,first.grams)) fill.fill(PlanFill.Field.WEIGHT,grams);
+        if (count!=first.count) fill.fill(PlanFill.Field.COUNT,count);
+        if (rest!=first.restSeconds) fill.fill(PlanFill.Field.REST,rest);
+        CoachTask copy=JSON.fromJson(JSON.toJson(this),CoachTask.class);
+        copy.result.plan=fill.preview().result();
+        copy.result.plan.source=result.plan.source;
+        copy.result.seconds=copy.validate(state,copy.result.plan);
+        return copy;
     }
 
     int validate(State s, Plan p) {

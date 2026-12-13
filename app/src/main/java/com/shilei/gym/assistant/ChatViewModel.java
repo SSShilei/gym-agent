@@ -29,7 +29,50 @@ public final class ChatViewModel extends AndroidViewModel {
     private Bundle pending;
     private volatile int ticket;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-    String unsent = "";
+    // In-memory only. A page without a persistent ID owns just its current composer.
+    private final Map<String,String> drafts = new HashMap<>();
+    private record PendingQuestion(long revision,String text) {}
+    private final Map<String,PendingQuestion> questions = new HashMap<>();
+    private String anonymousDraft = "";
+    private long draftGrant = Long.MIN_VALUE;
+    private boolean switching;
+    boolean ownsInput(Page owner) {
+        return owner!=null && owner==page.getValue() && !switching && source!=null
+                && source.dataset.equals(owner.dataset) && vault.version()==draftGrant && grant()==lastGrant;
+    }
+    String draft(Page owner) {
+        if (!ownsInput(owner)) return "";
+        return owner.id==null ? anonymousDraft : drafts.getOrDefault(owner.id,"");
+    }
+    void draft(Page owner,String value) {
+        if (!ownsInput(owner)) return;
+        if (owner.id==null) anonymousDraft=value;
+        else if (value.isEmpty()) drafts.remove(owner.id);
+        else drafts.put(owner.id,value);
+    }
+    String question, command;
+    void compose(String text, DailyThreads.Card previous) {
+        ticket++;
+        switching=false;
+        command = null;
+        question = text;
+        String id = previous == null ? null : previous.id();
+        if (previous!=null) questions.put(id,new PendingQuestion(previous.revision(),text));
+        remember(id == null ? "home" : "daily",id,null,null);
+        page.setValue(new Page(source.dataset,"chat",id,null,null,previous,List.of(),""));
+    }
+    void answered(DailyThreads.Card card) {
+        ticket++;
+        switching=false;
+        Page current=page.getValue();
+        if (current!=null && "chat".equals(current.mode) && current.id==null && !anonymousDraft.isEmpty())
+            drafts.put(card.id(),anonymousDraft);
+        anonymousDraft="";
+        questions.remove(card.id());
+        question = null;
+        remember("daily",card.id(),null,null);
+        page.setValue(new Page(source.dataset,"daily",card.id(),null,null,card,List.of(),""));
+    }
     private long lastGrant = Long.MIN_VALUE;
     private Page shownPanel;
     private volatile LocalChanges.Preview suggestion;
@@ -65,11 +108,17 @@ public final class ChatViewModel extends AndroidViewModel {
         State previous = source;
         source = s;
         long currentGrant=grant();
-        if (previous != null && previous.dataset.equals(s.dataset) && previous.version == s.version && currentGrant==lastGrant) return;
+        boolean newScope=previous==null || !previous.dataset.equals(s.dataset)
+                || vault.version()!=draftGrant || currentGrant!=lastGrant;
+        if (!newScope && previous.version == s.version) return;
         lastGrant=currentGrant;
-        if (previous != null && !previous.dataset.equals(s.dataset)) {
+        draftGrant=vault.version();
+        if (newScope && previous!=null) {
             ticket++;
-            unsent = "";
+            drafts.clear();
+            questions.clear();
+            anonymousDraft="";
+            question = command = null;
             pending = null;
             page.setValue(null);
         }
@@ -77,6 +126,12 @@ public final class ChatViewModel extends AndroidViewModel {
             Bundle route = pending;
             pending = null;
             request(route);
+            return;
+        }
+        if (question != null && page.getValue() != null && "chat".equals(page.getValue().mode())) {
+            // Returning from cloud settings must never dispatch or discard the unsent text.
+            DailyThreads.Card previousCard = page.getValue().card();
+            compose(question,previousCard!=null && previousCard.header().consent==currentGrant ? previousCard:null);
             return;
         }
         String kind = s.dataset.equals(saved.get("dataset")) ? saved.get("mode") : null;
@@ -95,7 +150,14 @@ public final class ChatViewModel extends AndroidViewModel {
         saved.set("workout", workout);
     }
     void request(Bundle args) {
+        request(args,null);
+    }
+    void request(Bundle args, String original) {
         if (source == null) { pending = new Bundle(args); return; }
+        switching=true;
+        anonymousDraft="";
+        question = null;
+        command = original;
         submit(s -> resolve(s, args));
     }
     LiveData<Page> history() {
@@ -116,18 +178,24 @@ public final class ChatViewModel extends AndroidViewModel {
     }
     void revisitWeek(String id,String monday) {
         Page last=page.getValue();
-        if(last==null || !"week".equals(last.mode()) || !source.dataset.equals(last.dataset()))return;
+        if(switching || last==null || !"week".equals(last.mode()) || !source.dataset.equals(last.dataset()))return;
         remember("week",id,monday,null);
         if(!Objects.equals(last.id(),id))
             page.setValue(new Page(source.dataset,"week",id,monday,null,null,List.of(),""));
     }
     void manage(DailyThreads.Card card, String action, String title) {
+        if ("delete".equals(action)) {
+            drafts.remove(card.id());
+            questions.remove(card.id());
+        }
         submit(s -> {
             daily.manage(s, card, action, title);
             return resolve(s, route("delete".equals(action) ? "history" : "daily", card.id()));
         });
     }
     void deleteAll(Page entry) {
+        drafts.clear();
+        questions.clear();
         submit(s -> db.runInTransaction(() -> {
             if (WeekSessions.isRunning() || !s.dataset.equals(entry.dataset))
                 throw new IllegalStateException("请先停止运行中的任务");
@@ -157,6 +225,15 @@ public final class ChatViewModel extends AndroidViewModel {
     private void deliver(int id, Page value) {
         main.post(() -> {
             if (id != ticket || !source.dataset.equals(value.dataset)) return;
+            switching=false;
+            if (value.card!=null) {
+                PendingQuestion savedQuestion=questions.remove(value.id);
+                if (savedQuestion!=null && savedQuestion.revision==value.card.revision()
+                        && !value.card.header().archived && value.card.header().consent==grant()) {
+                    compose(savedQuestion.text,value.card);
+                    return;
+                }
+            }
             remember(value.mode, value.id, value.day, value.workout);
             page.setValue(value);
         });
@@ -171,8 +248,15 @@ public final class ChatViewModel extends AndroidViewModel {
                             + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"), h.updated,!h.archived && "待确认".equals(h.status)));
         }
         for (var r : new ConversationStore(db).list(s.dataset)) if (DailyThreads.daily(r)) {
-            var h = daily.read(s, r.id, grant()).header();
-            rows.add(new Item(r.id, r.sequence, true, h.title,
+            var card = daily.read(s, r.id, grant());
+            var h = card.header();
+            String title=h.title;
+            if ("训练问答".equals(title) && !card.turns().isEmpty()) {
+                String text=card.turns().get(0).question();
+                title+=" · "+(text.codePointCount(0,text.length())>18
+                        ? text.substring(0,text.offsetByCodePoints(0,18))+"…":text);
+            }
+            rows.add(new Item(r.id, r.sequence, true, title,
                     (h.archived ? "归档 · " : "") + h.status + " · " + h.day, h.updated,!h.archived && "待确认".equals(h.status)));
         }
         rows.sort(Comparator.comparingLong(Item::updated).reversed());

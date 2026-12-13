@@ -15,6 +15,8 @@ public final class Coach {
     public static final class Input {
         public String taskId, dataset, day, zone, version, instruction = "", context = "", checkpoint;
         public boolean review, react, allowWeight;
+        // Absent for existing tasks, keeping their checkpoint fingerprints stable.
+        public Boolean dialogue;
         public List<Exercise> exercises = new ArrayList<>();
         public List<Preference> preferences = new ArrayList<>();
         public Plan plan;
@@ -73,7 +75,12 @@ public final class Coach {
         try {
             Input in = GSON.fromJson(GSON.toJson(input), Input.class);
             check(in.taskId != null && in.version != null && in.zone != null && in.day != null && in.dataset != null);
-            if (in.review && (in.context == null || in.context.trim().isEmpty()))
+            if (Boolean.TRUE.equals(in.dialogue)) {
+                check(in.review && !in.react && !in.allowWeight && in.checkpoint == null
+                        && in.exercises.isEmpty() && in.preferences.isEmpty() && in.plan == null
+                        && in.instruction != null && !in.instruction.isBlank() && in.instruction.length() <= 160
+                        && in.context != null && in.context.length() <= 1800);
+            } else if (in.review && (in.context == null || in.context.trim().isEmpty()))
                 throw new IllegalStateException("没有可复盘的训练");
             if (!in.review && in.exercises.isEmpty()) throw new IllegalStateException("请先选择可用动作");
             if (in.instruction == null || in.instruction.length() > 1000)

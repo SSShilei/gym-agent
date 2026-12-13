@@ -23,10 +23,11 @@ final class Contract implements Tools {
         drafts = new Drafts(in, ports, allowed);
     }
     boolean review() { return in.review; }
+    boolean dialogue() { return Boolean.TRUE.equals(in.dialogue); }
     Coach.Result decode(String content) {
         if (!in.review) return drafts.decode(parse(content));
         Coach.Result answer = new Coach.Result();
-        answer.kind = "review";
+        answer.kind = dialogue() ? "chat" : "review";
         answer.text = content.trim();
         return answer;
     }
@@ -90,6 +91,7 @@ final class Contract implements Tools {
 
     JsonArray definitions() {
         JsonArray tools = new JsonArray();
+        if (dialogue()) return tools;
         define(tools, "get_day_plan", "读取已绑定目标日的计划", "");
         define(tools, "get_recent_training", "同口径训练，最多四场，days 为 1 到 90", "exerciseId:string,days:integer");
         define(tools, "search_exercises", "按部位、器械和排除列表筛选最多五个候选", "?muscle:string,?equipment:string,?exclude:array");

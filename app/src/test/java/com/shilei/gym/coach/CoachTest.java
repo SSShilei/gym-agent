@@ -23,6 +23,7 @@ public class CoachTest {
     private static final class Host implements Coach.Ports {
         int recent, weight, validated;
         String checkpoint, completeTurn;
+        StringBuilder deltas=new StringBuilder();
         @Override public boolean valid() { return true; }
         @Override public String recent(String exercise, int days) { recent++; return "8 reps"; }
         @Override public String weight() { weight++; return "99877 g"; }
@@ -32,7 +33,9 @@ public class CoachTest {
             if (value != null && completeTurn == null && parse(value).get("completedRounds").getAsInt() > 0)
                 completeTurn = value;
         }
-        @Override public void event(String type, String text) {}
+        @Override public void event(String type, String text) {
+            if ("answer.delta".equals(type)) deltas.append(text);
+        }
     }
     private static Exercise exercise(String id) {
         Exercise x = new Exercise();
@@ -70,6 +73,54 @@ public class CoachTest {
             }
         }
         return in;
+    }
+
+    @Test public void dialogueUsesOneStreamingReadOnlyRequestWithoutExtraToolsOrBusinessPayload() {
+        Host host=new Host();
+        Coach.Input in=input(false);
+        in.review=true;
+        in.dialogue=true;
+        in.exercises.clear();
+        in.instruction="现在能做三个";
+        in.context="用户：俯卧撑怎么练？\n教练：目前能做几个？\n";
+        var wire=new DeepSeek("offline","test",new Contract(in,host));
+        int[] calls={0};
+        Model fake=new Model(){
+            @Override public int estimate(Request req) {return wire.estimate(req);}
+            @Override public Reply complete(Request req,Runnable check,Consumer<String> delta) {
+                calls[0]++;
+                assertFalse(req.tools());
+                var body=parse(wire.body(req));
+                assertFalse(body.has("tools"));
+                assertEquals(1500,body.get("max_tokens").getAsInt());
+                assertTrue(body.get("stream").getAsBoolean());
+                var messages=body.getAsJsonArray("messages");
+                var context=parse(messages.get(1).getAsJsonObject().get("content").getAsString());
+                assertEquals(Set.of("day","instruction","evidence"),context.keySet());
+                assertEquals(in.instruction,context.get("instruction").getAsString());
+                assertEquals(in.context,context.get("evidence").getAsString());
+                delta.accept("答");
+                delta.accept("复");
+                return new Reply("答复",List.of(),new Usage(80,2,0,80));
+            }
+            @Override public void cancel() {}
+        };
+        var result=new Coach(fake).run(in,host);
+        assertEquals("chat",result.kind);
+        assertEquals("答复",result.text);
+        assertEquals(result.text,host.deltas.toString());
+        assertNull(result.plan);
+        assertTrue(result.candidates.isEmpty());
+        assertEquals(1,result.requests);
+        assertEquals(0,result.toolCalls+host.recent+host.validated+host.weight);
+        assertEquals(80,result.promptTokens);
+        assertEquals(2,result.completionTokens);
+        in.allowWeight=true;
+        assertThrows(IllegalStateException.class,()->new Coach(fake).run(in,host));
+        in.allowWeight=false;
+        in.instruction="  ";
+        assertThrows(IllegalStateException.class,()->new Coach(fake).run(in,host));
+        assertEquals(1,calls[0]);
     }
 
     @Test public void onlyValidNewPreferencesSurviveAndNoModelCanWrite() {

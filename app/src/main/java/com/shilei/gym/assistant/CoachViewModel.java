@@ -23,7 +23,8 @@ public final class CoachViewModel extends AndroidViewModel {
     private volatile int generation;
     private State seen;
     private volatile long attachedConsent = Long.MIN_VALUE;
-    private boolean running;
+    private boolean running, revising;
+    boolean revising() { return revising; }
     private String taskId;
     private String userTurn;
     String userTurn(){return userTurn;}
@@ -58,7 +59,8 @@ public final class CoachViewModel extends AndroidViewModel {
                     if (cp == null || cp.completedRounds < 1 || cp.requests >= 4 || cp.deadline <= System.currentTimeMillis())
                         task = null;
                 }
-                if (task == null || !vault.enabled()) {
+                if (task == null && vault.enabled()) return;
+                if (!vault.enabled()) {
                     for (Models.Local l : fresh.local) if ("coachTask".equals(l.kind)) clear(s, l.id);
                     return;
                 }
@@ -95,7 +97,7 @@ public final class CoachViewModel extends AndroidViewModel {
             java.util.function.BooleanSupplier allowed = () -> ticket == generation && vault.enabled()
                     && task.consent == vault.version() && repository.current(s);
             daily.begin(s, task, allowed);
-            if (!allowed.getAsBoolean()) return;
+            if (!allowed.getAsBoolean()) throw new IllegalStateException("授权或数据已变化，请重新核对");
             Coach service = new Coach(vault.unlock(), vault.model());
             client = service;
             Coach.Result result = service.run(input, new Coach.Ports() {
@@ -126,6 +128,7 @@ public final class CoachViewModel extends AndroidViewModel {
                 }
                 @Override public int validate(Models.Plan plan) { return task.validate(s, plan); }
                 @Override public void save(String checkpoint) {
+                    if (task.threadId != null) return; // Never persist partial questions or deltas.
                     task.checkpoint = checkpoint;
                     if (checkpoint == null) clear(s, task.id);
                     else if (valid()) repository.checkpoint(s, task.record(), this::valid);
@@ -194,6 +197,8 @@ public final class CoachViewModel extends AndroidViewModel {
     }
 
     void revise(CoachTask task) {
+        if (running) return;
+        revising = true;
         int ticket = ++generation;
         State s = seen;
         running = true;
@@ -203,11 +208,15 @@ public final class CoachViewModel extends AndroidViewModel {
             try {
                 task.check(s, vault.version());
                 task.result.seconds = task.validate(s, task.result.plan);
-                task.preview++;
-                repository.checkpoint(s, task.record(), () -> ticket == generation && task.consent == vault.version());
+                long previous=task.preview++;
+                repository.checkpoint(s, task.record(), () -> ticket == generation && task.consent == vault.version(), current -> {
+                    CoachTask stored=CoachTask.pending(current,task.consent,task.id);
+                    if(stored==null || stored.preview!=previous || stored.result==null || stored.result.plan==null)
+                        throw new IllegalStateException("草案已变化");
+                });
                 post(ticket, new Screen(task, false, "已更新预览", ""));
             } catch (RuntimeException e) {
-                post(ticket, new Screen(CoachTask.pending(repository.read(), vault.version()), false,
+                post(ticket, new Screen(CoachTask.pending(repository.read(), vault.version(), task.id), false,
                         "无法修改，请检查参数和时长上限", ""));
             }
         });
@@ -223,6 +232,7 @@ public final class CoachViewModel extends AndroidViewModel {
             }
             if (value.task != null) taskId = value.task.id;
             running = value.busy;
+            if (!running) revising = false;
             screen.setValue(value);
         });
     }
@@ -233,10 +243,16 @@ public final class CoachViewModel extends AndroidViewModel {
     private void cancelClient() {
         generation++;
         running = false;
+        revising = false;
         Coach service = client;
         if (service != null) service.cancel();
     }
     void cancel() {
+        if (revising) {
+            cancelClient();
+            select(seen, taskId);
+            return;
+        }
         cancelClient();
         State s = seen;
         String previousId = taskId;
@@ -244,7 +260,7 @@ public final class CoachViewModel extends AndroidViewModel {
         screen.setValue(new Screen(null, false, "本次任务已取消", ""));
     }
     @Override protected void onCleared() {
-        boolean inFlight = running;
+        boolean inFlight = running && !revising;
         cancelClient();
         if (inFlight && seen != null) io.execute(() -> clear(seen, taskId));
         io.shutdown();

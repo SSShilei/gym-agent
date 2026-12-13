@@ -20,7 +20,23 @@ final class DailyThreads {
         boolean archived;
         final Set<String> dependencies = new HashSet<>();
     }
-    record Card(String id, long revision, Header header, String body, int bytes) {}
+    record Turn(String question, String answer) {}
+    record Card(String id, long revision, Header header, String body, int bytes, List<Turn> turns) {}
+
+    /** The same excerpt is used for consent, dispatch and the optimistic check. */
+    static String context(List<Turn> turns) {
+        StringBuilder text = new StringBuilder();
+        for (int i = Math.max(0, turns.size()-3); i < turns.size(); i++) {
+            Turn turn = turns.get(i);
+            String answer = turn.answer;
+            if (answer.length() > 400) {
+                int end = Character.isHighSurrogate(answer.charAt(399)) ? 399 : 400;
+                answer = answer.substring(0,end) + "…";
+            }
+            text.append("用户：").append(turn.question).append("\n教练：").append(answer).append('\n');
+        }
+        return text.toString();
+    }
     private final GymDatabase db;
     private final ConversationStore store;
     private final GymRepository repo;
@@ -40,7 +56,7 @@ final class DailyThreads {
         check(daily(row), "请打开对应的会话");
         Header h = JSON.fromJson(row.payload, Header.class);
         check(h.payloadVersion == 1 && ("today".equals(h.taskKind) || "review".equals(h.taskKind)
-                || "four".equals(h.taskKind)), "此会话需更新应用后打开");
+                || "four".equals(h.taskKind) || "chat".equals(h.taskKind)), "此会话需更新应用后打开");
         return h;
     }
     private static void save(Conversation c, Header h, String visible) {
@@ -56,6 +72,19 @@ final class DailyThreads {
     void begin(State source, CoachTask task, BooleanSupplier valid) {
         db.runInTransaction(() -> {
             check(valid.getAsBoolean() && repo.current(source), "任务已失效");
+            if (task.threadId != null) {
+                // No durable message until the complete answer passes validation.
+                if (task.threadRevision == 0) {
+                    check(task.threadId.equals(task.id) && task.dialogueContext.isEmpty()
+                            && store.read(source.dataset, task.id) == null, "请重新核对问题");
+                } else {
+                    Card previous = read(source,task.threadId,task.consent);
+                    check(previous.revision == task.threadRevision && !previous.header.archived
+                            && previous.header.consent == task.consent && "chat".equals(previous.header.taskKind)
+                            && context(previous.turns).equals(task.dialogueContext), "会话已变化，请重新核对");
+                }
+                return;
+            }
             Conversation old = store.read(source.dataset, task.id);
             if (old != null) {
                 check(task.checkpoint != null && !decode(old.thread).archived, "请重新核对任务");
@@ -84,6 +113,31 @@ final class DailyThreads {
     void finish(State source, CoachTask task, BooleanSupplier valid) {
         db.runInTransaction(() -> {
             check(valid.getAsBoolean() && repo.current(source), "任务已失效");
+            if (task.threadId != null) {
+                check("chat".equals(task.result.kind) && !task.result.text.isBlank(), "未收到完整答复");
+                store.edit(source.dataset,task.threadId,task.threadRevision,c -> {
+                    Header h = task.threadRevision == 0 ? new Header() : decode(c.thread);
+                    if (task.threadRevision == 0) {
+                        check(task.threadId.equals(task.id), "会话已删除");
+                        h.taskKind = "chat";
+                        h.title = "训练问答";
+                        h.consent = task.consent;
+                    }
+                    check(!h.archived && "chat".equals(h.taskKind) && h.consent == task.consent, "会话已变化");
+                    h.day = task.day;
+                    h.status = "已答复";
+                    h.sourceVersion = task.version;
+                    h.updated = System.currentTimeMillis();
+                    c.thread.payload = JSON.toJson(h);
+                    MessageRow message = new MessageRow();
+                    message.payload = JSON.toJson(new Turn(task.goal,task.result.text));
+                    c.messages.add(message);
+                    check(valid.getAsBoolean(), "任务已取消");
+                });
+                task.reply = read(source,task.threadId,task.consent);
+                check(valid.getAsBoolean(), "任务已取消");
+                return;
+            }
             Conversation old = store.read(source.dataset, task.id);
             check(old != null, "会话已删除");
             store.edit(source.dataset, task.id, old.thread.sequence, c -> {
@@ -100,8 +154,14 @@ final class DailyThreads {
         Conversation c = store.read(s.dataset, id);
         check(c != null, "会话已删除");
         Header h = decode(c.thread);
-        String body = c.messages.isEmpty() ? "" : JSON.fromJson(c.messages.get(0).payload, String.class);
+        List<Turn> turns = new ArrayList<>();
+        boolean chat = "chat".equals(h.taskKind);
+        String body = chat || c.messages.isEmpty() ? "" : JSON.fromJson(c.messages.get(0).payload, String.class);
         int bytes = (c.thread.payload + body).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (chat && h.consent == grant) for (MessageRow message : c.messages) {
+            turns.add(JSON.fromJson(message.payload,Turn.class));
+            bytes += message.payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        }
         Models.Local receipt = s.local(CoachTask.RECEIPT, id);
         Models.Local feedback = s.local("feedback", id);
         if (h.consent != grant) { body = ""; h.status = "授权已变化"; }
@@ -110,7 +170,7 @@ final class DailyThreads {
             h.updated = Math.max(h.updated, receipt.revision);
         } else if (feedback != null && feedback.payload.startsWith("rejected/")) h.status = "已拒绝";
         else if ("待确认".equals(h.status) && CoachTask.pending(s, grant, id) == null) h.status = "预览已失效";
-        return new Card(id, c.thread.sequence, h, body, bytes);
+        return new Card(id, c.thread.sequence, h, body, bytes, Collections.unmodifiableList(turns));
     }
     void manage(State s, Card card, String action, String title) {
         db.runInTransaction(() -> {

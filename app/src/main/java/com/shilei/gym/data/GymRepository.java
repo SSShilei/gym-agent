@@ -90,12 +90,16 @@ public final class GymRepository {
 
     /** A checkpoint is local-only and must not invalidate its own source revision. */
     public void checkpoint(State seen, Local task, java.util.function.BooleanSupplier valid) {
+        checkpoint(seen,task,valid,ignored->{});
+    }
+    public void checkpoint(State seen, Local task, java.util.function.BooleanSupplier valid, Consumer<State> verify) {
         Objects.requireNonNull(task);
         db.runInTransaction(() -> {
             List<GymRow> rows = dao.rows();
             State current = decode(rows);
             if (!valid.getAsBoolean() || !current.dataset.equals(seen.dataset) || current.version != seen.version)
                 throw new IllegalStateException("来源记录已变更");
+            verify.accept(current);
             current.local.removeIf(l -> "coachTask".equals(l.kind)
                     && (task.id.equals(l.id) || l.expiresAt <= System.currentTimeMillis()));
             if (!"coachTask".equals(task.kind)) throw new IllegalArgumentException();

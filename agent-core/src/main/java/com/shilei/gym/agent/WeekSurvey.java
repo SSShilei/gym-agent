@@ -8,15 +8,15 @@ import java.util.*;
 public final class WeekSurvey {
     public static final int VERSION = 1;
     public enum Key {
-        WEEK("想安排哪一周？"),
-        GOAL("这一周最想练什么？", "提高力量", "增肌", "建立习惯", "保持状态", "一般体能"),
-        EXPERIENCE("你现在的训练经验如何？", "刚开始", "规律训练", "自主编排", "重新开始", "不确定"),
-        AVAILABILITY("想练几天，哪些天有空？"),
-        DURATION("单次训练最多多少分钟？"),
-        EQUIPMENT("能用哪些器械？"),
-        STYLE("想怎样分配动作？", "全身", "上下肢", "胸、背、肩、腿分日", "请教练安排", "自定义安排", "沿用模板"),
-        EXCLUSIONS("哪些动作或器械要避开？"),
-        EXISTING("如何处理已有安排？");
+        WEEK("你想从哪一周开始练？"),
+        GOAL("这一周，你最想达成什么目标？", "提高力量", "增肌", "建立习惯", "保持状态", "一般体能"),
+        EXPERIENCE("最近的训练状态更像哪一种？", "刚开始", "规律训练", "自主编排", "重新开始", "不确定"),
+        AVAILABILITY("想练几天？哪几天有空？"),
+        DURATION("算上热身和休息，每次能练多久？"),
+        EQUIPMENT("你会在哪儿练？能用哪些器械？"),
+        STYLE("不同训练日，你想怎么分配部位？", "全身", "上下肢", "胸、背、肩、腿分日", "请教练安排", "自定义安排", "沿用模板"),
+        EXCLUSIONS("有哪些动作或器械想先跳过？"),
+        EXISTING("这周已有计划，哪些天要保留？");
         public final String prompt;
         public final List<String> choices;
         Key(String prompt, String... choices) {

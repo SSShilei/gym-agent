@@ -5,4 +5,9 @@
     <string name="food_reference">%1$s · %2$s</string>
     <string name="empty_plan">还没有计划，选择动作开始安排。</string>
     <string name="week_nutrition_mean">完整记录日的均值\n%1$s</string>
+    <string name="coach_daily_original">%1$s\n只统一改动的参数，导入前不修改正式计划。</string>
+    <string name="coach_daily_delta">%1$s\n→ %2$s\n全场预计 %3$d 分钟</string>
+    <string name="coach_rest_delta">工作组预览 · %1$d 组将调整\n%2$s → %3$d 秒</string>
+    <string name="coach_sets_delta">工作组预览\n原  %1$s\n现  %2$s</string>
+    <string name="coach_sets_preview">工作组预览\n%1$s</string>
 </resources>

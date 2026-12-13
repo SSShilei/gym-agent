@@ -15,13 +15,15 @@ import java.util.Objects;
 
 /** Shared compact sheet for navigation and local shortcuts. No network or database access. */
 final class CoachMenu extends BottomSheetDialog {
-    private final LinearLayout list;
+    private final LinearLayout list, panel;
+    LinearLayout body() { return list; }
+    void pin(View button) { panel.addView(button,-1,-2); }
     private final Context context;
 
     CoachMenu(Context context,String name) {
         super(context);
         this.context=context;
-        LinearLayout panel=new LinearLayout(context);
+        panel=new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14),dp(10),dp(14),dp(12));
         var background=fill(R.color.card_surface);

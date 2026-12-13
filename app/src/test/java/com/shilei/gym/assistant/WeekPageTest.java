@@ -56,6 +56,40 @@ public class WeekPageTest {
         fail(description);
     }
 
+    @Test public void keyboardCannotCancelGenerationOrDropTheNextQuestion() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var model=new ViewModelProvider(activity).get(CoachViewModel.class);
+            root=activity.getWindow().getDecorView();
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"今天想怎么练")!=null,"coach attached");
+            var input=(android.widget.EditText)root.findViewById(R.id.coach22_input);
+            View send=root.findViewById(R.id.coach22_send);
+            assertFalse(send.isEnabled());
+            int action=android.view.inputmethod.EditorInfo.IME_ACTION_SEND;
+            input.setText("    ");
+            input.onEditorAction(action);
+            assertFalse(send.isEnabled());
+            input.setText("为什么一周只练两次？");
+            input.onEditorAction(action);
+            await(()->find(root,"本地模式 · 消息未发送")!=null,"offline card");
+            assertNotNull(find(root,"为什么一周只练两次？"));
+            assertTrue(new ConversationStore(db).list(new GymRepository(db).read().dataset).isEmpty());
+            model.screen.setValue(new CoachViewModel.Screen(null,true,"可见正文",""));
+            assertTrue(send.isEnabled());
+            assertEquals("停止",send.getContentDescription());
+            input.setText("只有30分钟可以吗？");
+            input.onEditorAction(action);
+            assertTrue(model.screen.getValue().busy());
+            assertEquals("只有30分钟可以吗？",input.getText().toString());
+            send.performClick();
+            assertFalse(model.screen.getValue().busy());
+            assertEquals("发送",send.getContentDescription());
+            assertNotNull(find(root,"本次任务已取消"));
+            assertEquals("只有30分钟可以吗？",input.getText().toString());
+        }
+    }
+
     @Test public void unsentTextSurvivesReturnOnlyInOriginalDataset() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             var activity=controller.get();
@@ -77,6 +111,55 @@ public class WeekPageTest {
             root.findViewById(R.id.coach).performClick();
             await(()->find(root,"今天想怎么练")!=null,"new dataset loaded");
             assertEquals("",((TextView)root.findViewById(R.id.coach22_input)).getText().toString());
+        }
+    }
+
+    @Test public void newChatIsEmptyAndEachConversationRestoresOnlyItsOwnUnsentText() throws Exception {
+        State s=new GymRepository(db).read();
+        var threads=new DailyThreads(db);
+        String[] ids=new String[2];
+        for (int i=0;i<2;i++) {
+            var task=CoachTask.create(s,-1,"本地测试",true,false,false,0,java.util.List.of());
+            task.result=new com.shilei.gym.coach.Coach.Result();
+            task.result.text="测试会话 "+i;
+            threads.begin(s,task,()->true);
+            threads.finish(s,task,()->true);
+            ids[i]=task.id;
+        }
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            root=activity.getWindow().getDecorView();
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"测试会话")!=null,"history loaded");
+            var host=(NavHostFragment)activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            var fragment=host.getChildFragmentManager().getPrimaryNavigationFragment();
+            var chat=new ViewModelProvider(fragment).get(ChatViewModel.class);
+            var input=(android.widget.EditText)root.findViewById(R.id.coach22_input);
+            String[] expected={"",""};
+            for(int index:new int[]{0,1,0,1}) {
+                var last=chat.page.getValue();
+                chat.request(ChatViewModel.route("daily",ids[index]));
+                assertFalse(chat.ownsInput(last));
+                await(()->chat.page.getValue()!=last && ids[index].equals(chat.page.getValue().id()),"selected");
+                assertEquals(expected[index],input.getText().toString());
+                expected[index]=index==0?"甲草稿":"乙草稿";
+                input.setText(expected[index]);
+                root.findViewById(R.id.coach22_new).performClick();
+                assertEquals("",input.getText().toString());
+                await(()->"home".equals(chat.page.getValue().mode()),"new chat");
+                assertEquals("",input.getText().toString());
+                assertFalse(root.findViewById(R.id.coach22_send).isEnabled());
+                input.setText("新建待发");
+            }
+            var prefs=activity.getSharedPreferences("private_cloud",0);
+            prefs.edit().putLong("version",prefs.getLong("version",0)+1).commit();
+            assertFalse(chat.ownsInput(chat.page.getValue()));
+            chat.attach(s);
+            await(()->chat.page.getValue()!=null && chat.ownsInput(chat.page.getValue()),"new grant");
+            assertEquals("",input.getText().toString());
+            chat.request(ChatViewModel.route("daily",ids[0]));
+            await(()->ids[0].equals(chat.page.getValue().id()),"reopen");
+            assertEquals("",input.getText().toString());
         }
     }
 

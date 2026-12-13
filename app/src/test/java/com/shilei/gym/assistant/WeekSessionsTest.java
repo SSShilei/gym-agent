@@ -65,6 +65,83 @@ public class WeekSessionsTest {
     }
     private View preview(View v, Draft d) { return sessions.preview(v, d, "七天", null, () -> true); }
 
+    @Test public void draftEditorChangesOnlyChosenStableIdsBeforeExplicitImport() {
+        View v = form();
+        WeekPlanner p = planner(v);
+        Draft d = manual(v);
+        Entry original = d.plans[0].entries.get(0);
+        original.sets.get(1).count = 9;
+        original.sets.get(1).minCount = 9;
+        original.sets.get(1).maxCount = 12;
+        Entry duplicate = p.entry(0, "push-up", 2, 6, 10, 45, null);
+        d.plans[0].entries.add(duplicate);
+        View first = preview(v, d);
+        WeekDraftEdit editor = new WeekDraftEdit(p, first.draft(), 0);
+        var action = editor.new Action(original.id, null);
+        assertThrows(IllegalArgumentException.class, () -> action.update(action.original));
+        assertThrows(IllegalArgumentException.class, () ->
+                action.update(new WeekDraftEdit.Target(3, null, 11, 10, 60)));
+        Draft changed = action.update(new WeekDraftEdit.Target(3, null, 8, 10, 120));
+        assertEquals(first.draft().id, changed.parentId);
+        assertNotEquals(first.draft().commitId, changed.commitId);
+        assertEquals(60, first.draft().plans[0].entries.get(0).sets.get(0).restSeconds);
+        Entry edited = changed.plans[0].entries.get(0);
+        assertEquals(original.id, edited.id);
+        assertEquals(original.sets.get(1).id, edited.sets.get(1).id);
+        assertEquals(Integer.valueOf(9), edited.sets.get(1).count);
+        assertEquals(Integer.valueOf(12), edited.sets.get(1).maxCount);
+        assertTrue(edited.sets.stream().allMatch(r -> r.restSeconds == 120));
+        assertEquals(45, changed.plans[0].entries.get(1).sets.get(0).restSeconds);
+        View newer = preview(first, changed);
+        assertThrows(IllegalStateException.class, () -> preview(first, editor.rest(90)));
+        assertTrue(repo.read().plans.isEmpty());
+        WeekDraftEdit next = new WeekDraftEdit(p, newer.draft(), 0);
+        Draft moved = next.reorder(duplicate.id, -1);
+        assertEquals(duplicate.id, moved.plans[0].entries.get(0).id);
+        assertEquals(original.id, newer.draft().plans[0].entries.get(0).id);
+        Draft removed = new WeekDraftEdit(p, moved, 0).reorder(duplicate.id, 0);
+        assertEquals(1, removed.plans[0].entries.size());
+        assertEquals(original.id, removed.plans[0].entries.get(0).id);
+        State saved = sessions.applyWeek(state, newer);
+        assertEquals(120, saved.plan(p.day(0)).entries.get(0).sets.get(1).restSeconds);
+        var applied = sessions.open(state.dataset, newer.id());
+        assertThrows(IllegalArgumentException.class, () -> new WeekDraftEdit(p, applied.draft(), 0));
+    }
+
+    @Test public void draftAddResizeAndDayRestRetainAuthorizationAndTimeLimits() {
+        View v = form();
+        WeekPlanner p = planner(v);
+        Draft d = manual(v);
+        d.consent = permission;
+        View first = preview(v, d);
+        WeekDraftEdit edit = new WeekDraftEdit(p, first.draft(), 4);
+        var add = edit.new Action(null, State.require(p.choices(d, 4), "air-squat"));
+        Draft added = add.update(new WeekDraftEdit.Target(4, null, 8, 12, 60));
+        assertNull(first.draft().plans[4]);
+        assertEquals(4, added.plans[4].entries.get(0).sets.size());
+        assertEquals(permission, added.consent);
+        assertThrows(IllegalArgumentException.class, () -> p.validate(added));
+        WeekDraftEdit day = new WeekDraftEdit(p, first.draft(), 0);
+        Draft rested = day.rest(90);
+        assertEquals("week", rested.plans[0].source);
+        assertTrue(rested.plans[0].entries.get(0).sets.stream().allMatch(r -> r.restSeconds == 90));
+        assertEquals(60, rested.plans[2].entries.get(0).sets.get(0).restSeconds);
+        assertThrows(IllegalArgumentException.class, () -> p.validate(day.rest(3600)));
+        Draft off = p.toggle(first.draft(), 0);
+        assertThrows(IllegalArgumentException.class, () -> new WeekDraftEdit(p, off, 0));
+        permission++;
+        assertThrows(IllegalArgumentException.class, () -> preview(first, rested));
+        assertTrue(repo.read().plans.isEmpty());
+    }
+
+    @Test public void draftEditorRejectsBothEndsOfLinkedMove() {
+        View first = movePreview(false);
+        WeekPlanner p = planner(first);
+        assertThrows(IllegalArgumentException.class, () -> new WeekDraftEdit(p, first.draft(), 2));
+        assertThrows(IllegalArgumentException.class, () -> new WeekDraftEdit(p, first.draft(), 4));
+        originalUnchanged();
+    }
+
     @Test public void sameMondayRoutesAndProcessedCardsRemainReadOnly() {
         View original=form();
         assertEquals(original.id(),ChatViewModel.candidates(sessions.list(state.dataset),"2026-12-28").get(0).id());
