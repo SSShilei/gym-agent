@@ -42,6 +42,7 @@ public final class CoachFragment extends ToolsFragment {
     private State seen;
     private final List<String> excluded = new ArrayList<>();
     private boolean weeklyBusy;
+    private CoachMenu menu;
 
     public CoachFragment() { super(R.string.coach); }
 
@@ -58,7 +59,7 @@ public final class CoachFragment extends ToolsFragment {
         header.setPadding(dp(10),dp(6),dp(10),dp(4));
         int margin=dp(getResources().getConfiguration().screenWidthDp<=360?10:15);
         binding.content.setPadding(margin,0,margin,dp(8));
-        header.addView(icon(R.id.coach22_history,R.drawable.coach22_menu,"历史会话",()->go("history")));
+        header.addView(icon(R.id.coach22_history,R.drawable.coach22_menu,"历史会话",this::openHistory));
         TextView title = new TextView(requireContext());
         title.setText(R.string.coach);
         title.setTextSize(17);
@@ -218,7 +219,7 @@ public final class CoachFragment extends ToolsFragment {
         weeklyBusy=busy;
         updateSend(busy);
         if (current != null) {
-            chat.remember("week",current.id(),current.header().monday,null);
+            chat.revisitWeek(current.id(),current.header().monday);
             input.setHint(current.draft()!=null && !current.draft().applied ? "试试「周五只有 30 分钟」":"给教练发消息…");
         }
     }
@@ -257,14 +258,39 @@ public final class CoachFragment extends ToolsFragment {
 
     }
     private static String today() { return LocalDate.now().toString(); }
+    private CoachMenu sheet(String title) {
+        if(menu!=null)menu.dismiss();
+        CoachMenu current=new CoachMenu(requireContext(),title);
+        menu=current;
+        current.setOnDismissListener(ignored->{if(menu==current)menu=null;});
+        return current;
+    }
+    private void openHistory() {
+        if(busy()){toast("先停止当前任务再切换会话");return;}
+        var owner=active;
+        chat.history().observe(getViewLifecycleOwner(),page->{
+            if(owner!=active || busy() || seen==null || !isResumed() || !page.dataset().equals(seen.dataset))return;
+            var dialog=sheet("历史会话");
+            dialog.option("＋ 新建会话",()->go("home"));
+            if(!page.message().isEmpty())dialog.option(page.message(),null);
+            else if(page.rows().isEmpty())dialog.option("还没有会话",null);
+            for(var row:page.rows())dialog.option(row.title()+"\n"+row.detail(),
+                    ()->entry(ChatViewModel.route(row.daily()?"daily":"week",row.id())));
+            if(!page.rows().isEmpty())dialog.option("清空本机会话",()->confirm("清空 "+page.rows().size()+" 个会话？",
+                    "已确认的计划、训练和长期偏好保留。","清空",()->{
+                        if(active==owner && !busy()){vm.select(seen,null);chat.deleteAll(page);}
+                    }));
+            dialog.show();
+        });
+    }
     private void shortcuts() {
-        String[] labels={"安排一周","调整今天的时长","复盘上次训练","看最近四周","今日计划","本地进阶建议","手动编辑计划","云端设置"};
-        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("快捷提问")
-                .setItems(labels,(d,i) -> {
-                    if (i==6) Hub.plan(this,today());
-                    else if (i==7) NavHostFragment.findNavController(this).navigate(R.id.cloud);
-                    else go(new String[]{"week","duration","review","four","today","suggestions"}[i]);
-                }));
+        var dialog=sheet("快捷提问");
+        for(var link:new String[][]{{"安排一周","week"},{"导入训练计划","import"},{"调整今天的时长","duration"},
+                {"复盘上次训练","review"},{"看最近四周","four"},{"今日计划","today"},{"本地进阶建议","suggestions"}})
+            dialog.option(link[0],()->go(link[1]));
+        dialog.option("手动编辑计划",()->Hub.plan(this,today()));
+        dialog.option("云端设置",()->NavHostFragment.findNavController(this).navigate(R.id.cloud));
+        dialog.show();
     }
     private void talk() {
         if (seen==null) return;
@@ -520,6 +546,8 @@ public final class CoachFragment extends ToolsFragment {
             if(vm.userTurn()!=null)feed.message(vm.userTurn(),true);
             live=feed.message(screen.message(),false);
             events=text(screen.events());
+            events.setTextSize(12);
+            events.setTextColor(requireContext().getColor(R.color.muted));
             MaterialButton latest=add(flat("回到最新",()->scroll.scrollTo(0,binding.content.getHeight())));
             latest.setVisibility(View.GONE);
             live.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -737,6 +765,8 @@ public final class CoachFragment extends ToolsFragment {
         });
     }
     @Override public void onDestroyView() {
+        if (menu!=null)menu.dismiss();
+        menu=null;
         if (input!=null) chat.unsent = input.getText().toString();
         excluded.clear();
         input=null; send=null; shortcuts=null; week=null; scroll=null; active=null; seen=null;

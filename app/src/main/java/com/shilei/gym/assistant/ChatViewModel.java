@@ -98,6 +98,29 @@ public final class ChatViewModel extends AndroidViewModel {
         if (source == null) { pending = new Bundle(args); return; }
         submit(s -> resolve(s, args));
     }
+    LiveData<Page> history() {
+        MutableLiveData<Page> response=new MutableLiveData<>();
+        if(source==null)return response;
+        var owner=source;
+        worker.execute(()->{
+            try {
+                State current=repository.read();
+                if(!current.dataset.equals(owner.dataset))throw new IllegalStateException();
+                response.postValue(resolve(current,route("history",null)));
+            } catch(RuntimeException changed) {
+                response.postValue(new Page(owner.dataset,"history",null,null,null,null,List.of(),
+                        "会话已变化，请重新打开历史。"));
+            }
+        });
+        return response;
+    }
+    void revisitWeek(String id,String monday) {
+        Page last=page.getValue();
+        if(last==null || !"week".equals(last.mode()) || !source.dataset.equals(last.dataset()))return;
+        remember("week",id,monday,null);
+        if(!Objects.equals(last.id(),id))
+            page.setValue(new Page(source.dataset,"week",id,monday,null,null,List.of(),""));
+    }
     void manage(DailyThreads.Card card, String action, String title) {
         submit(s -> {
             daily.manage(s, card, action, title);

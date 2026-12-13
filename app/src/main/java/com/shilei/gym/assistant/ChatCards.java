@@ -156,11 +156,15 @@ final class ChatCards {
         rule.setBackgroundColor(color(R.color.edge));
         put(card,rule,10);
         rule.getLayoutParams().height=dp(1);
+        int breakAt=diff.indexOf('\n');
+        if(breakAt>0)diff=diff.substring(0,breakAt)+" 等";
         boolean stack=context.getResources().getConfiguration().fontScale>1.25f || diff.length()>15;
         var row=box(stack);
         row.addView(label(title,13,R.color.ink,false),stack?new LinearLayout.LayoutParams(-1,-2):
                 new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(label(diff,13,R.color.pine,true));
+        var target=label(diff,13,R.color.pine,true);
+        if(stack)target.setPadding(0,dp(4),0,0);
+        row.addView(target);
         put(card,row,9);
     }
     void actions(LinearLayout card,String quiet,Runnable drill,String primary,boolean hot,Runnable apply) {
