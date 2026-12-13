@@ -52,8 +52,8 @@ public class HealthPagesTest {
             int before = gym.state().getValue().measurements.size();
             host(activity).getNavController().navigate(R.id.body);
             View root = activity.getWindow().getDecorView();
-            await(() -> find(root, "记录体重") != null);
-            find(root, "记录体重").performClick();
+            await(() -> find(root, "＋  记录今天的体重") != null);
+            find(root, "＋  记录今天的体重").performClick();
             AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
             android.widget.EditText input = firstInput(dialog.getWindow().getDecorView());
             assertNotNull(input);
@@ -107,7 +107,7 @@ public class HealthPagesTest {
             await(() -> gym.state().getValue() != null);
             NavHostFragment host = host(activity);
             host.getNavController().navigate(R.id.body);
-            await(() -> find(activity.getWindow().getDecorView(), "记录体重") != null);
+            await(() -> find(activity.getWindow().getDecorView(), "＋  记录今天的体重") != null);
             Bundle args = new Bundle();
             args.putString("day", "2026-02-15");
             args.putString("id", "new");
@@ -239,9 +239,9 @@ public class HealthPagesTest {
                     host.getNavController().getCurrentDestination().getId() == R.id.today);
             args.remove("quickMeal");
             host.getNavController().navigate(R.id.diary,args);
-            await(() -> find(root,"当天餐次 · 1 条记录") != null);
+            await(() -> find(root,"1 条记录") != null);
             find(root,"前一天").performClick();
-            await(() -> find(root,"当天餐次 · 0 条记录") != null);
+            await(() -> find(root,"0 条记录") != null);
             assertEquals("2026-01-02",gym.state().getValue().meals.get(0).day);
         }
     }

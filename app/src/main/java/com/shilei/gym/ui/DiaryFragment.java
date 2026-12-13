@@ -53,7 +53,7 @@ public final class DiaryFragment extends HealthMeals {
             String today = LocalDate.now().toString();
             editor.day = saved == null ? args.getString("day", today) : saved.getString("day", today);
             if (saved == null && ("new".equals(args.getString("id")) || args.getBoolean("quickMeal"))) {
-                editor.quick = args.getBoolean("quickMeal");
+                editor.quick = true;
                 int hour = LocalTime.now().getHour();
                 String type = hour < 10 ? "早餐" : hour < 15 ? "午餐" : hour < 21 ? "晚餐" : "加餐";
                 editor.begin(Nutrition.draft(editor.day, type), false, null);
@@ -135,6 +135,11 @@ public final class DiaryFragment extends HealthMeals {
         binding.bar.setTitle(R.string.diary);
         String day = editor.day;
         LocalDate date = LocalDate.parse(day);
+        Runnable create = () -> choose("选择餐次", Nutrition.TYPES, index ->
+                begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null));
+        pageTitle("饮食日记", date.format(java.time.format.DateTimeFormatter.ofPattern(
+                date.getYear() == LocalDate.now().getYear() ? "M 月 d 日 · EEEE" : "yyyy 年 M 月 d 日 · EEEE",
+                Locale.CHINA)), "记一餐", create, this::back);
         Nutrition.Total today = Nutrition.total(state, day, null);
         Nutrition.Total yesterday = Nutrition.total(state, date.minusDays(1).toString(), null);
         String hint = "仅汇总已确认的记录";
@@ -145,25 +150,47 @@ public final class DiaryFragment extends HealthMeals {
                     + (today.missing + yesterday.missing > 0 ? "（部分统计）" : "");
         }
         nutritionCard(state, day, hint);
-        button("记一餐", true, () -> choose("选择餐次", Nutrition.TYPES, index ->
-                begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null)));
-        pair("前一天", () -> change(date.minusDays(1).toString()), "后一天",
-                () -> change(date.plusDays(1).toString()));
-        button("选择日期  ·  " + day, false, () -> date(day, this::change));
+        primary("记一餐", create);
         List<Meal> meals = Nutrition.meals(state, day);
-        heading("当天餐次 · " + meals.size() + " 条记录");
+        var title = line(null);
+        var heading = caption(title, "当天餐次",16,color(R.color.ink));
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        flex(heading);
+        caption(title, meals.size() + " 条记录",13,color(R.color.muted));
         var box = card();
+        if (meals.isEmpty()) caption(box,"暂无记录",15,color(R.color.muted));
+        else box.setPadding(dp(13),0,dp(13),0);
+        int count = 0;
         for (String type : Nutrition.TYPES) {
-            String label = Nutrition.total(state, day, type).label();
-            row(box, type + "    " + label, () -> begin(Nutrition.draft(day, type), false, null))
-                    .setTextColor(color(R.color.pine));
             for (Meal meal : meals) {
                 if (!meal.type.equals(type)) continue;
+                if (count++ > 0) divider(box,0);
                 var protein = Nutrients.Metric.PROTEIN;
-                row(box, describe(meal) + "\n" + Nutrition.total(meal).label() + " · "
-                        + Nutrients.total(meal.portions,protein).label(protein,null), () -> existing(meal));
+                var event = line(box);
+                var text = column();
+                event.addView(text);
+                flex(text);
+                event.setPadding(0,dp(9),0,dp(9));
+                caption(text, type + " · " + describe(meal),15,color(R.color.ink))
+                        .setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                caption(text, Nutrition.total(meal).label() + " · "
+                        + Nutrients.total(meal.portions,protein).label(protein,null),13,color(R.color.muted));
+                var chevron = new android.widget.ImageView(requireContext());
+                chevron.setImageResource(R.drawable.v22_chevron);
+                event.addView(chevron,dp(18),dp(18));
+                event.setFocusable(true);
+                event.setOnClickListener(v -> existing(meal));
             }
         }
+        button("选择日期  ·  " + day, false, () -> date(day, this::change));
+        pair("前一天", () -> change(date.minusDays(1).toString()), "后一天",
+                () -> change(date.plusDays(1).toString()));
+        button("各餐合计与补录", false, () -> {
+            List<String> labels = new ArrayList<>();
+            for (String type : Nutrition.TYPES)
+                labels.add(type + "    " + Nutrition.total(state,day,type).label());
+            choose("选择餐次补录", labels, i -> begin(Nutrition.draft(day,Nutrition.TYPES.get(i)), false, null));
+        });
         dailyActions(state, day);
         button("管理自建食物", false, () -> search(state, null));
     }
@@ -224,6 +251,7 @@ public final class DiaryFragment extends HealthMeals {
 
     private void preview(Meal m) {
         String mode = editor.editing ? "编辑餐次" : editor.append != null ? "追加食物" : "新建餐次";
+        binding.bar.setVisibility(View.VISIBLE);
         binding.bar.setTitle(mode);
         String note = editor.append == null ? "确认后才会计入当天" : "追加至 " + describe(editor.append);
         summary(m.day + "  ·  " + m.type + "  ·  " + mode, Nutrition.total(m).label(), note);

@@ -55,7 +55,7 @@ abstract class HealthPage extends ToolsFragment {
     LinearLayout card() {
         LinearLayout box = column();
         GradientDrawable surface = new GradientDrawable();
-        surface.setCornerRadius(dp(16));
+        surface.setCornerRadius(dp(20));
         surface.setColor(color(R.color.card_surface));
         box.setBackground(surface);
         box.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -75,6 +75,79 @@ abstract class HealthPage extends ToolsFragment {
     void formatPage() {
         binding.content.setPadding(dp(16), 0, dp(16), dp(32));
         binding.bar.setTitleTextColor(color(R.color.ink));
+    }
+
+    android.graphics.drawable.GradientDrawable rounded(int tint, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(tint);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    boolean dark() {
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    LinearLayout line(LinearLayout parent) {
+        LinearLayout line = new LinearLayout(requireContext());
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        if (parent == null) add(line);
+        else parent.addView(line,-1,-2);
+        return line;
+    }
+
+    void flex(View view) {
+        view.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+    }
+
+    void divider(LinearLayout parent, int gap) {
+        View rule = new View(requireContext());
+        rule.setBackgroundColor(color(R.color.edge));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1,dp(1)));
+        p.setMargins(0,dp(gap),0,dp(gap));
+        parent.addView(rule,p);
+    }
+
+    void pageTitle(String title, String subtitle, String addLabel, Runnable create, Runnable close) {
+        binding.bar.setVisibility(View.GONE);
+        LinearLayout head = line(null);
+        head.setPadding(0,dp(3),0,0);
+        LinearLayout text = column();
+        head.addView(text,0,-2);
+        flex(text);
+        caption(text,title,25,color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
+        caption(text,subtitle,13,color(R.color.muted)).setPadding(0,0,0,dp(3));
+        head.addView(roundAction("＋",addLabel,create,true));
+        if (close != null) head.addView(roundAction("×","返回",close,false));
+    }
+
+    private View roundAction(String icon, String label, Runnable run, boolean blue) {
+        TextView control = new TextView(requireContext());
+        control.setText(icon);
+        control.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,23);
+        control.setGravity(Gravity.CENTER);
+        control.setTextColor(blue ? android.graphics.Color.WHITE : color(R.color.ink));
+        control.setContentDescription(label);
+        control.setBackground(new android.graphics.drawable.InsetDrawable(
+                rounded(blue ? 0xff3063d5 : color(R.color.card_surface),20),dp(4)));
+        control.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));
+        control.setOnClickListener(v -> run.run());
+        control.setFocusable(true);
+        return control;
+    }
+
+    MaterialButton primary(String title, Runnable run) {
+        MaterialButton button = button(title,true,run);
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+        button.setTextSize(16);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setTextColor(color(R.color.ink));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color(R.color.lime)));
+        button.setCornerRadius(dp(17));
+        button.setElevation(0);
+        return button;
     }
 
     MaterialButton row(LinearLayout box, String title, Runnable click) {
