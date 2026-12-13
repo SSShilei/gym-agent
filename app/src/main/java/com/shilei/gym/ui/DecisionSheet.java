@@ -35,13 +35,7 @@ public final class DecisionSheet extends LocalSheet {
             result.setValue(null);
             worker.execute(() -> {
                 Result next;
-                try { next = new Result(LocalChanges.preview(state, day, minutes, Clock.systemDefaultZone()),updated -> {
-                    if (!isAdded() || updated.local(LocalChanges.KIND,id)==null) return;
-                    Bundle result = new Bundle();
-                    result.putString("day",preview.day());
-                    result.putString("commitId",id);
-                    getParentFragmentManager().setFragmentResult("coach22.decision",result);
-                }); }
+                try { next = new Result(LocalChanges.preview(state, day, minutes, Clock.systemDefaultZone()),null); }
                 catch (IllegalArgumentException | IllegalStateException problem) { next = new Result(null, problem.getMessage()); }
                 if (ticket == sequence) result.postValue(next);
             });
@@ -218,6 +212,12 @@ public final class DecisionSheet extends LocalSheet {
         String id = commitId = Models.id();
         clear("正在保存决定");
         gym.confirm(seen, LocalChanges.KIND,id,
-                s -> LocalChanges.decide(s,preview,choice,decline,id,Clock.systemDefaultZone()),null);
+                s -> LocalChanges.decide(s,preview,choice,decline,id,Clock.systemDefaultZone()),updated -> {
+                    if (!isAdded() || updated.local(LocalChanges.KIND,id)==null) return;
+                    Bundle result = new Bundle();
+                    result.putString("day",preview.day());
+                    result.putString("commitId",id);
+                    getParentFragmentManager().setFragmentResult("coach22.decision",result);
+                });
     }
 }
