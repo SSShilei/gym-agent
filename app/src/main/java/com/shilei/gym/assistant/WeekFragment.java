@@ -87,6 +87,7 @@ public final class WeekFragment extends ToolsFragment {
         vm = new ViewModelProvider(this).get(WeekViewModel.class);
         if (host()!=null) {
             binding.bar.setVisibility(View.GONE);
+            binding.content.setPadding(dp(16),dp(2),dp(16),dp(24));
             if(saved!=null) {
                 autoQuestion=saved.getBoolean("question",false);
                 expanded=saved.getBoolean("expanded");
@@ -120,7 +121,7 @@ public final class WeekFragment extends ToolsFragment {
     }
     @Override public void onResume() {
         super.onResume();
-        if (session != null && !screen.busy()) vm.open(session.id());
+        if (session != null && !screen.busy() && (sheet == null || !sheet.isShowing())) vm.open(session.id());
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
@@ -182,6 +183,14 @@ public final class WeekFragment extends ToolsFragment {
         if (session == null) { listSessions(); return; }
         if (!session.dataset().equals(seen.dataset)) { vm.open(null); return; }
         WeekSessions.Header h = session.header();
+        if (h.appliedAt>0 && h.current==null) {
+            heading("✓ 已导入");
+            text(h.receipt);
+            info("相关记录或权限已更改。原证据已清理，已导入的安排保留。");
+            button("查看计划",true,()->Hub.plan(this,h.firstWrittenDay));
+            conditions();
+            return;
+        }
         if (details || h.archived) { conditions(); return; }
         if (host()!=null) { conversation(); return; }
         button("查看条件与会话记录", false, () -> { details = true; render(); });
@@ -210,7 +219,11 @@ public final class WeekFragment extends ToolsFragment {
             answer.setPadding(dp(16),dp(12),dp(16),dp(12));
             answer.setMinHeight(dp(48));
             answer.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
-            ((LinearLayout.LayoutParams)answer.getLayoutParams()).setMarginStart(dp(36));
+            var params=(LinearLayout.LayoutParams)answer.getLayoutParams();
+            params.width=ViewGroup.LayoutParams.WRAP_CONTENT;
+            params.gravity=Gravity.END;
+            answer.setMaxWidth(dp(Math.max(128,getResources().getConfiguration().screenWidthDp-72)));
+            answer.setLayoutParams(params);
             if(!readOnly) {
                 answer.setContentDescription("修改 · "+summary(a));
                 answer.setOnClickListener(v->edit(a.key));
@@ -349,7 +362,7 @@ public final class WeekFragment extends ToolsFragment {
         heading("安排一周");
         text("逐题保存在本机，确认发送前不会联网。也可以全程手动排课。");
         button("新建会话", true, vm::create);
-        button("今日计划与训练复盘", false, () -> NavHostFragment.findNavController(this).navigate(R.id.coach));
+        button("今日计划与训练复盘", false, () -> Hub.coach(this,"home",null,null));
         if (!vm.vault.enabled()) button("配置云端功能", false, () ->
                 NavHostFragment.findNavController(this).navigate(R.id.cloud));
         heading("历史会话 · " + screen.list().size());
@@ -383,7 +396,7 @@ public final class WeekFragment extends ToolsFragment {
     private void conditions() {
         WeekSessions.Header h = session.header();
         heading((h.archived ? "已归档 · " : "") + h.status);
-        if (!h.archived) button("返回会话", true, this::back);
+        if (!h.archived && !(h.appliedAt>0 && h.current==null)) button("返回会话", true, this::back);
         for (Key key : Key.values()) {
             Answer a = session.survey().get(key);
             if (a == null) continue;
@@ -857,7 +870,10 @@ public final class WeekFragment extends ToolsFragment {
             info("暂时无法提交 · " + invalid.getMessage());
             return;
         }
-        String action = "确认新增 " + added + " 天、替换 " + replaced + " 天、休息 " + rest + " 天";
+        int moved=0;
+        for(int from:p.moves.keySet()) if(draft.selected.contains(from))moved++;
+        String action = moved==0 ? "确认新增 " + added + " 天、替换 " + replaced + " 天、休息 " + rest + " 天"
+                : "确认移动 "+moved+" 项 · 新增 "+(added-moved)+" · 替换 "+replaced+" · 休息 "+(rest-moved);
         WeekSessions.View shown=session;
         MaterialButton apply=button(action,true,() -> safely(() -> {
             check(shown==session && p.state==seen && approvals.containsAll(removalApprovals.keySet()),"请重新核对待移除训练");

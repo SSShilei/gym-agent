@@ -154,6 +154,8 @@ public class CoachDeviceTest {
             scenario=ActivityScenario.launch(MainActivity.class);
             waitUntil("fixture",a->state(a)!=null && s.dataset.equals(state(a).dataset));
             scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
+            view("安排一周",false,false);
+            capture("coach-welcome");
             view("安排一周",false,true);
             view("增肌",true,false);
             capture("coach-question");
