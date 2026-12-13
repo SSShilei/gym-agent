@@ -21,7 +21,9 @@ final class Editor {
     private final TrainingPage page;
     final BottomSheetDialog sheet;
     final LinearLayout box;
-    Editor(TrainingPage page, String title) {
+    final LinearLayout footer;
+    Editor(TrainingPage page, String title) { this(page,title,false); }
+    Editor(TrainingPage page, String title,boolean fixed) {
         this.page = page;
         sheet = page.track(new BottomSheetDialog(page.requireContext()));
         ScrollView scroll = new ScrollView(sheet.getContext());
@@ -29,9 +31,29 @@ final class Editor {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(page.dp(20), page.dp(16), page.dp(20), page.dp(24));
         scroll.addView(box, -1, -2);
-        sheet.setContentView(scroll);
+        if (fixed) {
+            LinearLayout root=new LinearLayout(scroll.getContext());
+            root.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout header=page.line(root);
+            header.setPadding(page.dp(16),page.dp(4),page.dp(8),0);
+            page.label(header,title,20,true);
+            page.button(header,"关闭",false,sheet::dismiss)
+                    .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+            root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            footer=new LinearLayout(scroll.getContext());
+            footer.setOrientation(LinearLayout.VERTICAL);
+            footer.setPadding(page.dp(16),0,page.dp(16),page.dp(12));
+            root.addView(footer,-1,-2);
+            sheet.setContentView(root,new ViewGroup.LayoutParams(-1,-1));
+            sheet.getBehavior().setSkipCollapsed(true);
+            if (sheet.getWindow()!=null)
+                sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        } else {
+            footer=box;
+            sheet.setContentView(scroll);
+            page.label(box, title, 21, true);
+        }
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
-        page.label(box, title, 21, true);
     }
     void show() { sheet.show(); }
     EditText field(String label, String value, int type) {
