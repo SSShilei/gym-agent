@@ -511,9 +511,30 @@ public final class CoachFragment extends ToolsFragment {
             authorize(task);
         });
     }
+    record ReviewPeriod(String label,boolean current) {}
+    static ReviewPeriod period(String day,boolean four,long version,State state,LocalDate today) {
+        try {
+            LocalDate end=LocalDate.parse(day);
+            String label=four?"原复盘时段 · "+end.minusDays(27)+" 至 "+end:"原回答日期 · "+end;
+            return new ReviewPeriod(label,end.equals(today) && version==state.version);
+        } catch(DateTimeException | NullPointerException old) {
+            return new ReviewPeriod("原复盘日期不可用",false);
+        }
+    }
+    private void reviewEvidence(String day,boolean four,long version,String workoutId) {
+        var range=period(day,four,version,seen,LocalDate.now());
+        text(range.label());
+        if(range.current()) {
+            text("图表由本机单独计算，包含本地记录。自建动作未发送给模型。");
+            report(four?null:workoutId,"同期本地统计");
+        } else {
+            text("日期或数据已变化，当前统计与原回答分开查看。");
+            button("查看最新本地统计",false,()->LocalPanels.evidence(this,four?null:workoutId));
+        }
+    }
     private void card(DailyThreads.Card card) {
         var h=card.header();
-        heading(h.title+" · "+h.day);
+        heading((h.title==null || h.title.isBlank()?"教练会话":h.title)+(h.day==null?"":" · "+h.day));
         bubble(text(("已导入".equals(h.status)?"✓ ":"") + h.status + (h.archived?" · 归档只读":"")),true);
         if (!card.body().isEmpty() && h.consent==chat.grant()) bubble(text(card.body()),false);
         if ("已导入".equals(h.status)) {
@@ -522,7 +543,7 @@ public final class CoachFragment extends ToolsFragment {
                 text("导入时间 · "+Instant.ofEpochMilli(receipt.revision).atZone(ZoneId.systemDefault()).toLocalDateTime().withNano(0));
             button("查看计划",true,()->Hub.plan(this,h.day));
         } else if ("已完成".equals(h.status) && ("four".equals(h.taskKind)||h.workoutId!=null)) {
-            report(h.workoutId,h.title==null?"训练复盘":h.title);
+            reviewEvidence(h.day,"four".equals(h.taskKind),h.sourceVersion,h.workoutId);
         }
         text("本机保存 · 约 "+((card.bytes()+1023)/1024)+" KiB");
         if (!h.archived) button("修改名称",false,()->{
@@ -609,7 +630,7 @@ public final class CoachFragment extends ToolsFragment {
                 default -> "条件冲突";
             });
             if (result.text != null) new ChatCards(binding.content).message(result.text,false);
-            if (task.review) report(task.workoutId,task.fourWeeks?"近四周复盘":"训练复盘");
+            if (task.review) reviewEvidence(task.day,task.fourWeeks,task.version,task.workoutId);
             if (task.review) button("去计划页",false,()->Hub.plan(this,today()));
             if (result.plan != null) preview(task);
             for (Preference p : result.candidates) candidate(task, p);
