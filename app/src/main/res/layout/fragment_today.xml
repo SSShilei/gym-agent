@@ -25,7 +25,7 @@
             app:trackThickness="6dp" app:trackCornerRadius="3dp" android:visibility="gone" />
         <com.google.android.material.button.MaterialButton android:id="@+id/primary"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
-            android:layout_marginTop="16dp" android:textColor="@color/ink" app:backgroundTint="@color/card_surface"
+            android:layout_marginTop="16dp" android:textColor="@color/card_surface" app:backgroundTint="@color/pine"
             android:textSize="16sp" android:textStyle="bold" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

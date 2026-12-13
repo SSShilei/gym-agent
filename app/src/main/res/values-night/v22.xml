@@ -1,0 +1,10 @@
+<resources>
+    <color name="v22_active">#CFE6FF</color>
+    <color name="v22_nav">#C5CFE7</color>
+    <color name="v22_chip">#304972</color>
+    <color name="v22_hero_start">#264264</color>
+    <color name="v22_hero_mid">#263D6B</color>
+    <color name="v22_hero_end">#433B65</color>
+    <color name="v22_done">#244947</color>
+    <color name="v22_prompt">#43334B</color>
+</resources>

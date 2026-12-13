@@ -1,0 +1,26 @@
+<resources>
+    <color name="v22_primary">#3062CE</color>
+    <color name="v22_chip">#E5F0FF</color>
+    <color name="v22_active">#275DC2</color>
+    <color name="v22_nav">#667994</color>
+    <color name="v22_pink">#F083AD</color>
+    <color name="v22_hero_start">#D9EAFF</color>
+    <color name="v22_hero_mid">#CCDEFF</color>
+    <color name="v22_hero_end">#ECE2FF</color>
+    <color name="v22_done">#D2F3ED</color>
+    <color name="v22_prompt">#FFF3F8</color>
+    <dimen name="v22_gutter">15dp</dimen>
+    <dimen name="v22_gap">12dp</dimen>
+    <dimen name="v22_radius">20dp</dimen>
+    <dimen name="v22_icon">21dp</dimen>
+    <style name="V22Indicator" parent="">
+        <item name="android:width">47dp</item>
+        <item name="android:height">29dp</item>
+        <item name="android:color">@color/lime</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Material3.Corner.Full</item>
+    </style>
+    <style name="V22Label" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+</resources>

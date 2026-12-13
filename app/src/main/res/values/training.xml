@@ -16,8 +16,6 @@
     <string name="training_rest_minus">−15 秒</string>
     <string name="training_rest_plus">＋15 秒</string>
     <string name="training_rest_skip">跳过休息</string>
-    <string name="training_clock">休息 %1$d 秒</string>
-    <string name="training_clock_check">核对休息 %1$d 秒</string>
     <style name="RestAction" parent="Widget.Material3.Button.TextButton">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
