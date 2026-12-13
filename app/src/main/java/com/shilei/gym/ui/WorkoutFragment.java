@@ -626,7 +626,6 @@ public final class WorkoutFragment extends TrainingPage {
         locate=true;
         saving=true;
         primary.setEnabled(false);
-        inputs.moreOpen=inputs.logOpen=false;
         blockUntil=android.os.SystemClock.uptimeMillis()+ACTION_GUARD_MS;
         gym.write(data,s -> Training.complete(s,id,row.id,grams,count,now,scale,effort));
     }
