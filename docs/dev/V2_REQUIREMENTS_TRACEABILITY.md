@@ -83,3 +83,16 @@
 | 身体、测量、照片和成长 | 身体 → 其他围度、变化趋势、对照两天及私有对比照，历史 → 报告 → 个人纪录与里程碑 | DeviceUiTest、HealthPagesTest、BodyTest、TrainingStatsTest |
 | AI 偏好和授权 | 今天 → 设置 → 云端功能与教练偏好，教练会话单独授权 | CoachTaskTest、WeekSessionsTest、HealthPagesTest |
 | 备份恢复 | 今天 → 设置 → 备份与恢复 → 选择备份并预览 | RestoreProtectionTest、V2MigrationTest、PrivateMediaTest |
+
+## 0.2.3 教练增补
+
+| 场景 | 预期 | 验证 |
+|---|---|---|
+| C23-01 自由提问 | 空白禁发，加号开菜单，发送和键盘输入原话，离线可重编 | CoachDeviceTest.freeTextNeverOpensQuickQuestions、CoachTaskTest.naturalQuestionsAreNotCapturedByShortcutKeywords |
+| C23-02 会话和授权 | 同会话限定上下文，流式停止不丢下一条输入，新建后不带入其他会话 | CoachTest.dialogueUsesOneStreamingReadOnlyRequestWithoutExtraToolsOrBusinessPayload、WeekPageTest、CoachTaskTest |
+| C23-03 周计划编辑 | 指令仅预填，选择日期、修改、核对再导入，联动日期和同名动作不可误改 | DraftInstructionTest、WeekSessionsTest、CoachDeviceTest.reviseDraftBeforeImport |
+| C23-04 单日编辑 | 修改工作组和休息不影响原计划，撤销操作和销毁页面保留原候选 | CoachDeviceTest.dailyPreviewCanBeRevisedOffline、CoachTaskTest.dailyTargetsStayLocalUntilRecheckedAndConfirmed、CoachTaskTest.cancellationAndTeardownKeepTheLastDailyPreview |
+| C23-05 快捷提问与问卷 | 首页与手输同一问题走同一任务，保留日期、原选项值和已填答案 | CoachTaskTest.shortcutLabelsAndTypedQuestionsReachTheSameTask、CoachDeviceTest.historyResumeAndStopStream、Upgrade22Test |
+| C23-06 问答续接 | 仅完整问答入库。重开后短追问不误进时长表单 | CoachDeviceTest.syntheticReplyReopensWithItsOwnFollowUp |
+
+[验证结果与实机截图](COACH_023.md)

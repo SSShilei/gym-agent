@@ -1,14 +1,22 @@
 # Gym Agent 版本记录
 
-[下载 Android 正式版 0.2.2](https://github.com/SSShilei/gym-agent/releases/download/v0.2.2/Gym-Agent-0.2.2.apk) · [GitHub Releases](https://github.com/SSShilei/gym-agent/releases)
+[下载 Android 正式版 0.2.3](https://github.com/SSShilei/gym-agent/releases/download/v0.2.3/Gym-Agent-0.2.3.apk) · [GitHub Releases](https://github.com/SSShilei/gym-agent/releases)
 
 仓库为私有，下载需要有访问权限的 GitHub 账号。正式版与调试版使用不同的应用 ID。切换版本前请先阅读[数据迁移和备份限制](docs/dev/V22_TEST_REPORT.md#安装和升级)。
 
 | 设计阶段 | Git 标签 | versionCode | 应用 ID | 验证记录 |
 |---|---|---:|---|---|
+| V2.2 教练更新 | [v0.2.3](https://github.com/SSShilei/gym-agent/releases/tag/v0.2.3) | 5 | com.shilei.gym | [教练测试与截图](docs/dev/COACH_023.md) |
 | V2.2 正式版 | [v0.2.2](https://github.com/SSShilei/gym-agent/releases/tag/v0.2.2) | 4 | com.shilei.gym | [正式包测试](docs/dev/V22_TEST_REPORT.md) |
 | V2 调试版 | [v0.2.0-debug](https://github.com/SSShilei/gym-agent/tree/v0.2.0-debug) | 3 | com.shilei.gym.debug | [历史验收](docs/dev/V2_TEST_REPORT.md) |
 | 首版调试版 | [v0.1.0-debug](https://github.com/SSShilei/gym-agent/tree/v0.1.0-debug) | 2 | com.shilei.gym.debug | [首版看板](docs/dev/TASK_BOARD.md) |
+
+## 0.2.3
+
+- 修复教练发送消息误开快捷提问。发送键和键盘走同一条对话流程，输入区「＋」打开快捷提问。
+- 首页改用直接提问的方式。AI 排课把天数和日期放在一起，原有答案可继续使用。
+- 周草案支持按天增删和排序动作、批量改组数、负荷、次数区间和休息。试着输入「周一第1项改成4组」，核对预览后再导入。单日候选也能修改工作组。
+- 自由提问逐轮确认，最多引用同会话最近三轮摘录。离线提供本地动作提示，编辑草案和查看图表不消耗模型用量。
 
 ## 0.2.2
 

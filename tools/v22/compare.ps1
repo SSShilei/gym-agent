@@ -1,4 +1,5 @@
 # Compare full frames at equal logical widths. No cropping, masking or edits.
+param([switch]$CoachUpdate)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $base = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -42,6 +43,13 @@ $pairs = [ordered]@{
   'coach-future-decision'='audit9-decision'
   'coach-stopped'='coach-interrupt'
   'coach-expired'='choices'
+}
+if ($CoachUpdate) {
+  $pairs = [ordered]@{}
+  foreach ($name in 'coach-free','coach-day','coach-sets','coach-prefill','coach-daily-edit','coach-welcome-live','coach-question','coach-dates') {
+    $pairs[$name]=$name
+  }
+  $pairs['coach-history-resume']='coach-experience'
 }
 $font = [Drawing.Font]::new('Segoe UI',12,[Drawing.FontStyle]::Bold)
 try {

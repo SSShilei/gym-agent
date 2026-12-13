@@ -87,6 +87,15 @@ details{background:white;border-radius:17px}summary{display:flex;justify-content
 .bars22{display:flex;gap:10px;align-items:flex-end;margin:10px 0 4px}.bars22 button{flex:1;flex-direction:column;padding:3px;gap:2px;font-size:12px;min-height:38px}.bars22 button i{width:75%;max-width:52px;background:linear-gradient(#8faaff,#c8deff);border-radius:8px 8px 2px 2px}.bars22 button:last-child i{background:linear-gradient(#3863cf,#729ef5)}.bars22 button.focus22{background:#d4e4ff}.trend22{display:block;width:100%;height:102px;overflow:visible;margin-top:5px}.report22{background:linear-gradient(155deg,#f2fbff,white 65%)}.proof22 .thin22{height:8px;flex:1;background:#e4eafa;border-radius:8px}.thin22 i{display:block;height:100%;background:linear-gradient(90deg,#4678e8,#92baff);border-radius:8px}.muscle22{font-size:13px;margin-top:9px}.muscle22 span{width:50px}.muscle22 b{width:26px;text-align:right}.pick22{border:1px solid #dee6f5;background:white;align-items:flex-start;text-align:left;border-radius:16px;padding:12px;gap:10px;width:100%}.pick22.on{background:#f1f6ff;border-color:#7ba4fc}.pick22 .box22{border:1.5px solid #afbed8;border-radius:7px;width:22px;height:22px;flex:none;display:grid;place-items:center}.pick22.on .box22{background:#3368d3;border-color:#3368d3;color:white}.box22 .ico{width:15px}.pick22 small{display:block;margin-top:5px;font-size:12px}.pick22 strong{font-size:14px}.pick22 .diff22{margin:6px 0 0;display:block;font-size:14px;color:#576a85}.diff22 b{color:#2557ba}.pillrow22{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pillrow22 span{border-radius:8px;background:#edf3ff;color:#385a92;font-size:12px;padding:5px 8px}.sheet:has(.proof22) .scroll{padding-inline:14px}.sheet .coachCard{padding:12px}.proof22 details{margin-top:9px}.proof22 summary{font-size:13px;color:#315fae;cursor:pointer}.coach .welcome .bot{height:66px}.coach .welcome{padding-top:5px}.coach .welcome h1{font-size:22px}.coach .prompt{min-height:52px;padding-block:8px}
 @media(max-width:360px){.quick22{gap:4px}.quick22 button{padding:5px 8px;font-size:12px}.chatbar{padding-inline:9px}.coachCard{padding:12px}.coachCard h3{font-size:16px}.kpi22 b{font-size:14px}.kpi22 small{font-size:10px}.cardActions .quiet{font-size:12px}.slim22{font-size:12px}.coachCard .primary{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.chat .liveText:after{animation:none}}
+@media(max-height:850px){
+ .coach .welcome{padding-block:0 3px}
+ .coach .welcome h1{margin:4px 0 2px}
+ .coach .welcome .bot{height:58px}
+ .coach .welcome+.stack{gap:7px}
+ .coach .welcome+.stack .prompt{min-height:50px;padding-block:4px}
+}
+.composer button:disabled{opacity:.42;cursor:default}
+.draftNote{background:var(--sky,#eaf2ff);border-radius:14px;padding:12px;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
 </style>
 <body>
 <div class="shell">
@@ -214,61 +223,91 @@ function details(i){
  const z=allRecords()[i];sheet(z.title,`<p class="sub">${z.when} · ${z.n} 组 · ${z.mins} 分钟</p>${z.ex.map(y=>`<div><b>${y.name}</b><div class="sub">${y.rows.map(r=>fmt(r)).join('　')}</div></div>`).join('')}`,btn('recap:'+i,ic('spark')+'请教练复盘','primary')+btn('copyPlan:'+i,'复制到计划','wide quiet'))
 }
 const questions=[
- ['你想安排哪一周？',['下周','本周']],
- ['这次训练的主要目标是什么？',['增加肌肉量','提升力量','保持习惯','改善体能']],
- ['你有多久的训练经验？',['刚开始','不到 1 年','1～3 年','3 年以上']],
- ['一周准备练几天？',['2 天','3 天','4 天','5 天','6 天']],
- ['哪几天方便训练？',['周一','周二','周三','周四','周五','周六','周日']],
- ['每次能训练多久？',['30 分钟','45 分钟','60 分钟','90 分钟']],
- ['能使用哪些器械？',['杠铃','哑铃','固定器械','徒手']],
- ['喜欢怎样安排训练？',['胸背肩腿四分化','上下肢交替','全身训练','自定义安排']],
- ['有哪些动作需要排除？',['无','杠铃卧推','杠铃深蹲','硬拉','引体向上']]
+ ['你想从哪一周开始练？',['下周','本周'],'选好日期后，再按你的时间安排训练。'],
+ ['这一周，你最想达成什么目标？',['提高力量','增肌','建立习惯','保持状态','一般体能'],'先选最重要的一项，之后可以再改。'],
+ ['最近的训练状态更像哪一种？',['刚开始','规律训练','自主编排','重新开始','不确定'],'按最近的状态选，停练后回来也算重新开始。'],
+ ['想练几天？哪几天有空？',['1 天','2 天','3 天','4 天','5 天','6 天','7 天'],'先定目标天数，下一步再选日期。'],
+ ['想练几天？哪几天有空？',['周一','周二','周三','周四','周五','周六','周日']],
+ ['算上热身和休息，每次能练多久？',['30 分钟','45 分钟','60 分钟','90 分钟'],'选择每次训练的时间上限。'],
+ ['你会在哪儿练？能用哪些器械？',['杠铃','哑铃','固定器械','徒手'],'勾选能用的器械，在家练也可以只选徒手。'],
+ ['不同训练日，你想怎么分配部位？',['胸背肩腿四分化','上下肢交替','全身训练','自定义安排','请教练安排'],'不确定怎么分？可以选「请教练安排」。'],
+ ['有哪些动作想先跳过？',['无','杠铃卧推','杠铃深蹲','硬拉','引体向上'],'可多选，没有要排除的动作就选「无」。']
 ];
 let chats=[{title:'上次练胸复盘',msgs:[['me','复盘上次训练'],['ai','上次完成了 10 个工作组。杠铃卧推 60 kg，三组分别做了 8、8、7 次。最后一组比目标少 1 次。']]},{title:'调整周五训练',msgs:[['me','周五只有 30 分钟。'],['ai','周五可以缩减为两个动作。打开计划就能调整每组的次数和休息。']]}],current=null,qIdx=0,picks=[];
 const create=t=>{current={title:t,msgs:[]};chats.unshift(current)};
 const canAdjust=()=>!busyToday()&&!!weeks[1][0].ex.length;
 const pendingDaily=()=>chats.find(x=>x.single&&!x.applied);
-const coachActions=()=>[['example','cal','体验一键导入','mint'],['advise','spark','查看调整建议','rose'],['survey','spark',scheduleText(),''],['todayplan','bar',pendingDaily()?'继续调整今天':'调整今天的训练','rose'],['review','history','复盘上次训练','lilac'],['report','chart','看看最近四周','mint']].filter(([action])=>action!=='todayplan'||canAdjust());
+const coachActions=()=>[
+ ['survey','spark',draftInProgress()?scheduleText():'帮我安排一周训练',''],
+ ['todayplan','bar',pendingDaily()?'继续调整今天':'今天时间不够，能缩短训练吗？','rose'],
+ ['review','history','上次训练完成得怎么样？','lilac'],
+ ['advise','bar','下次训练该怎么调整？','rose'],
+ ['report','chart','近四周的训练有什么变化？','mint'],
+ ['example','cal','有哪些计划可以导入？','']
+].filter(([action])=>action!=='todayplan'||canAdjust());
 function coach(){
  const welcome=`<div class="welcome">${bot}<h1>今天想怎么练？</h1><p class="sub">从一个目标开始，或聊聊上次训练。</p></div><div class="stack">${coachActions().map(([a,k,t,c])=>btn(a,`<i class="badge ${c}">${ic(k)}</i><span class="sp">${t}</span>${ic('next','go')}`,'prompt')).join('')}</div>`;
  let feed=welcome;
  if(current){const x=current; feed=x.msgs.map(([who,m])=>msg(who,m)).join('');
  if(x.demoPlan)feed+=draftCard(x);
  else if(x.single){
- feed+=x.draft?`<div class="card"><h3>今天 · ${x.draft[0].title}</h3><p class="sub">${x.applied?'已应用':'调整草案'} · ${total(x.draft[0].ex)} 个工作组</p>${x.draft[0].ex.map(y=>`<p style="margin:10px 0">${y.name}<br><small>${info(y)}</small></p>`).join('')}${x.applied?btn('toPlan:0','查看已导入计划','primary'):btn('timePicker','修改时长','wide quiet')+btn('applyPlan','核对并应用','primary')}</div>`:btn('timePicker','选择时长','wide soft')
- }else if(x.answers){x.answers.forEach((s,i)=>{feed+=msg('ai',questions[i][0])+`<div class="msg me">${x.applied?'<span class="bubble">'+esc(s)+'</span>':btn('ask:'+i,esc(s)+ic('edit','go'),'bubble')}</div>`});
+ feed+=x.draft?`<div class="card"><h3>今天 · ${x.draft[0].title}</h3><p class="sub">${x.applied?'已应用':'调整草案'} · ${total(x.draft[0].ex)} 个工作组</p>${x.draft[0].ex.map((y,k)=>!x.applied?option('draftEdit:0:'+k,'编辑工作组 · '+y.name,info(y)):`<p style="margin:10px 0">${y.name}<br><small>${info(y)}</small></p>`).join('')}${x.applied?btn('toPlan:0','查看已导入计划','primary'):btn('timePicker','修改时长','wide quiet')+btn('applyPlan','核对并应用','primary')}</div>`:btn('timePicker','选择时长','wide soft')
+ }else if(x.answers){x.answers.forEach((s,i)=>{if(i===3)return;if(i===4)s=x.answers[3]+' · 可练 '+s;feed+=msg('ai',questions[i][0])+`<div class="msg me">${x.applied?'<span class="bubble">'+esc(s)+'</span>':btn('ask:'+i,esc(s)+ic('edit','go'),'bubble')}</div>`});
  let i=x.answers.length;
- if(i<questions.length) feed+=msg('ai',questions[i][0])+`<div class="entry">${btn('ask:'+i,'选择答案 · '+(i+1)+' / '+questions.length,'primary')}</div>`;
+ if(i<questions.length) feed+=msg('ai',questions[i][0])+`<div class="entry">${btn('ask:'+i,'选择答案 · '+questionNumber(i)+' / 8','primary')}</div>`;
  else if(!x.draft)feed+=`<div class="card entry"><h3>条件已收齐</h3><p class="sub">点击蓝色答案可修改。仅本地演示，不请求模型。</p>${btn('generate','生成七日计划','primary')}</div>`;
  else feed+=draftCard(x);
  }
  feed+=(x.after||[]).map(([who,m])=>msg(who,m)).join('');
  feed+=(x.timeline||[]).map((z,j)=>renderTurn(z,j)).join('')}
  const streaming=!!current?.timeline?.at(-1)?.running;
- app.innerHTML=head('AI 教练<small>本地模拟 · 不联网</small>',icon('sessions','menu','历史会话'),icon('new','plus','新会话'))+`<main class="chat">${feed}</main><div class="chatbar">${quickCoach()}<form class="composer" id="compose">${icon('suggest','plus','快捷提问')}<input aria-label="消息" maxlength="160" autocomplete="off" placeholder="${current?.draft&&!current.applied&&!current.single?'试试「周五只有 30 分钟」':current?.single&&!current.applied?'输入时长，如 25 分钟':'给教练发消息…'}">${streaming?btn('stopFlow','■','icon hot','停止生成'):'<button class="icon hot" aria-label="发送">'+ic('send')+'</button>'}</form></div>`+nav();
+ app.innerHTML=head('AI 教练<small>本地模拟 · 不联网</small>',icon('sessions','menu','历史会话'),icon('new','plus','新会话'))+`<main class="chat">${feed}</main><div class="chatbar">${quickCoach()}<form class="composer" id="compose">${icon('suggest','plus','快捷提问')}<input aria-label="消息" maxlength="160" autocomplete="off" placeholder="${current?.draft&&!current.applied&&!current.single?'试试「'+dayName(Math.max(0,current.draft.findIndex(x=>x.ex.length)))+'第1项改成4组」':current?.single&&!current.applied?'输入时长，如 25 分钟':'给教练发消息…'}">${streaming?btn('stopFlow','■','icon hot','停止生成'):'<button class="icon hot" aria-label="发送">'+ic('send')+'</button>'}</form></div>`+nav();
  let input=$('#compose input'),owner=current||blankChat;
- input.value=owner.input||'';input.oninput=()=>owner.input=input.value;
+ input.value=owner.input||'';
+ const send=$('#compose button[aria-label="发送"]');
+ input.oninput=()=>{owner.input=input.value;if(send)send.disabled=!input.value.trim()};input.oninput();
+ input.onkeydown=e=>{if(e.key==='Enter'&&(streaming||e.isComposing))e.preventDefault()};
  $('#compose').onsubmit=e=>{e.preventDefault();if(streaming)return toast('可先停止当前回复');const s=input.value.trim();if(s){owner.input='';input.value='';talk(s)}};
  let box=app.querySelector('main');if(current)box.scrollTop=box.scrollHeight
 }
 function msg(w,t){return `<div class="msg ${w}">${w==='ai'?bot:''}<div class="bubble">${esc(t)}</div></div>`}
-function sessions(){sheet('历史会话',btn('new',ic('plus')+'新建会话','primary')+`<div class="stack">${chats.map((x,i)=>option('chat:'+i,esc(x.title),x.applied?'计划已导入':x.draft?'草案待确认':x.answers?'已回答 '+x.answers.length+' 题':x.single?'待选择时长':x.timeline?.at(-1)?.choices?'调整建议':x.timeline?.at(-1)?.records?'训练复盘':'训练对话')).join('')}</div>`)}
+function sessions(){sheet('历史会话',btn('new',ic('plus')+'新建会话','primary')+`<div class="stack">${chats.map((x,i)=>option('chat:'+i,esc(x.title),x.applied?'计划已导入':x.draft?'草案待确认':x.answers?'已回答 '+(x.answers.length-(x.answers.length>3?1:0))+' 题':x.single?'待选择时长':x.timeline?.at(-1)?.choices?'调整建议':x.timeline?.at(-1)?.records?'训练复盘':'训练对话')).join('')}</div>`)}
+let surveyCount=4;
+const questionNumber=i=>i>=4?i:i+1;
 function ask(i,keep=false){
- qIdx=i;const [q,opts]=questions[i];if(!keep)picks=current.answers[i]?.split('、')||[];
- const multi=[4,6,8].includes(i),cnt=parseInt(current.answers[3])||0;
- sheet('问题 '+(i+1)+' / '+questions.length,`<h2>${q}</h2><p class="sub">${i===4?'请选择 '+cnt+' 天':multi?'可多选':'点击一个选项继续'}</p><div class="${opts.length>4?'qgrid':'stack'}">${opts.map((v,k)=>option('pick:'+k,v,'',picks.includes(v))).join('')}</div>`,multi?btn('answer','确认选择'+(picks.length?' · '+picks.length:''),'primary'):'')
+ if(i===3)i=4;
+ qIdx=i;const [q,opts,hint]=questions[i];
+ if(!keep){
+  picks=current.answers[i]?.split('、')||(i===4?[...opts]:[]);
+  surveyCount=parseInt(current.answers[3])||4
+ }
+ const multi=[4,6,8].includes(i);
+ const days=i===4?'<p class="sub">有空的日子可以多选，我会从中安排训练。</p><b>目标天数</b><div class="row wrap" style="gap:4px">'+questions[3][1].map((_,j)=>btn('dayCount:'+(j+1),j+1,'chip '+(surveyCount===j+1?'hot':'tint'),(j+1)+' 天')).join('')+'</div><b>有空的日期</b>':'';
+ sheet('问题 '+questionNumber(i)+' / 8',`<h2>${q}</h2>${days||'<p class="sub">'+hint+'</p>'}<div class="${opts.length>4&&i!==1&&i!==2?'qgrid':'stack'}">${opts.map((v,k)=>option('pick:'+k,v,'',picks.includes(v))).join('')}</div>`,multi?btn('answer',(i===4?'保存日期':'确认选择')+(picks.length?' · 已选 '+picks.length:''),'primary'):'')
 }
-function answer(){let a=current.answers;if(!picks.length)return toast('请至少选一项');if(qIdx===4&&picks.length!==parseInt(a[3]))return toast('请选择 '+a[3]);
- let edit=qIdx<a.length;const changed=a[qIdx]!==picks.join('、');a[qIdx]=picks.join('、');
- if(edit&&changed&&qIdx===3){a.length=4;edit=false}
- if(changed){current.draft=null;current.applied=false;current.after=[]}closeSheet();coach();if(!edit&&a.length<questions.length)ask(a.length)}
+function answer(){
+ let a=current.answers;
+ if(!picks.length)return toast('请至少选一项');
+ if(qIdx===4&&picks.length<surveyCount)return toast('请至少勾选 '+surveyCount+' 个可练日');
+ let edit=qIdx<a.length,changed=a[qIdx]!==picks.join('、');
+ if(qIdx===4){changed=changed||a[3]!==surveyCount+' 天';a[3]=surveyCount+' 天'}
+ a[qIdx]=picks.join('、');
+ if(changed){current.draft=null;current.applied=false;current.delta='';current.revision=1;current.allowed=[];current.links=[];current.after=[]}
+ closeSheet();coach();if(!edit&&a.length<questions.length)ask(a.length)
+}
 function propose(a){
- const days=a[4].split('、');let ci=0;return questions[4][1].map(d=>{
+ const avail=questions[4][1].filter(d=>a[4].split('、').includes(d)),n=parseInt(a[3]);
+ const days=Array.from({length:n},(_,j)=>avail[Math.floor(j*avail.length/n)]);
+ let ci=0;return questions[4][1].map(d=>{
  if(!days.includes(d))return {title:'休息',ex:[]};
  const k=ci++%4,base=a[7]==='上下肢交替'?['上肢日','下肢日'][k%2]:a[7]==='全身训练'?'全身日':['练胸日','练背日','练肩日','练腿日'][k];
  const pool=lib.filter(e=>a[6].includes(e.gear)&&!a[8].includes(e.name));
  const ex=pool.filter(e=>e.part===base||base==='全身日'||base==='上肢日'&&e.part!=='练腿日'||base==='下肢日'&&e.part==='练腿日').slice(0,parseInt(a[5])<=30?1:3);
- return {title:base,ex:ex.map(e=>make(e.key))};
+ const plan={title:base,ex:ex.map(e=>make(e.key))};
+ while(minutes(plan)>parseInt(a[5])&&total(plan.ex)>1){
+  const last=plan.ex.at(-1);if(last.rows.length>1)last.rows.pop();else plan.ex.pop()
+ }
+ return plan;
  })}
 const blankChat={},same22=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const dayName=i=>questions[4][1][i],spanName=w=>w?'12 月 14 – 20 日':'12 月 21 – 27 日';
@@ -285,43 +324,131 @@ function examplePlan(open=true){
  if(open)show('coach')
 }
 function quickCoach(){
- const list=[['advise','调整建议'],['report','四周复盘'],['review','复盘上次'],['survey',scheduleText()]];
+ const list=[['advise','下次怎么练？'],['review','上次练得如何？'],['report','近四周有进步吗？'],['survey',draftInProgress()?scheduleText():'帮我排一周']];
  if(!current?.demoPlan)list.push(['example','示例计划']);
  return `<div class="quick22" aria-label="快捷提问">${list.map(([k,t],j)=>btn(k,(j?'':ic('spark'))+t)).join('')}</div>`
 }
+function constraint(i,x){
+ const a=current.answers;
+ if(!x.ex.length)return x.title==='休息'?'':'缺少可用动作';
+ if(a&&!a[4].includes(dayName(i)))return '不在可练日期内';
+ if(a&&x.ex.some(e=>!a[6].includes(e.gear)||a[8].includes(e.name)))return '包含不可用或已排除动作';
+ const limit=a?parseInt(a[5]):current.single?current.limit:0;
+ return limit&&minutes(x)>limit?'超过 '+limit+' 分钟上限':''
+}
+function exchange(a,b){
+ if(a===b)return '请选择两个不同的日期';
+ const x=current,ds=x.draft;
+ if(x.applied||proposedWeek()&&busyToday()&&(!a||!b))return '已开练或已导入，无法交换';
+ const invalid=constraint(a,ds[b])||constraint(b,ds[a]);if(invalid)return invalid;
+ [ds[a],ds[b]]=[ds[b],ds[a]];
+ const linked=x.links??=[];
+ const group=[...new Set([...(linked[a]||[a]),...(linked[b]||[b])])];
+ for(const i of group)linked[i]=group;
+ x.delta=dayName(a)+' 与 '+dayName(b)+' 交换，关联日期一起核对';
+ x.revision=(x.revision||1)+1;x.allowed=[];importing=null;
+ return ''
+}
 function planDiff(){
  const wk=proposedWeek(),old=weeks[wk];
- return current.draft.map((z,i)=>{let p=old[i],locked=!!(wk&&!i&&busyToday()),same=same22(z,p),invalid=!z.ex.length&&z.title!=='休息',risk=!locked&&!same&&!!p.ex.length;
+ const lines=current.draft.map((z,i)=>{let p=old[i],locked=!!(wk&&!i&&busyToday()),same=same22(z,p),invalid=constraint(i,z),risk=!locked&&!same&&!!p.ex.length;
  return {z,p,i,locked,same,invalid,risk,include:!locked&&!same&&(current.single||!risk||!!current.allowed?.[i])}})
+ for(const line of lines){
+  const group=current.links?.[line.i];if(!group||line.same)continue;
+  if(group.some(k=>lines[k].locked))line.invalid='关联日期已开练';
+  if(group.some(k=>!lines[k].same&&lines[k].p.ex.length)){line.risk=true;line.include=!line.locked&&!!current.allowed?.[line.i]}
+ }
+ return lines
 }
 function draftCard(x){
- const wk=proposedWeek(),ds=x.savedDays||x.draft,lines=planDiff(),fast=!lines.some(l=>l.invalid||l.risk||l.locked)&&lines.some(l=>l.include)&&same22(x.baseline,weeks[wk]);
+ const wk=proposedWeek(),ds=x.savedDays||x.draft,lines=planDiff(),fast=!x.links?.length&&!lines.some(l=>l.invalid||l.risk||l.locked)&&lines.some(l=>l.include)&&same22(x.baseline,weeks[wk]);
  let count=ds.filter(z=>z.ex.length).length,marks=ds.map((z,i)=>btn('draft:'+i,`<span>${dayName(i)[1]}</span><b>${(wk?14:21)+i}</b><i></i>`,z.ex.length?'lift':'',dayName(i)+' '+z.title)).join('');
  let daysText=ds.map((z,i)=>z.ex.length?dayName(i)+' '+z.title.replace('日',''):'').filter(Boolean).join(' · ');
  return `<div class="coachCard plan22"><div class="row between">${cap22('cal',x.demoPlan?'训练计划 · 示例':'七日训练计划')}${x.applied?tag22(ic('tick')+'已导入','yes'):tag22('待确认')}</div>
- <h3>${wk?'本周':'下周'}${count?'练 '+count+' 天':'休息周'}</h3><p class="sub">${spanName(wk)} · ${ds.reduce((n,z)=>n+total(z.ex),0)} 个工作组</p>
- <div class="dates22">${marks}</div><div class="sub">${daysText||'休息周'}</div>
+ <h3>${wk?'本周':'下周'}${count?'练 '+count+' 天':'休息周'}</h3><p class="sub">${spanName(wk)} · ${ds.reduce((n,z)=>n+total(z.ex),0)} 个工作组 · 第 ${x.revision||1} 版</p>
+ <div class="dates22">${marks}</div>${x.delta&&!x.applied?'<div class="draftNote">已更新草案 · '+esc(x.delta)+'</div>':''}<div class="sub">${daysText||'休息周'}</div>
  <div class="cardActions">${btn('planDetail','查看全部'+ic('next'),'quiet')}${x.applied?btn('originalPlan','查看计划','primary'):btn(fast?'fastImport':'applyPlan',fast?'一键导入 '+lines.filter(l=>l.include).length+' 天':'核对并导入','primary hot')}</div></div>${x.applied?msg('ai',x.receipt):''}`
 }
 function planDetail(){
  const ds=current.savedDays||current.draft;
  sheet(current.applied?'导入时的安排':'七日计划明细',`<p class="sub">${spanName(proposedWeek())} · 点日期查看详情</p>`+ds.map((z,i)=>option('draft:'+i,dayName(i)+'　'+z.title,z.ex.length?z.ex.map(e=>e.name).join('、')+' · '+minutes(z)+' 分钟':'休息')).join(''),btn(current.applied?'originalPlan':'applyPlan',current.applied?'查看当前计划':'核对并导入','primary'))
 }
+function draftDay(i){
+ const x=(current.savedDays||current.draft)[i],locked=current.applied||proposedWeek()&&!i&&busyToday();
+ const rows=x.ex.map((e,k)=>locked?`<div><b>${e.name}</b><p class="sub">${info(e)}</p></div>`:
+  btn('draftEdit:'+i+':'+k,thumb(e)+`<span class="sp"><b>编辑第 ${k+1} 项 · ${e.name}</b><small>${info(e)}</small></span>${ic('next','go')}`,'exercise')).join('');
+ const actions=locked?btn('openDay:'+i,'查看计划','primary'):btn('draftAdd:'+i,ic('plus')+'添加动作','primary');
+ const summary=x.ex.length?x.ex.length+' 个动作 · '+total(x.ex)+' 组 · 约 '+minutes(x)+' 分钟':'休息日';
+ sheet(dayName(i)+' · '+x.title,`<p class="sub">${locked?'只读':'仅编辑草案，确认导入后才更新计划'}</p>
+  <div class="row between"><b>${summary}</b>${!locked&&x.ex.length?btn('draftRest:'+i,'统一休息','quiet'):''}</div>
+  <div class="stack">${rows}</div>`+(locked?'':btn('swap:'+i,'与其他日期交换','wide soft')+btn('pickDraft:'+i,'选择训练内容','wide tint')),actions)
+}
+function changeDraft(i,x,detail){
+ if(!current?.draft||current.applied||proposedWeek()&&!i&&busyToday())return toast('请重新核对草案');
+ const issue=constraint(i,x);if(issue)return toast(issue);
+ const before=current.draft[i];
+ if(same22(before,x))return toast('参数没有变化');
+ current.draft[i]=x;current.allowed=[];importing=null;
+ current.revision=(current.revision||1)+1;
+ current.delta=dayName(i)+' · '+detail;
+ closeSheet();coach();checkPlan()
+}
+function draftRest(i,n=90){
+ const x=current.draft[i];
+ sheet(dayName(i)+' · 统一休息',`<p>${total(x.ex)} 个工作组 · 保留原重量与次数</p>
+ <input class="field" id="draftSeconds" aria-label="休息秒数" type="number" min="0" max="3600" value="${n}">
+ <div class="row wrap">${[0,60,90,120,180].map(r=>btn('setDraftRest:'+r,r?r+' 秒':'不计时','tint')).join('')}</div>`,btn('saveRest:'+i,'更新草案','primary'))
+}
+function draftCommand(t){
+ if(!current?.draft||current.applied||current.single)return false;
+ const s=t.replace(/\s+/g,'').replace(/[。！!]$/,'');
+ if(/^(为什么这样安排|解释一下计划|排课依据)[？?]?$/.test(s)){
+  const basis=current.draft.map((x,i)=>x.ex.length?dayName(i)+' '+total(x.ex)+' 组，约 '+minutes(x)+' 分钟':'').filter(Boolean);
+  stream22(t,'按草案中的动作、组数和组间休息估算：'+basis.join('；')+'。点日期可以调整，导入前不影响正式计划。');return true
+ }
+ const m=s.match(/^(?:请)?(?:帮我)?(?:把)?(周[一二三四五六日])的?(.+?)(?:改成|改为|调到|调整为|设为|设置为)([0-9]{1,5})(组|次|秒)$/);
+ if(!m)return false;
+ const i=questions[4][1].indexOf(m[1]),x=current.draft[i],value=+m[3],k={组:'count',次:'n',秒:'r'}[m[4]];
+ let target=m[2];
+ const fail=msg=>{stream22(t,msg);return true};
+ if(!x.ex.length)return fail('当天暂无动作，可点日期添加。');
+ if(k==='r'&&!target.endsWith('休息'))return false;
+ if(!valid(k,value))return fail('参数超出范围，请打开动作明细核对。');
+ if(k==='r'){
+  target=target.slice(0,-2);
+  if(['','统一','组间'].includes(target)){draftRest(i,value);return true}
+ }
+ const p=target.match(/^第(\d+)项$/);
+ const ids=x.ex.map((e,j)=>p?+p[1]===j+1:e.name===target).flatMap((match,j)=>match?[j]:[]);
+ if(ids.length!==1)return fail('请按动作序号指定，例如「'+m[1]+'第1项改成4组」。');
+ edit(ids[0],i,k,value);return true
+}
 function talk(t){
- if(/一键导入|导入计划|示例计划/.test(t))return current?.draft&&!current.applied?checkPlan():examplePlan();
- if(/建议|优化|怎么改|改进/.test(t)&&!/为什么|依据/.test(t))return advise(t);
- if(/四周|4周|分析|图表|趋势/.test(t))return fourWeekReview(t);
- if(/复盘|上次/.test(t))return promptReview(0,t);
- if(/排课|安排一周|周计划|一周训练|下周训练|安排.*(下周|本周)|AI\s*安排/i.test(t))return startSurvey();
- if(/调整今天|今天.*分钟/.test(t)||current?.single&&!current.applied){
+ if(draftCommand(t))return;
+ const ask=t.replace(/[？?]$/,'');
+ if(['近四周有进步吗','近四周的训练有什么变化'].includes(ask))return fourWeekReview(t);
+ if(['上次练得如何','上次训练完成得怎么样'].includes(ask))return promptReview(0,t);
+ if(['下次怎么练','下次训练该怎么调整'].includes(ask))return advise(t);
+ if(ask==='今天时间不够，能缩短训练吗')return daily();
+ if(ask==='有哪些计划可以导入')return examplePlan();
+ if(ask==='帮我排一周')return startSurvey();
+ if(/^(一键导入|导入计划|导入训练计划|示例计划)$/.test(t))return current?.draft&&!current.applied?checkPlan():examplePlan();
+ if(/^(查看|看看|看)?(本地|训练|计划)?(进阶|调整|优化|改进)?建议$|^我想改进计划$/.test(t)&&!/为什么|依据/.test(t))return advise(t);
+ if(/^(分析|查看|看看|看|复盘)?(最近|近)?(四周|4周|28天)(训练|的训练)?(图表|趋势|统计|数据)?$|^(图表|趋势)$/.test(t))return fourWeekReview(t);
+ if(/^复盘(一下)?((上次|这次|最近一次)(的)?)?(训练)?$|^上次训练复盘$/.test(t))return promptReview(0,t);
+ if(/^(请)?(帮我|给我|我想)?((AI\s*)?排课|(安排|制定|生成|规划)?(一周|下周|本周)(的)?(训练)?(计划)?|周计划)$/i.test(t))return startSurvey();
+ if(/^调整今天(的)?(训练|时长)?$|^今天(只有|只练|可以练)?\s*\d+\s*分钟$/.test(t)||current?.single&&!current.applied&&/^\d+\s*分钟$/.test(t)){
  let n=+t.match(/\d+/)?.[0];daily();if(canAdjust()&&current?.single&&!current.applied&&n>=10&&n<=120){closeSheet();dailyDraft(n)}return}
- if(!current?.draft||current.applied||!/30|三十|交换|对调/.test(t))return freeReply(t);
+ if(!current?.draft||current.applied||current.single||!/^周[一二三四五六日](只有|只练)?\s*(30|三十)\s*分钟$|交换|对调/.test(t)){
+  if(!current||current.draft||current.answers)create(t.slice(0,20));
+  (current.timeline??=[]).push({askText:t,pending:true});return coach()
+ }
  let list=current.after??=[];
  list.push(['me',t]);let reply='演示支持「安排一周」「复盘上次」和「分析最近四周」。你也可以在周草案中输入「周五只有30分钟」。';
  if(current.draft&&/交换|对调/.test(t)&&(t.match(/周[一二三四五六日]/g)||[]).length===2){
- let [a,b]=t.match(/周[一二三四五六日]/g).map(z=>questions[4][1].indexOf(z));current.allowed=[];let ds=current.draft;[ds[a],ds[b]]=[ds[b],ds[a]];reply='已在草案里交换'+questions[4][1][a]+'和'+questions[4][1][b]+'，其他日期保持不变。'}
+ let [a,b]=t.match(/周[一二三四五六日]/g).map(z=>questions[4][1].indexOf(z));const error=exchange(a,b);reply=error||'已在草案里交换'+questions[4][1][a]+'和'+questions[4][1][b]+'，其他日期保持不变。'}
  else if(/30|三十/.test(t)){let m=t.match(/周[一二三四五六日]/)?.[0]||'周五';let day=current.draft?.[questions[4][1].indexOf(m)];
- if(day?.ex.length){current.allowed=[];day.ex=day.ex.slice(0,2);day.ex.forEach(e=>e.rows=e.rows.slice(0,3));reply=m+'草案已精简为 '+day.ex.length+' 个动作，每个最多 3 组。确认后才会更新计划。'}
+ if(day?.ex.length){reply='点'+m+'的日期，调整动作、组数和休息。核对预计时长后再更新草案。';}
  else reply=m+'只有 30 分钟，可以保留两个主要动作。'+(day?'当天暂未安排训练，已保留原状。':'先选择「安排一周」，我会逐题收集条件。')}
  list.push(['ai',reply]);coach()}
 const pendingSurvey=()=>chats.find(x=>x.answers&&!x.applied);
@@ -331,7 +458,7 @@ const aiBtn=()=>btn('survey',ic('spark')+scheduleText(),'aiBtn');
 const busyToday=()=>!!active||!!finished;
 function startSurvey(){
  current=pendingSurvey()||null;
- if(!current){create('AI 排课');current.msgs.push(['me','帮我安排一周训练'],['ai','先了解你的时间和偏好。点已选答案可以修改。']);current.answers=[]}
+ if(!current){create('AI 排课');current.msgs.push(['me','帮我安排一周训练'],['ai','先了解你的时间和偏好。点已选答案可以修改。']);current.answers=['下周']}
  show('coach');if(current.answers.length<questions.length)ask(current.answers.length)
 }
 function daily(){
@@ -343,7 +470,7 @@ function daily(){
 }
 function timePicker(){sheet('今天能练多久？','<div class="stack">'+[15,25,30,45].map(n=>option('limit:'+n,n+' 分钟')).join('')+'</div>')}
 function dailyDraft(n){
- current.limit=n;const before=weeks[1][0],d=clone(before);
+ current.limit=n;current.delta='';const before=weeks[1][0],d=clone(before);
  while(minutes(d)>n&&total(d.ex)>1){let last=d.ex.at(-1);if(last.rows.length>1)last.rows.pop();else d.ex.pop()}
  current.base=JSON.stringify(before);current.draft=[d];current.msgs=current.msgs.slice(0,2).concat([['me',n+' 分钟'],['ai','预计 '+minutes(d)+' 分钟。先看调整结果，确认后只更新今天。']]);coach()
 }
@@ -357,22 +484,24 @@ function checkPlan(fast=false){
  if(stale){x.allowed=[];x.baseline=clone(base)}
  let lines=planDiff(),selected=lines.filter(l=>l.include),bad=lines.some(l=>l.invalid&&!l.locked);
  importing={owner:x,base:clone(base),draft:clone(x.draft),locked:busyToday(),ids:selected.map(l=>l.i)};
- if(fast&&!stale&&!bad&&selected.length&&!lines.some(l=>l.risk||l.locked))return commitDraft();
+ if(fast&&!x.links?.length&&!stale&&!bad&&selected.length&&!lines.some(l=>l.risk||l.locked))return commitDraft();
  const fmtDay=z=>z.ex.length?z.title+' · '+total(z.ex)+' 组':z.title;
  let changes=lines.map(({i,p,z,same,risk,include,invalid,locked})=>{
- let label=locked?'已开练，保留':invalid?'缺少可用动作':same?'保持不变':!p.ex.length?'新增':!z.ex.length?'改为休息':'替换';
- let diff=fmtDay(p)+(same||locked?'':' → '+fmtDay(z));
+ let label=locked?'已开练，保留':invalid?invalid:same?'保持不变':!p.ex.length?'新增':!z.ex.length?'改为休息':'替换';
+ let diff=(x.links?.[i]?'联动 '+x.links[i].map(dayName).join('、')+' · ':'')+fmtDay(p)+(same||locked?'':' → '+fmtDay(z));
  if(risk&&!x.single)return btn('allowReplace:'+i,`<span class="box22">${include?ic('tick'):''}</span><span class="sp"><strong>${dayName(i)} · ${label}</strong><small>${diff}</small></span>`,'pick22 '+(include?'on':''));
  return `<div class="proof22"><div class="row between"><b>${date22(w,i)}</b>${tag22(label,locked||same?'muted':'')}</div><p class="sub">${diff}</p></div>`
  }).join('');
  let risk=lines.some(l=>l.risk&&!x.single);
- sheet(x.single?'核对今天的调整':'核对导入范围',`<p class="sub">${stale?'原计划已变化，请重新核对。':''}${risk?'勾选要覆盖的日期，未选保留原安排。':'只保存下列变动，不影响历史实绩。'}</p>`+changes+(bad?'<p class="berry">请先回到卡片，补充缺少的动作。</p>':''),bad||!selected.length?btn('close',bad?'返回修改':risk?'暂不替换':'没有变更，返回','primary'):btn('confirmPlan','确认导入 '+selected.length+' 天'+(selected.some(l=>l.risk)?' · 含替换':''),'primary hot'))
+ sheet(x.single?'核对今天的调整':'核对导入范围',(x.delta?'<div class="draftNote">已更新草案 · '+esc(x.delta)+'<br>尚未写入正式计划。</div>':'')+`<p class="sub">${stale?'原计划已变化，请重新核对。':''}${risk?'勾选要覆盖的日期，未选保留原安排。':'只保存下列变动，不影响历史实绩。'}</p>`+changes+(bad?'<p class="berry">请先回到卡片，补充缺少的动作。</p>':''),bad||!selected.length?btn('close',bad?'返回修改':risk?'暂不替换':'没有变更，返回','primary'):btn('confirmPlan','确认导入 '+selected.length+' 天'+(selected.some(l=>l.risk)?' · 含替换':''),'primary hot'))
 }
 function commitDraft(){
  const x=current,v=importing;if(!v||v.owner!==x||x.applied||!v.ids.length)return;
  const wk=proposedWeek();
  if(v.locked!==busyToday()||!same22(v.base,weeks[wk])||!same22(v.draft,x.draft)){x.allowed=[];closeSheet();checkPlan();return toast('安排已变化，请重新核对')}
  if(x.single&&x.base!==JSON.stringify(weeks[1][0])){closeSheet();dailyDraft(x.limit);return toast('已重新计算，请再核对')}
+ const lines=planDiff();
+ if(lines.some(l=>l.include!==v.ids.includes(l.i)||l.invalid&&!l.locked))return checkPlan();
  const next=clone(weeks[wk]);for(let i of v.ids)next[i]=clone(x.draft[i]);
  weeks[wk]=next;importing=null;x.applied=true;x.wk=wk;x.savedDays=clone(next);x.first=v.ids.find(i=>next[i].ex.length)??v.ids[0];
  x.receipt=(wk?'本周':'下周')+'计划已更新，共导入 '+v.ids.length+' 天。';
@@ -406,6 +535,7 @@ function stopTurn(){
 }
 function renderTurn(z,j){
  const user=msg('me',z.askText);
+ if(z.pending)return user+`<div class="coachCard"><div class="row between">${cap22('spark','本地模式 · 消息未发送')}${tag22('仅本机')}</div><h3>${/卧推/.test(z.askText)?'本地动作库 · 杠铃卧推':'云端问答未开启'}</h3><p class="sub">此原型只使用示例数据。你可以先查看今天的训练，也可以体验本地模拟回复。</p><div class="cardActions">${btn('toPlan:0','查看今日计划','quiet')}${btn('demoReply:'+j,'模拟回复','primary')}</div></div>`+btn('retype:'+j,'重新编辑','wide quiet');
  if(z.running)return user+`<div class="msg ai">${bot}<div class="bubble liveText">${esc(z.visible)}</div></div>`;
  if(z.cancelled)return user+msg('ai','已停止生成，未改变训练计划。');
  return user+msg('ai',z.answerText)+(z.choices?ideasCard(z,j):z.records?reportCard(z,j):'')+(z.receipt?msg('ai',z.receipt):'')
@@ -574,12 +704,15 @@ function updateDay(){closeSheet();plan()}
 const rowLabels={w:'重量 kg',n:'次数',r:'休息（秒）',count:'工作组数'};
 function counter(k,v,big=false){return `<div class="counter ${big?'big':''}"><label for="v${k}">${rowLabels[k]}</label><div>${btn('step:'+k+':-1','−','soft','减少'+rowLabels[k])}<input aria-label="${rowLabels[k]}" inputmode="${k==='w'?'decimal':'numeric'}" autocomplete="off" id="v${k}" value="${esc(v)}" data-key="${k}">${btn('step:'+k+':1','＋','soft','增加'+rowLabels[k])}</div></div>`}
 const valid=(k,v)=>String(v).trim()!==''&&Number.isFinite(+v)&&+v>=({w:0,r:0,n:1,count:1})[k]&&+v<=({w:999,r:3600,n:999,count:20})[k]&&(k==='w'||Number.isInteger(+v));
-function edit(i){
- const e=clone(days[day].ex[i]);ed={i,e,seed:{...e.rows[0],count:e.rows.length},changed:new Set(),manual:false};editor()
+function edit(i,draftIndex=null,field=null,value=null){
+ const owner=draftIndex===null?days[day]:current.draft[draftIndex];
+ const e=clone(owner.ex[i]);ed={i,e,seed:{...e.rows[0],count:e.rows.length},changed:new Set(),manual:false,draftIndex};
+ if(field){ed.seed[field]=value;ed.changed.add(field)}
+ editor()
 }
 function editor(){
  const {e,seed:s}=ed;
- sheet(e.name,`<div class="row between"><span class="sub">${e.gear==='哑铃'?'单手重量 · 每组目标':e.gear+' · 每组目标'}</span>${btn('last',ic('history')+'带入上次','quiet')}</div><div id="bulk">${counter('count',s.count)}${e.w===null?'':counter('w',s.w)}${counter('n',s.n)}${counter('r',s.r)}</div>
+ sheet(ed.draftIndex===null?e.name:dayName(ed.draftIndex)+' · '+e.name,`<div class="row between"><span class="sub">${e.gear==='哑铃'?'单手重量 · 每组目标':e.gear+' · 每组目标'}</span>${btn('last',ic('history')+'带入上次','quiet')}</div><div id="bulk">${counter('count',s.count)}${e.w===null?'':counter('w',s.w)}${counter('n',s.n)}${counter('r',s.r)}</div>
  <div class="row wrap" id="seconds" style="gap:5px">${[0,60,90,120,180].map(n=>btn('seconds:'+n,n?n+'秒':'不计时','chip '+(+s.r===n?'hot':'tint'))).join('')}</div>
  <div class="line"></div><div class="row between"><b>工作组预览</b>${btn('each',ed.manual?'收起明细':'逐组微调 '+ic('next','go'),'quiet')}</div>
  <div id="rows"></div><div id="firstFill"></div><div class="sub" id="hint"></div>
@@ -592,6 +725,11 @@ function preview(){
  $('#firstFill').innerHTML=manual?btn('firstFill',ic('arrow')+'按第 1 组填充全部','wide soft'):'';$('#firstFill').hidden=!manual;
  $('#hint').textContent=manual?'微调后可直接保存。再次改上方参数会统一该列。':changed.size?'仅修改'+[...changed].map(k=>rowLabels[k].split(' ')[0]).join('、')+'，其他参数不变。':'改动哪个参数，就统一填充哪一列。';
  $('[data-a="fill"]').textContent=manual?'保存 '+rows.length+' 组':changed.size?'一键填充 '+rows.length+' 个工作组':'确认当前 '+rows.length+' 组';
+ if(ed.draftIndex!==null){
+  const before=info(current.draft[ed.draftIndex].ex[ed.i]);
+  $('#hint').textContent='原目标 · '+before+'。仅修改草案。';
+  $('[data-a="fill"]').textContent='更新草案'
+ }
  document.querySelectorAll('#seconds button').forEach(b=>b.className='chip '+(+b.dataset.a.split(':')[1]===+ed.seed.r?'hot':'tint'))
 }
 function readCells(){
@@ -600,7 +738,11 @@ function readCells(){
 }
 function fill(){
  for(let [k,v] of Object.entries(ed.seed))if(v!==null&&!valid(k,v))return toast('请核对'+rowLabels[k]+(k==='count'?'（1–20 组）':''));
- if(!readCells())return;for(let row of ed.e.rows)for(let k of ["w","n","r"])if(row[k]!==null&&!valid(k,row[k]))return toast("请展开微调，核对每组参数");saveBackup();days[day].ex[ed.i]=ed.e;updateDay();toast('已保存 '+ed.e.name+' · '+ed.e.rows.length+' 组')
+ if(!readCells())return;for(let row of ed.e.rows)for(let k of ["w","n","r"])if(row[k]!==null&&!valid(k,row[k]))return toast("请展开微调，核对每组参数");if(ed.draftIndex!==null){
+  const x=clone(current.draft[ed.draftIndex]),before=info(x.ex[ed.i]);x.ex[ed.i]=ed.e;
+  return changeDraft(ed.draftIndex,x,ed.e.name+' '+before+' → '+info(ed.e))
+ }
+ saveBackup();days[day].ex[ed.i]=ed.e;updateDay();toast('已保存 '+ed.e.name+' · '+ed.e.rows.length+' 组')
 }
 function chooseEx(){sheet('添加动作','<div class="stack">'+lib.map(e=>option('insert:'+e.key,e.name,e.gear+' · '+fmt(e))).join('')+'</div>')}
 function confirmBox(title,body,act,label){sheet(title,'<p>'+body+'</p>',`<div class="row">${btn('close','返回','tint sp')}${btn(act,label,'hot sp')}</div>`)}
@@ -701,6 +843,8 @@ document.addEventListener('click',ev=>{
  case 'new':blankChat.input='';current=null;return show('coach');
  case 'sessions':return sessions();
  case 'chat':current=chats[i];return show('coach');
+ case 'retype':{let input=$('#compose input');if(input.value.trim())return toast('请先处理输入框中的草稿');input.value=current.timeline[i].askText;input.oninput();input.focus();return}
+ case 'demoReply':{if(current.timeline.at(-1).running)return toast('请先等待当前回复');const [turn]=current.timeline.splice(i,1);return freeReply(turn.askText)}
  case 'suggest':return sheet('快捷提问',coachActions().map(([a,k,t])=>option(a,t)).join(''));
  case 'survey':return startSurvey();
  case 'review':return promptReview();
@@ -709,19 +853,27 @@ document.addEventListener('click',ev=>{
  case 'limit':closeSheet();return dailyDraft(i);
  case 'report':return fourWeekReview();
  case 'ask':return ask(i);
+ case 'dayCount':surveyCount=i;return ask(4,true);
  case 'pick':{const s=questions[qIdx][1][i];if(![4,6,8].includes(qIdx)){picks=[s];return answer()}
  if(picks.includes(s))picks=picks.filter(x=>x!==s);else if(s==='无')picks=['无'];else{picks=picks.filter(x=>x!=='无');picks.push(s)}return ask(qIdx,true)}
  case 'answer':return answer();
  case 'generate':current.draft=propose(current.answers);current.baseline=clone(weeks[proposedWeek()]);current.after=[];return coach();
- case 'draft':{const x=(current.savedDays||current.draft)[i];return sheet(questions[4][1][i]+' · '+x.title,x.ex.map(z=>`<div><b>${z.name}</b><p class="sub">${info(z)}</p></div>`).join('')+(current.applied?btn('openDay:'+i,'查看计划','wide soft'):btn('swap:'+i,'与其他日期交换','wide soft')+btn('pickDraft:'+i,'选择训练内容','wide tint')))}
+ case 'draft':return draftDay(i);
+ case 'draftEdit':return edit(+b,i);
+ case 'draftAdd':return sheet('添加动作',lib.filter(e=>!current.answers||current.answers[6].includes(e.gear)&&!current.answers[8].includes(e.name)).map(e=>option('draftInsert:'+i+':'+e.key,e.name,e.gear)).join(''));
+ case 'draftInsert':{const x=clone(current.draft[i]),e=make(+b);x.ex.push(e);if(x.title==='休息')x.title='自由训练';return changeDraft(i,x,'添加'+e.name+' · '+info(e))}
+ case 'draftRest':return draftRest(i);
+ case 'setDraftRest':$('#draftSeconds').value=i;return;
+ case 'saveRest':{const s=$('#draftSeconds').value;if(!valid('r',s))return toast('休息时间应在 0–3600 秒之间');const x=clone(current.draft[i]);x.ex.forEach(e=>e.rows.forEach(r=>r.r=+s));return changeDraft(i,x,'统一休息 '+s+' 秒')}
+
  case 'swap':return sheet('与哪天交换？',current.draft.map((z,k)=>k===i?'':option('changeDay:'+i+':'+k,questions[4][1][k]+' · '+z.title)).join(''));
- case 'changeDay':{current.allowed=[];let ds=current.draft;[ds[i],ds[+b]]=[ds[+b],ds[i]];closeSheet();coach();return toast('已交换草案中的两天')}
+ case 'changeDay':{const issue=exchange(i,+b);if(issue)return toast(issue);closeSheet();coach();return toast('已交换草案中的两天')}
  case 'pickDraft':return sheet('选择训练安排',sample.slice(0,5).map((z,k)=>option('draftType:'+i+':'+k,z.title)).join(''));
- case 'draftType':current.allowed=[];current.draft[i]=clone(sample[+b]);closeSheet();coach();return;
+ case 'draftType':return changeDraft(i,clone(sample[+b]),'调整为'+sample[+b].title);
  case 'applyPlan':return checkPlan();
  case 'fastImport':return checkPlan(true);
  case 'planDetail':return planDetail();
- case 'allowReplace':{let x=current;x.allowed??=[];x.allowed[i]=!x.allowed[i];return checkPlan()}
+ case 'allowReplace':{let x=current;x.allowed??=[];const on=!x.allowed[i];for(const k of x.links?.[i]||[i])x.allowed[k]=on;return checkPlan()}
  case 'example':return examplePlan();
  case 'advise':return advise();
  case 'stopFlow':return stopTurn();
@@ -757,9 +909,12 @@ document.addEventListener('click',ev=>{
  case 'last':ed.seed.w=ed.e.w;ed.seed.n=ed.e.n;ed.changed.add('n');if(ed.e.w!==null)ed.changed.add('w');editor();return toast('已带入上次示例重量和次数');
  case 'each':if(ed.manual&&!readCells())return;ed.manual=!ed.manual;preview();el.innerHTML=ed.manual?'收起明细':'逐组微调 '+ic('next','go');if(ed.manual)$('#rows').scrollIntoView({block:'nearest'});return;
  case 'fill':return fill();
- case 'move':{let n=ed.i+i;if(n<0||n>=d.ex.length)return toast('已经到边界了');saveBackup();d.ex.splice(n,0,d.ex.splice(ed.i,1)[0]);ed.i=n;plan();return toast('排序已更新')}
- case 'removeExercise':return confirmBox('移除'+ed.e.name+'？','只从当天计划移除，不影响历史。','doRemove','移除');
- case 'doRemove':saveBackup();d.ex.splice(ed.i,1);if(!d.ex.length)d.title='休息';return updateDay();
+ case 'move':{let n=ed.i+i;if(ed.draftIndex!==null){
+  const x=clone(current.draft[ed.draftIndex]);if(n<0||n>=x.ex.length)return toast('已经到边界了');
+  x.ex.splice(n,0,x.ex.splice(ed.i,1)[0]);return changeDraft(ed.draftIndex,x,ed.e.name+' 移至第 '+(n+1)+' 项')
+ }if(n<0||n>=d.ex.length)return toast('已经到边界了');saveBackup();d.ex.splice(n,0,d.ex.splice(ed.i,1)[0]);ed.i=n;plan();return toast('排序已更新')}
+ case 'removeExercise':return confirmBox('移除'+ed.e.name+'？',ed.draftIndex===null?'只从当天计划移除，不影响历史。':'只从草案移除，不改变正式计划。','doRemove','移除');
+ case 'doRemove':if(ed.draftIndex!==null){const x=clone(current.draft[ed.draftIndex]);x.ex.splice(ed.i,1);if(!x.ex.length)x.title='休息';return changeDraft(ed.draftIndex,x,'移除'+ed.e.name)}saveBackup();d.ex.splice(ed.i,1);if(!d.ex.length)d.title='休息';return updateDay();
  case 'allrest':if(!d.ex.length)return toast('请先添加动作');return sheet('统一当天休息时间',`<p>应用到 ${d.ex.length} 个动作的 ${total(d.ex)} 个工作组，保留各组重量和次数。</p><div class="row wrap">${[0,30,60,90,120,180].map(n=>btn('restAll:'+n,n?n+' 秒':'不计时','soft')).join('')}</div><input id="restAll" class="field" type="number" min="0" max="3600" value="90" aria-label="统一休息秒数">`,btn('doAll','一键填充休息时间','primary'));
  case 'restAll':$('#restAll').value=i;return;
  case 'doAll':{let n=$('#restAll').value;if(!valid('r',n))return toast('请填写 0–3600 秒');saveBackup();d.ex.forEach(ex=>ex.rows.forEach(x=>x.r=+n));updateDay();return toast('所有工作组的休息已更新')}
@@ -801,7 +956,7 @@ document.addEventListener('click',ev=>{
 function numAdjustTo(n){$('#vr').value=n;editValue('r',n,true)}
 function reportDone(){sheet('训练完成','<h2>'+finished.title+' · '+finished.log.length+' 组</h2>'+finished.log.map(t=>`<div class="row between"><span>${t.name} 第${t.no}组</span><b>${fmt(t.row)}</b></div>`).join(''),btn('review','请教练复盘','primary')+btn('close','返回计划','wide quiet'))}
 document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.open)e.target.scrollIntoView({block:'nearest'})},true)
-examplePlan(false);show(location.hash==='#coach'?'coach':'home')
+show(location.hash==='#coach'?'coach':'home')
 </script>
 </body>
 </html>
