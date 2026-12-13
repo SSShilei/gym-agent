@@ -2,7 +2,7 @@
 
 个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前交付为 [V2.2 正式 APK · 0.2.2](https://github.com/SSShilei/gym-agent/releases/download/v0.2.2/Gym-Agent-0.2.2.apk)，真机和模型验证范围见[测试报告](docs/dev/V22_TEST_REPORT.md)。
 
-[原型与 Android 对照图](docs/dev/V22_VISUAL.md) · [交互与验收](docs/dev/TRAINING_AGENT_DESIGN_V2.md) · [审查记录](docs/dev/V22_CODE_REVIEW.md)
+[版本记录与下载](CHANGELOG.md) · [原型与 Android 对照图](docs/dev/V22_VISUAL.md) · [交互与验收](docs/dev/TRAINING_AGENT_DESIGN_V2.md) · [审查记录](docs/dev/V22_CODE_REVIEW.md)
 
 ## 第一次使用
 

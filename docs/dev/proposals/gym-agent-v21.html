@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Gym Agent · 训练与教练</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--ink:#233350;--sub:#5c6d89;--blue:#275dc2;--pale:#e5f0ff;--pink:#ffe1ee;--berry:#91365f;--line:#e8edf6;--paper:#f6f8fe;--main:#cfe6ff}
+body{margin:0;font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:radial-gradient(ellipse at 85% 5%,#ffe5f0,transparent 46%),radial-gradient(ellipse at 10% 85%,#deecff,transparent 58%),#f2f5fd;font-variant-numeric:tabular-nums}
+button,input,textarea{font:inherit;color:inherit;border:0;background:none;min-width:0}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;min-height:43px;border-radius:14px;line-height:1.4;font-weight:550;transition:background .16s,transform .14s}
+button:active{transform:scale(.97)}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #508cf0;outline-offset:2px}
+svg{display:block;flex-shrink:0}.ico{width:21px;height:21px}.art{width:100%;height:100%}
+h1,h2,h3,p{margin:0}h2{font-size:21px;letter-spacing:-.5px}h3{font-size:17px}small,.sub{font-size:13px;color:var(--sub);font-weight:450}.num{font-family:Arial,system-ui,sans-serif;font-weight:650}
+.shell{min-height:100vh;min-height:100dvh;display:flex;gap:clamp(50px,7vw,116px);align-items:center;justify-content:center;padding:18px}
+aside{width:274px}.brand{display:flex;align-items:center;gap:11px;font-size:26px;font-weight:760;letter-spacing:-1px}.brand b{display:grid;place-items:center;width:44px;height:44px;border-radius:15px;background:#295cc6;color:white;transform:rotate(-8deg)}.brand .ico{width:29px;height:29px}
+aside>p{margin:12px 0 30px;color:var(--sub)}.desk{width:100%;justify-content:start;text-align:left;gap:14px;padding:15px 14px;border:1px solid transparent;border-radius:21px;margin:4px 0}.desk span{display:grid;gap:4px}.desk strong{font-size:17px}.desk .ico{color:var(--blue)}.desk.sel{background:#ffffffdc;border-color:white;box-shadow:0 8px 24px #4a669511}.desk:hover{background:#ffffffaa}
+aside footer{border-top:1px solid #cfdaeb;margin-top:22px;padding:15px 0}aside footer button{padding:8px 4px;color:var(--blue);font-size:14px}aside footer p{margin-top:10px;font-size:13px;color:var(--sub)}
+#phone{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;background:var(--paper);width:418px;height:clamp(600px,calc(100dvh - 36px),892px);border:7px solid white;border-radius:40px;box-shadow:0 30px 68px #274b8c22,0 5px 16px #4258890d}
+#app{height:100%;min-height:0;display:flex;flex-direction:column}header{display:flex;align-items:center;justify-content:space-between;padding:10px 13px 7px;gap:5px;flex:none}header h2{font-size:18px}header button{padding:8px 5px;color:var(--blue);font-size:15px}
+.icon{padding:8px;width:43px;flex:none;color:var(--ink)}.left{justify-content:flex-start}.sp{flex:1;min-width:0}.row{display:flex;gap:9px;align-items:center}.between{justify-content:space-between}.wrap{flex-wrap:wrap}.stack{display:grid;gap:10px}.center{text-align:center}.wide{width:100%}.blue{color:var(--blue)}.berry{color:var(--berry)}
+main,.scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:7px 15px 18px;scrollbar-width:thin;scrollbar-color:#c6d4e8 transparent}
+main>*+*{margin-top:12px}.card{background:white;padding:15px;border-radius:21px;box-shadow:0 2px 4px #20408103}
+.primary,.soft,.tint,.hot{background:var(--main);color:#183b70;font-weight:650}.primary{width:100%;font-size:16px;min-height:51px;border-radius:17px}.soft{background:var(--pale);color:var(--blue)}.tint{background:#f0f4fb;color:#43597c}.hot{background:#2f63cf;color:white}.pink{background:var(--pink);color:var(--berry)}.quiet{color:var(--blue);padding:6px;font-size:14px}.danger{color:#af3151}.chip{border-radius:13px;padding:8px 11px;min-height:38px;font-size:14px}.line{border-top:1px solid var(--line);margin:10px 0}
+nav{background:white;display:flex;align-items:stretch;border-top:1px solid var(--line);padding:5px 4px max(6px,env(safe-area-inset-bottom));flex:none}
+nav button{display:grid;justify-items:center;gap:2px;flex:1;padding:2px 0;font-size:12px;color:#667994}nav i{padding:4px 13px;border-radius:16px}nav .active i{background:var(--main)}nav .active{color:var(--blue);font-weight:700}
+.dock{background:white;padding:10px 15px max(12px,env(safe-area-inset-bottom));box-shadow:0 -5px 22px #2b456008;flex:none}.dock>*+*{margin-top:9px}
+#app.coach{background:radial-gradient(ellipse at 20% 0,#ffe7f160,transparent 45%),linear-gradient(#eaf2ff 0,#f6f8fe 60%)}
+.welcome{text-align:center;padding:clamp(6px,3.4vh,36px) 0 12px}.welcome h1{font-size:25px;letter-spacing:-.8px;margin:10px 0 6px}.bot{width:106px;height:95px;display:block;margin:auto;filter:drop-shadow(0 9px 9px #3763b322)}
+.prompt,.option{width:100%;text-align:left;background:white;border-radius:18px;min-height:55px;justify-content:start;padding:12px 14px;gap:12px}.prompt{border:1px solid #e9eef8;min-height:66px}.badge{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;flex:none;color:var(--blue);background:#deebff}.rose{background:#ffe8f2;color:#a13d70}.lilac{background:#ede8ff;color:#7354be}.mint{background:#ddf5f1;color:#158274}.go{color:#8b9bb4;width:17px}
+.option{border:1px solid var(--line);min-height:52px;border-radius:15px;padding:12px}.option.chosen{color:#2354ac;border-color:#87b6fa;background:#eaf3ff}.option small{display:block;margin-top:3px}
+.chatbar{padding:8px 14px 10px}.composer{background:white;border-radius:24px;display:flex;align-items:center;gap:4px;padding:5px;box-shadow:0 4px 18px #2040810a;border:1px solid #e3eafa}.composer input{flex:1;font-size:16px;outline:none;padding:7px 4px}.composer .icon{width:39px;min-height:39px;border-radius:50%}.composer .hot{color:white}
+.chat{padding-top:12px}.chat .msg{display:flex;align-items:flex-start;gap:9px;margin-bottom:16px}.msg .bot{width:36px;height:36px;margin:0;flex:none;filter:none}.bubble{background:white;border-radius:5px 18px 18px;padding:12px 14px;max-width:87%;white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}.msg.me{justify-content:flex-end}.me .bubble{background:var(--main);border-radius:17px 5px 17px 17px;text-align:left;font-weight:500}.bubble button{margin-top:9px}.entry{margin:8px 0 12px 40px}.entry .primary{min-height:44px}.entry h3{margin:5px 0 12px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:6px}.week button{display:grid;justify-items:center;padding:7px 0;gap:4px;border-radius:14px}.week b{font-size:17px}.dot{height:5px;width:5px;border-radius:50%;background:#749ee9}.dot.blank{background:transparent}.week .hot small{color:#e4edff}.week .hot .dot:not(.blank){background:white}
+.tabs{display:flex;align-items:center;background:#e8edf7;padding:4px;border-radius:16px;gap:2px}.tabs button{flex:1;min-height:36px;padding:6px;font-size:14px;color:var(--sub)}.tabs .on{background:white;color:var(--ink);box-shadow:0 2px 5px #2034520b;border-radius:12px}
+.exercise{width:100%;background:white;justify-content:flex-start;text-align:left;gap:12px;min-height:77px;border-radius:19px;padding:11px 13px}.exercise small{display:block;margin-top:6px}.exercise b{font-size:16px}.thumb{width:52px;height:52px;border-radius:15px;overflow:hidden;flex:none;background:var(--pale);display:grid;place-items:center;color:var(--blue)}.thumb .ico{height:28px;width:28px}
+.counter{display:flex;gap:4px;align-items:center;justify-content:space-between;min-height:52px}.counter label{color:var(--sub);font-size:14px;min-width:72px}.counter>div{display:flex;align-items:center;gap:2px}.counter button{width:44px;height:44px;font-size:23px;font-weight:500}.counter input{font-size:22px;font-family:Arial,sans-serif;text-align:center;font-weight:600;width:83px;padding:6px 0;border-radius:10px;background:#f7f9fe}.counter.big input{width:90px;font-size:28px;background:transparent}.counter.big button{width:51px;height:48px}
+details{background:white;border-radius:17px}summary{display:flex;justify-content:space-between;align-items:center;min-height:46px;padding:5px 3px;cursor:pointer;font-weight:550;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'⌄';font-size:20px;color:var(--sub)}details[open]>summary:after{transform:rotate(180deg)}details>div{padding:4px 0 12px}
+.grid4{display:grid;grid-template-columns:32px repeat(3,1fr);gap:6px;align-items:center;text-align:center}.grid4 input,.field{background:#f2f5fc;padding:10px 5px;border-radius:10px;text-align:center;width:100%;font-size:16px}.field{text-align:left;padding:13px}
+#layer:empty{display:none}#layer{position:absolute;inset:0;background:#192d533d;z-index:10;display:flex;align-items:end}
+.sheet{border-radius:28px 28px 0 0;background:white;width:100%;max-height:93%;display:flex;flex-direction:column;animation:rise .16s ease-out}.handle{background:#d5ddea;height:4px;width:40px;border-radius:8px;margin:10px auto 0;flex:none}.training .set .summary{column-gap:9px}.set .summary span{white-space:nowrap}
+@media(max-height:720px){.training main>*+*{margin-top:7px}.training .card.set{padding:6px 12px}.training .set .counter{margin:2px 0}.training .set .line{margin:5px 0}.training .set .quiet{font-size:13px}}
+.sheet header{padding:4px 12px 5px 20px}.sheet .scroll{padding:5px 18px 17px;flex:auto}.sheet .scroll>*+*{margin-top:11px}.sheet .dock{border-top:1px solid var(--line)}
+@keyframes rise{from{transform:translateY(15px);opacity:.4}}
+#toast{position:absolute;z-index:25;bottom:88px;left:50%;width:max-content;max-width:94%;transform:translateX(-50%);background:#213554;color:white;border-radius:15px;box-shadow:0 5px 18px #23457023;padding:11px 16px;font-size:14px;pointer-events:none}#toast:empty{display:none}
+.progress{display:block;background:#e1e9f7;position:relative;overflow:hidden;height:6px;border-radius:5px;margin:0 16px;flex:none}.progress i{display:block;height:100%;background:#709ce8;border-radius:5px}.training main{padding-top:10px}.training main>*+*{margin-top:10px}
+.picture{width:100%;height:clamp(100px,17dvh,156px);padding:0;background:linear-gradient(140deg,#e1eeff,#eaf4ff 60%,#fce9f3);overflow:hidden;position:relative;display:block;border-radius:19px}.picture span{position:absolute;right:8px;bottom:7px;background:#ffffffd9;color:var(--blue);padding:5px 10px;border-radius:12px;font-size:12px}
+.set{padding:9px 14px 12px}.set .row small{font-size:14px}.set .counter{margin:5px 0}.set .summary{font-size:14px;display:flex;gap:12px;flex-wrap:wrap;color:var(--sub)}.tools{padding:0 13px;font-size:14px}.tools .chip{font-size:13px}.receipt{padding:8px 11px;background:var(--pink);border-radius:15px;color:var(--berry);gap:4px;font-size:14px}.receipt button{padding:4px;min-height:34px;font-size:14px;color:#842c57;flex:none}.set .quiet{min-height:35px}
+.timer{position:relative;isolation:isolate;overflow:hidden;border-radius:23px;padding:13px;background:linear-gradient(118deg,#1e4bb1,#476de0);color:white;box-shadow:0 6px 20px #244fa329}.timer:before{content:'';position:absolute;z-index:-1;right:-35px;top:-65px;width:180px;height:180px;border-radius:50%;border:32px solid #ffffff0d}.timer.near{background:linear-gradient(115deg,#92316b,#c34273)}.ring{--frac:100%;border-radius:50%;background:conic-gradient(#fff var(--frac),#ffffff40 0);width:85px;height:85px;display:grid;place-items:center;flex:none}.ring>div{border-radius:50%;width:73px;height:73px;background:#2854bc;display:grid;place-items:center}.near .ring>div{background:#a9386a}.ring .ico{width:32px;height:32px}.remaining{font:700 49px/1.1 Arial,sans-serif;letter-spacing:-1.5px}.timer button{background:#ffffff29;border-radius:13px;color:white;min-height:40px;padding:6px 9px}.timer .stop{background:white;color:#244599;flex:1}.timer .row+.row{margin-top:10px}.timer .sound{align-self:flex-start;min-height:36px;width:36px}.finished{background:#d6f6e9;color:#116248;border-radius:16px;font-weight:650;justify-content:center;padding:10px;animation:rise .3s}.resting .picture{display:none}.resting .tools{background:none}.resting .set .counter{min-height:46px}
+@media(max-width:785px){aside{display:none}.shell{padding:0}#phone{border:0;width:min(100%,500px);height:100vh;height:100dvh;border-radius:0;box-shadow:none;padding-top:env(safe-area-inset-top)}}
+@media(max-height:740px){.welcome{padding:0}.welcome .bot{height:71px}.prompt{min-height:54px;padding:8px 11px}.picture{height:108px}.training main>*+*{margin-top:6px}.set .counter.big button{height:42px}.timer .ring{width:67px;height:67px}.ring>div{width:56px;height:56px}.timer{padding:10px}.remaining{font-size:41px}.dock{padding-top:7px}.receipt{padding:4px 9px}.timer .row+.row{margin-top:5px}}
+@media(max-width:360px){body{font-size:14px}main{padding-left:10px;padding-right:10px}.counter.big input{width:75px}.counter.big button{width:42px}.sheet .scroll{padding:4px 13px 13px}.counter label{min-width:60px}.counter input{width:72px}.timer .ring{width:58px;height:58px}.ring>div{width:49px;height:49px}.remaining{font-size:38px}.timer .row{gap:6px}.timer button{font-size:13px;padding:6px 7px}.receipt,.receipt button{font-size:13px}.dock{padding-left:10px;padding-right:10px}header button{font-size:14px}.picture{height:105px}.entry{margin-left:9px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.qgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.qgrid button{padding:11px;font-size:14px}.qgrid .ico{width:16px}
+.timer .sound{display:flex;flex-direction:column;font-size:11px;padding:6px;width:52px;gap:2px;align-items:center;align-self:center}.timer.near .ring .ico{animation:beat 1s ease-in-out infinite}
+@keyframes beat{50%{transform:scale(1.13)}}
+.timer .sp{min-width:max-content}.timer .phase{font-size:14px}.timer .row:first-child{justify-content:space-between;gap:14px}
+@media(max-width:360px){.timer .phase{font-size:12px}.timer .sound{width:42px}.timer .row:first-child{gap:7px}.timer{padding:10px}.counter.big input{width:69px}.counter label{font-size:13px}.training header button{font-size:13px}.timer .sp{min-width:0}.row .remaining{font-size:36px}.training .dock{padding-inline:9px}.qgrid button{padding:8px}}
+@media(prefers-reduced-motion:reduce){.timer.near .ring .ico{animation:none}}
+</style>
+<body>
+<div class="shell">
+<aside id="guide"></aside>
+<div id="phone"><div id="app"></div><div id="layer"></div><div role="status" id="toast"></div></div>
+</div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),app=$('#app'),layer=$('#layer'),clone=x=>JSON.parse(JSON.stringify(x)),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;"),pad=x=>String(x).padStart(2,'0'),clock=n=>pad(Math.floor(n/60))+':'+pad(n%60);
+const paths={home:'M3 10l9-7 9 7v10H15v-6H9v6H3z',cal:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v5m8-5v5M3 11h18m-13 5h2m4 0h2',spark:'M11 4q1 8 8 9-7 1-8 9-1-8-9-9 8-1 9-9M19 2v6m-3-3h6',history:'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2',body:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2',bar:'M3 9v6m3-9v12m12-12v12m3-9v6M6 12h12',menu:'M3 6h18M3 12h11M3 18h14',plus:'M5 12h14M12 5v14',next:'M9 5l7 7-7 7',prev:'M15 5l-7 7 7 7',close:'M6 6l12 12M6 18L18 6',tick:'M4 12l5 5 11-11',send:'M12 20V4M5 11l7-7 7 7',chart:'M3 20h18M5 16v-4m7 4V9m7 7V5',timer:'M21 14a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 1h4M12 5V1M12 9v5l3 2M19 7l2-2',sound:'M4 9h4l5-5v16l-5-5H4zM17 9q3 3 0 6m3-9q5 6 0 12',mute:'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6l-6 6',edit:'M4 16L16 4l4 4L8 20l-5 1zM14 6l4 4',more:'M5 12h.1M12 12h.1M19 12h.1',redo:'M20 11a8 8 0 1 0-2 6m2-13v7h-7',arrow:'M4 12h15m-5-5 5 5-5 5'};
+const ic=(k,c='')=>`<svg viewBox="0 0 24 24" class="ico ${c}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${k==='more'?3.7:1.85}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+const bot=`<svg viewBox="0 0 120 108" class="bot" aria-hidden="true"><ellipse cx="60" cy="98" rx="27" ry="4" fill="#b2c9f2" opacity=".5"/><g transform="rotate(-7 60 55)"><path d="M19 59a41 42 0 0 1 82 0" fill="none" stroke="#4d78cc" stroke-width="7"/><rect x="17" y="25" width="86" height="64" rx="30" fill="#fff"/><rect x="26" y="35" width="68" height="43" rx="21" fill="#234575"/><path d="M46 50v7m27-7v7" stroke="#a7f4ff" stroke-linecap="round" stroke-width="6"/><path d="M55 62q5 6 10 0" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="3"/><path d="M35 61h5m39 0h5" stroke="#ffadcf" stroke-linecap="round" stroke-width="4"/><path d="M17 48v16m86-16v16" stroke="#759ff0" stroke-width="14" stroke-linecap="round"/><path d="M105 63q-1 21-29 21" stroke="#4571ca" stroke-width="4" fill="none"/><rect x="65" y="80" width="14" height="8" rx="4" fill="#4571ca"/></g><path d="M101 3q2 11 12 13-10 1-12 12-1-10-11-12 10-2 11-13" fill="#f485b3"/><path d="M12 18l3 7 7 3-7 2-3 8-2-8-8-2 8-3z" fill="#7ba7eb"/></svg>`;
+function demo(k){
+ const tilt=k===1?-22:0;
+ if(k>1)return `<svg class="art" viewBox="0 0 320 148" aria-hidden="true"><ellipse cx="160" cy="131" rx="72" ry="6" fill="#bfd5f3"/><g fill="#274774"><circle cx="160" cy="30" r="13"/><path d="M140 49Q160 40 180 49L173 86H147Z" fill="#588cea"/></g><g stroke="#30476a" stroke-linecap="round" stroke-width="12" fill="none"><path d="M151 87l-15 17v19m33-36 15 17v19"/><path d="M141 53l-32 11-25-21m95 10 32 11 25-21" stroke="#d68671"/><path d="M80 37l8 8m145 0 8-8" stroke-width="16"/><path d="M130 126h10m41 0h10" stroke-width="8"/></g><path d="M77 28q23-12 52-6l-11-9m11 9-13 4m127 2q-23-12-52-6l11-9m-11 9 13 4" stroke="#749cea" stroke-width="3" fill="none"/></svg>`;
+ return `<svg class="art" viewBox="0 0 320 148" aria-hidden="true"><ellipse cx="154" cy="132" rx="124" ry="6" fill="#c4d7f6"/><g stroke-linecap="round" stroke-linejoin="round"><path d="M87 92v37m92-37v37m-107 0h32m60 0h30" stroke="#7995bc" stroke-width="7"/><g transform="rotate(${tilt} 166 90)"><path d="M54 95h134" stroke="#425d85" stroke-width="12"/><path d="M87 80l20-3" stroke="#bf7168" stroke-width="13"/><circle cx="79" cy="75" r="12" fill="#ecad91"/><path d="M68 82q-11-20 12-22l5 6-10 7-1 9z" fill="#24395e"/><path d="M98 87Q95 60 120 65l44 6 7 16" fill="#4d83e1"/><path d="M116 73l6-25-2-26" stroke="#e7a18b" stroke-width="12" fill="none"/><path d="M113 78l4-14" stroke="#346bd1" stroke-width="18"/><path d="M85 22h70" stroke="#566d98" stroke-width="5"/><path d="M94 12v20m52-20v20" stroke="#263e65" stroke-width="11"/><path d="M84 16v12m72-12v12" stroke="#7891b9" stroke-width="6"/></g><path d="M165 78l54 6 9 39" stroke="#263e65" stroke-width="19" fill="none"/><path d="M223 125h23" stroke="#5388ec" stroke-width="10"/><path d="M180 28v30m-7-23 7-7 7 7m-14 16 7 7 7-7" stroke="#81a7dd" fill="none" stroke-width="3"/></g></svg>`;
+}
+const btn=(act,t,c='',aria='')=>`<button type="button" data-a="${act}" class="${c}" ${aria?'aria-label="'+aria+'"':''}>${t}</button>`,icon=(act,k,t,c='')=>btn(act,ic(k),'icon '+c,t),option=(act,t,s='',sel=false)=>btn(act,`<span class="sp">${t}${s?'<small>'+s+'</small>':''}</span>${sel?ic('tick'):ic('next','go')}`,'option'+(sel?' chosen':'')),head=(title,l='',r='')=>`<header>${l||'<span style="width:43px"></span>'}<h2>${title}</h2>${r||'<span style="width:43px"></span>'}</header>`;
+let toastId,lastFocus;
+function toast(t){clearTimeout(toastId);$('#toast').textContent=t;toastId=setTimeout(()=>$('#toast').textContent='',2300)}
+function closeSheet(){layer.replaceChildren();app.inert=false;if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});lastFocus=null}
+function sheet(title,content,foot=''){if(!layer.childElementCount)lastFocus=document.activeElement;app.inert=true;layer.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><i class="handle"></i>${head(title,'<span style="display:none"></span>',icon('close','close','收起'))}<div class="scroll">${content}</div>${foot?'<div class="dock">'+foot+'</div>':''}</section>`;layer.querySelector('.icon').focus({preventScroll:true})}
+const flow=['今天','计划','AI 教练','历史','身体'],keys=['home','cal','spark','history','body'];
+const nav=()=>`<nav>${flow.map((s,i)=>btn('nav:'+i,'<i>'+ic(keys[i])+'</i>'+s,(page==='coach'?2:1)===i?'active':'')).join('')}</nav>`;
+let page='coach',active=null,finished=null,sound=false,ctx=null,lock=0;
+function guide(){ $('#guide').innerHTML=`<div class="brand"><b>${ic('bar')}</b>Gym Agent</div><p>交互原型 · V2.1</p>`+[['coach','spark','AI 教练','对话排课、问题弹窗和复盘'],['plan','cal','训练计划','一键填充，按组微调'],['work','bar','专注训练','记组、休息和折叠操作']].map(([p,k,h,s])=>btn('page:'+p,ic(k)+`<span><strong>${h}</strong><small>${s}</small></span>`,'desk '+(page===p?'sel':''))).join('')+`<footer>${btn('tryRest',ic('timer')+'体验 10 秒休息提醒')}<br>${btn('reset',ic('redo')+'重置演示')}<p>使用示例记录和本地模拟回复。刷新后恢复初始状态。</p></footer>`}
+function show(p){closeSheet();page=p;app.className=p==='work'?'training':p;guide();if(p==='coach')coach();if(p==='plan')plan();if(p==='work')work()}
+const questions=[
+ ['你想安排哪一周？',['下周','本周剩余']],
+ ['这次训练的主要目标是什么？',['增加肌肉量','提升力量','保持习惯','改善体能']],
+ ['你有多久的训练经验？',['刚开始','不到 1 年','1～3 年','3 年以上']],
+ ['一周准备练几天？',['2 天','3 天','4 天','5 天','6 天']],
+ ['哪几天方便训练？',['周一','周二','周三','周四','周五','周六','周日']],
+ ['每次能训练多久？',['30 分钟','45 分钟','60 分钟','90 分钟']],
+ ['能使用哪些器械？',['杠铃','哑铃','固定器械','徒手']],
+ ['喜欢怎样安排训练？',['胸背肩腿四分化','上下肢交替','全身训练','自定义安排']],
+ ['有哪些动作需要排除？',['无','杠铃卧推','杠铃深蹲','硬拉','引体向上']]
+];
+let chats=[{title:'上次练胸复盘',msgs:[['me','复盘上次训练'],['ai','上次完成了 10 个工作组。杠铃卧推 60 kg，三组分别做了 8、8、7 次。最后一组比目标少 1 次。']]},{title:'调整周五训练',msgs:[['me','周五只有 30 分钟。'],['ai','周五可以缩减为两个动作。打开计划就能调整每组的次数和休息。']]}],current=null,qIdx=0,picks=[];
+const create=t=>{current={title:t,msgs:[]};chats.unshift(current)};
+function coach(){
+ const welcome=`<div class="welcome">${bot}<h1>今天想怎么练？</h1><p class="sub">从一个目标开始，或聊聊上次训练。</p></div><div class="stack">${[['survey','cal','安排一周训练',''],['todayplan','bar','调整今天的训练','rose'],['review','history','复盘上次训练','lilac'],['report','chart','看看最近四周','mint']].map(([a,k,t,c])=>btn(a,`<i class="badge ${c}">${ic(k)}</i><span class="sp">${t}</span>${ic('next','go')}`,'prompt')).join('')}</div>`;
+ let feed=welcome;
+ if(current){const x=current; feed=x.msgs.map(([who,m])=>msg(who,m)).join('');
+ if(x.answers){x.answers.forEach((s,i)=>{feed+=msg('ai',questions[i][0])+`<div class="msg me">${btn('ask:'+i,esc(s)+ic('edit','go'),'bubble')}</div>`});
+ let i=x.answers.length;
+ if(i<questions.length) feed+=msg('ai',questions[i][0])+`<div class="entry">${btn('ask:'+i,'选择答案 · '+(i+1)+' / '+questions.length,'primary')}</div>`;
+ else if(!x.draft)feed+=`<div class="card entry"><h3>条件已收齐</h3><p class="sub">点击蓝色答案可修改。仅本地演示，不请求模型。</p>${btn('generate','生成七日计划','primary')}</div>`;
+ else feed+=draftCard(x);
+ }
+ feed+=(x.after||[]).map(([who,m])=>msg(who,m)).join('');
+ if(!x.answers)feed+=`<div class="row wrap">${btn('survey','安排一周','soft chip')}${btn('page:plan','去计划页','tint chip')}</div>`}
+ app.innerHTML=head('AI 教练',icon('sessions','menu','历史会话'),icon('new','plus','新会话'))+`<main class="chat">${feed}</main><div class="chatbar"><div class="center sub" style="margin-bottom:6px;font-size:12px">本地演示 · 不发送个人数据</div><form class="composer" id="compose">${icon('suggest','plus','快捷提问')}<input aria-label="消息" maxlength="160" autocomplete="off" placeholder="试试「周五只有 30 分钟」"><button class="icon hot" aria-label="发送">${ic('send')}</button></form></div>`+nav();
+ $('#compose').onsubmit=e=>{e.preventDefault();const s=$('#compose input').value.trim();if(s)talk(s)};
+ let box=app.querySelector('main');if(current)box.scrollTop=box.scrollHeight
+}
+function msg(w,t){return `<div class="msg ${w}">${w==='ai'?bot:''}<div class="bubble">${esc(t)}</div></div>`}
+function sessions(){sheet('历史会话',btn('new',ic('plus')+'新建会话','primary')+`<div class="stack">${chats.map((x,i)=>option('chat:'+i,esc(x.title),x.applied?'已应用':x.answers?x.draft?'草案待确认':'已回答 '+x.answers.length+' 题':'训练对话')).join('')}</div>`)}
+function ask(i,keep=false){
+ qIdx=i;const [q,opts]=questions[i];if(!keep)picks=current.answers[i]?.split('、')||[];
+ const multi=[4,6,8].includes(i),cnt=parseInt(current.answers[3])||0;
+ sheet('问题 '+(i+1)+' / '+questions.length,`<h2>${q}</h2><p class="sub">${i===4?'请选择 '+cnt+' 天':multi?'可多选':'点击一个选项继续'}</p><div class="${opts.length>4?'qgrid':'stack'}">${opts.map((v,k)=>option('pick:'+k,v,'',picks.includes(v))).join('')}</div>`,multi?btn('answer','确认选择'+(picks.length?' · '+picks.length:''),'primary'):'')
+}
+function answer(){let a=current.answers;if(!picks.length)return toast('请至少选一项');if(qIdx===4&&picks.length!==parseInt(a[3]))return toast('请选择 '+a[3]);
+ let edit=qIdx<a.length;const changed=a[qIdx]!==picks.join('、');a[qIdx]=picks.join('、');
+ if(edit&&changed&&qIdx===3){a.length=4;edit=false}
+ if(changed){current.draft=null;current.applied=false;current.after=[]}closeSheet();coach();if(!edit&&a.length<questions.length)ask(a.length)}
+function propose(a){
+ const days=a[4].split('、');let ci=0;return questions[4][1].map(d=>{
+ if(!days.includes(d))return {title:'休息',ex:[]};
+ const k=ci++%4,base=a[7]==='上下肢交替'?['上肢日','下肢日'][k%2]:a[7]==='全身训练'?'全身日':['练胸日','练背日','练肩日','练腿日'][k];
+ const pool=lib.filter(e=>a[6].includes(e.gear)&&!a[8].includes(e.name));
+ const ex=pool.filter(e=>e.part===base||base==='全身日'||base==='上肢日'&&e.part!=='练腿日'||base==='下肢日'&&e.part==='练腿日').slice(0,parseInt(a[5])<=30?1:3);
+ return {title:base,ex:ex.map(e=>make(e.key))};
+ })}
+function draftCard(x){return `<div class="card"><h3>${x.answers[0]} · 七日训练${x.applied?' · 已应用':'草案'}</h3><small>示例排课，点日期可换日或调整</small>${x.draft.map((d,i)=>btn('draft:'+i,`<span>${questions[4][1][i]}</span><b class="sp left" style="text-align:left">${d.title}</b><small>${d.ex.length?d.ex.length+' 个动作':d.title==='休息'?'': '需补充动作'}</small>${ic('next','go')}`,'wide')).join('')}${btn(x.applied?'page:plan':'applyPlan',x.applied?'查看计划':'核对并应用','primary')}</div>`}
+function talk(t){if(!current||current.applied)create(t.slice(0,19));if(/安排一周|周计划|一周训练/.test(t)&&!current.answers){startSurvey();return}
+ let list=current.answers?(current.after??=[]):current.msgs;
+ list.push(['me',t]);let reply='演示支持「安排一周」「复盘上次」和「分析最近四周」。你也可以在周草案中输入「周五只有30分钟」。';
+ if(/复盘|上次/.test(t))reply='上次练胸完成 10 个工作组，用时 42 分钟。杠铃卧推 60 kg，完成 8、8、7 次。最后一组少了 1 次。';
+ else if(/四周|分析/.test(t))reply='近四周共训练 14 次，完成 126 个工作组。卧推最佳组由 57.5 kg × 8 次提升到 60 kg × 8 次。';
+ else if(/调整今天/.test(t))reply='今天的练胸日有三个动作。点击「去计划页」就能统一修改每组的重量、次数和休息。';
+ else if(current.draft&&/交换|对调/.test(t)&&(t.match(/周[一二三四五六日]/g)||[]).length===2){
+ let [a,b]=t.match(/周[一二三四五六日]/g).map(z=>questions[4][1].indexOf(z));let ds=current.draft;[ds[a],ds[b]]=[ds[b],ds[a]];reply='已在草案里交换'+questions[4][1][a]+'和'+questions[4][1][b]+'，其他日期保持不变。'}
+ else if(/30|三十/.test(t)){let m=t.match(/周[一二三四五六日]/)?.[0]||'周五';let day=current.draft?.[questions[4][1].indexOf(m)];
+ if(day?.ex.length){day.ex=day.ex.slice(0,2);day.ex.forEach(e=>e.rows=e.rows.slice(0,3));reply=m+'草案已精简为 '+day.ex.length+' 个动作，每个最多 3 组。确认后才会更新计划。'}
+ else reply=m+'只有 30 分钟，可以保留两个主要动作。'+(day?'当天暂未安排训练，已保留原状。':'先选择「安排一周」，我会逐题收集条件。')}
+ list.push(['ai',reply]);coach()}
+function startSurvey(){create('一周训练安排');current.msgs.push(['ai','先了解你的时间和偏好。每个答案都可以点开修改。']);current.answers=[];show('coach');ask(0)}
+const lib=[['杠铃卧推','杠铃',60,8,90,3,0],['上斜哑铃卧推','哑铃',20,10,90,5,0],['蝴蝶机夹胸','固定器械',35,12,60,2,0],['俯卧撑','徒手',null,12,60,3,0],['哑铃划船','哑铃',22.5,10,90,3,1],['高位下拉','固定器械',40,10,75,4,1],['引体向上','徒手',null,6,90,3,1],['哑铃推肩','哑铃',15,10,90,3,2],['哑铃侧平举','哑铃',5,12,60,3,2],['杠铃深蹲','杠铃',70,8,120,4,3],['徒手深蹲','徒手',null,15,60,3,3],['杠铃划船','杠铃',45,8,90,3,1],['俯身 Y 字上举','徒手',null,12,60,3,2],['杠铃推举','杠铃',25,8,90,3,2],['哑铃深蹲','哑铃',15,12,90,3,3],['器械推肩','固定器械',30,10,75,3,2],['腿举','固定器械',80,12,90,3,3]].map(([name,gear,w,n,r,count,p],key)=>({key,name,gear,w,n,r,count,part:['练胸日','练背日','练肩日','练腿日'][p]}));
+function make(k){const e=lib[k];return {...e,rows:Array.from({length:e.count},()=>({w:e.w,n:e.n,r:e.r}))}}
+const sample=[[0,1,2],[4,5,6],[],[7,8],[9,10],[],[]].map(ids=>({title:ids.length?lib[ids[0]].part:'休息',ex:ids.map(make)}));
+let days=clone(sample),day=0,week=0,ed=null,backup=null;
+const fmt=x=>(x.w==null?'自重':x.w+' kg')+' × '+x.n+' 次',weekName=()=>week?'12 月 7 日 – 13 日':'12 月 14 日 – 20 日',date=i=>'12 月 '+((week?7:14)+i)+' 日';
+const total=ex=>ex.reduce((a,e)=>a+e.rows.length,0),unique=(e,k)=>new Set(e.rows.map(x=>x[k])).size===1,info=e=>{let r=e.rows[0];return e.rows.length+' 组 · '+(unique(e,'w')&&unique(e,'n')?fmt(r):'分组目标')+' · '+(unique(e,'r')?r.r?r.r+' 秒':'不计时':'不同休息')};
+function thumb(e){return `<span class="thumb">${e.key<2?demo(e.key):ic('bar')}</span>`}
+function plan(){
+ let d=days[day],ex=d.ex;
+ app.innerHTML=head('训练计划',btn('calendar','12 月 '+ic('next','go'),'quiet'),icon('planMore','more','计划操作'))+`<main>
+ <div class="tabs">${btn('tabweek','周计划','on')}${btn('templates','模板')}${btn('add','动作库')}</div>
+ <div class="card" style="padding:11px 9px"><div class="row between"><b style="margin-left:5px">${weekName()}</b>${btn('survey','AI 排课 '+ic('spark'),'soft chip')}</div><div class="week">${days.map((d,i)=>btn('day:'+i,`<small>${'一二三四五六日'[i]}</small><b>${(week?7:14)+i}</b><i class="dot ${d.ex.length?'':'blank'}"></i>`,day===i?'hot':'')).join('')}</div></div>
+ <div class="row between"><div><h2>${d.title}</h2><small>${ex.length?ex.length+' 个动作 · '+total(ex)+' 个工作组':'当天没有排课'}</small></div>${ex.length?btn('allrest',ic('timer')+'统一休息','quiet'):''}</div>
+ <div class="stack">${ex.map((e,i)=>btn('edit:'+i,thumb(e)+`<span class="sp"><b>${e.name}</b><small>${info(e)}</small></span>${ic('next','go')}`,'exercise')).join('')||'<div class="card center sub">今天可以休息，也可以添加动作。</div>'}</div>
+ ${btn('add',ic('plus')+'添加动作','wide soft')}
+ ${backup?btn('undoPlan',ic('redo')+'撤销上次计划修改','wide quiet'):''}</main>
+ <div style="padding:6px 15px 10px">${btn(active?'page:work':ex.length?'start':'templates',active?'<span id="resumeText">继续本场训练</span>':ex.length?'开始训练 · '+total(ex)+' 组':'从模板添加','primary')}</div>`+nav()
+}
+function saveBackup(){backup={day,days:clone(days)}}
+function updateDay(){closeSheet();plan()}
+const rowLabels={w:'重量 kg',n:'次数',r:'休息（秒）',count:'工作组数'};
+function counter(k,v,big=false){return `<div class="counter ${big?'big':''}"><label for="v${k}">${rowLabels[k]}</label><div>${btn('step:'+k+':-1','−','soft','减少'+rowLabels[k])}<input aria-label="${rowLabels[k]}" inputmode="${k==='w'?'decimal':'numeric'}" autocomplete="off" id="v${k}" value="${esc(v)}" data-key="${k}">${btn('step:'+k+':1','＋','soft','增加'+rowLabels[k])}</div></div>`}
+const valid=(k,v)=>String(v).trim()!==''&&Number.isFinite(+v)&&+v>=({w:0,r:0,n:1,count:1})[k]&&+v<=({w:999,r:3600,n:999,count:20})[k]&&(k==='w'||Number.isInteger(+v));
+function edit(i){
+ const e=clone(days[day].ex[i]);ed={i,e,seed:{...e.rows[0],count:e.rows.length},changed:new Set(),manual:false};editor()
+}
+function editor(){
+ const {e,seed:s}=ed;
+ sheet(e.name,`<div class="row between"><span class="sub">${e.gear==='哑铃'?'单手重量 · 每组目标':e.gear+' · 每组目标'}</span>${btn('last',ic('history')+'带入上次','quiet')}</div><div id="bulk">${counter('count',s.count)}${e.w===null?'':counter('w',s.w)}${counter('n',s.n)}${counter('r',s.r)}</div>
+ <div class="row wrap" id="seconds" style="gap:5px">${[0,60,90,120,180].map(n=>btn('seconds:'+n,n?n+'秒':'不计时','chip '+(+s.r===n?'hot':'tint'))).join('')}</div>
+ <div class="line"></div><div class="row between"><b>工作组预览</b>${btn('each',ed.manual?'收起明细':'逐组微调 '+ic('next','go'),'quiet')}</div>
+ <div id="rows"></div><div id="firstFill"></div><div class="sub" id="hint"></div>
+ <div class="row between">${btn('move:-1','上移','quiet')}${btn('move:1','下移','quiet')}${btn('removeExercise','移除动作','danger')}</div>`,btn('fill','一键填充','primary'));preview()
+}
+function targets(){let {seed:s,e,changed}=ed;return Array.from({length:valid('count',s.count)?Number(s.count):e.rows.length},(_,i)=>{let x={...(e.rows[i]||e.rows[e.rows.length-1])};for(let k of changed)if(k!=='count')x[k]=Number(s[k]);return x})}
+function preview(){
+ let {e,changed,manual}=ed,rows=targets();
+ $('#rows').innerHTML=manual?`<div class="grid4"><small>组</small><small>重量</small><small>次数</small><small>休息秒</small>${rows.map((r,i)=>`<b>${i+1}</b>`+['w','n','r'].map(k=>r[k]==null?'<small>自重</small>':`<input aria-label="第${i+1}组${rowLabels[k]}" inputmode="decimal" data-cell="${i}:${k}" value="${esc(r[k])}">`).join('')).join('')}</div>`:`<div class="tint" style="border-radius:14px;padding:12px">${esc(info({...e,rows}))}</div>`;
+ $('#firstFill').innerHTML=manual?btn('firstFill',ic('arrow')+'按第 1 组填充全部','wide soft'):'';$('#firstFill').hidden=!manual;
+ $('#hint').textContent=manual?'微调后可直接保存。再次改上方参数会统一该列。':changed.size?'仅修改'+[...changed].map(k=>rowLabels[k].split(' ')[0]).join('、')+'，其他参数不变。':'改动哪个参数，就统一填充哪一列。';
+ $('[data-a="fill"]').textContent=manual?'保存 '+rows.length+' 组':changed.size?'一键填充 '+rows.length+' 个工作组':'确认当前 '+rows.length+' 组';
+ document.querySelectorAll('#seconds button').forEach(b=>b.className='chip '+(+b.dataset.a.split(':')[1]===+ed.seed.r?'hot':'tint'))
+}
+function readCells(){
+ let rows=targets();for(let el of layer.querySelectorAll('[data-cell]')){let [i,k]=el.dataset.cell.split(':');if(!valid(k,el.value)){toast('请核对第 '+(+i+1)+' 组的'+rowLabels[k]);el.focus();return false}rows[i][k]=+el.value}
+ ed.e.rows=rows;ed.seed.count=rows.length;ed.changed.clear();return true
+}
+function fill(){
+ for(let [k,v] of Object.entries(ed.seed))if(v!==null&&!valid(k,v))return toast('请核对'+rowLabels[k]+(k==='count'?'（1–20 组）':''));
+ if(!readCells())return;for(let row of ed.e.rows)for(let k of ["w","n","r"])if(row[k]!==null&&!valid(k,row[k]))return toast("请展开微调，核对每组参数");saveBackup();days[day].ex[ed.i]=ed.e;updateDay();toast('已保存 '+ed.e.name+' · '+ed.e.rows.length+' 组')
+}
+function chooseEx(){sheet('添加动作','<div class="stack">'+lib.map(e=>option('insert:'+e.key,e.name,e.gear+' · '+fmt(e))).join('')+'</div>')}
+function confirmBox(title,body,act,label){sheet(title,'<p>'+body+'</p>',`<div class="row">${btn('close','返回','tint sp')}${btn(act,label,'hot sp')}</div>`)}
+function numAdjust(k,dir){
+ let sheetMode=!!$('#bulk'),e=sheetMode?ed.e:focusEx(),r=sheetMode?ed.seed:focusRow();
+ let n=Number(r[k])||0;let delta=k==='w'?(e.gear==='哑铃'?1:2.5):k==='r'?15:1;
+ let v=Math.max(k==='w'||k==='r'?0:1,Math.min(k==='count'?20:k==='r'?3600:999,n+dir*delta));
+ editValue(k,v,sheetMode);$('#v'+k).value=v
+}
+function editValue(k,v,bulk){if(bulk){
+ if(ed.manual&&ed.e.rows.length&&layer.querySelector('[data-cell]')){
+ const rows=targets();for(let el of layer.querySelectorAll('[data-cell]')){let [i,key]=el.dataset.cell.split(':');if(rows[i])rows[i][key]=valid(key,el.value)?+el.value:el.value}ed.e.rows=rows;ed.changed.clear()}
+ ed.seed[k]=v;ed.changed.add(k);preview()
+ }else if(active){focusRow()[k]=v;let cap=$('[data-a="record"]');if(cap)cap.textContent=recordLabel()}}
+let endAt=0,span=0,ready=false;
+const left=()=>Math.max(0,Math.ceil((endAt-Date.now())/1000)),focusEx=()=>active.ex[active.idx],focusRow=()=>focusEx().rows.find(x=>!x.status),pending=e=>e.rows.filter(x=>!x.status).length,skipped=e=>e.rows.filter(x=>x.status==='skip').length,done=e=>e.rows.filter(x=>x.status==='done').length,number=()=>focusEx().rows.indexOf(focusRow())+1;
+function start(forceDemo=false){const d=forceDemo||!days[day].ex.length?sample[0]:days[day];active={title:d.title,ex:clone(d.ex),idx:0,log:[]};endAt=0;ready=false;lock=0;show('work')}
+function recordLabel(){return '记录第 '+number()+' 组　'+fmt(focusRow())}
+function nextPending(){let n=active.idx,l=active.ex.length;for(let j=1;j<l;j++){let k=(n+j)%l;if(pending(active.ex[k]))return k}return -1}
+function advance(){if(focusRow())return;let k=nextPending();if(k!==-1)active.idx=k;else{endAt=0;ready=false}}
+function work(){
+ if(!active)return start();const e=focusEx(),r=focusRow(),i=active.idx,log=active.log,l=log.length,last=log.at(-1),ex=active.ex,all=total(ex),k=nextPending(),goal=r?.goal,rest=left()>0;
+ app.className='training'+(rest?' resting':'');
+ app.innerHTML=`<header>${btn('min','收起训练')}<span>本场 <b>${l} / ${all}</b> 组</span>${btn('end','结束本场','berry')}</header><div class="progress"><i style="width:${100*l/all}%"></i></div><main>
+ <div class="row between"><div class="sp"><small>动作 ${i+1} / ${ex.length}</small><h2>${e.name}</h2></div>${btn('overview','切换动作','soft')}</div>
+ ${btn('demo',demo(e.key)+'<span>查看要点 ›</span>','picture')}
+ <section class="card set">
+ ${r?`<div class="row between"><h3>第 ${number()} / ${e.rows.length} 组</h3><small style="padding:7px 0">${r.r?'休息 '+r.r+' 秒':'不计时'}</small></div>
+ <div class="summary"><span>目标 ${esc(fmt(goal||r))}</span>${e.key===0?'<span>上次 60 kg × 8 次</span>':''}</div>
+ <div class="line"></div>${r.w==null?'':counter('w',r.w,true)}${counter('n',r.n,true)}
+ ${r.note||r.rir?'<p class="sub">'+esc(r.rir||'')+' '+esc(r.note||'')+'</p>':''}
+ <div class="row between">${btn('addRow','＋ 增组','quiet')}${btn('moreSet','本组设置 '+ic('next','go'),'quiet')}</div>`:`<div class="center" style="padding:18px 0"><h3>${skipped(e)?'剩余组已跳过':'动作已完成'}</h3><p>已记录 ${done(e)} 组</p>${skipped(e)?btn('restore:'+i,'恢复 '+skipped(e)+' 组','soft'):''}${btn('addRow','＋ 增组','quiet')}</div>`}
+ </section>
+ ${k!==-1?btn('focus:'+k,`<span class="sub">下一动作</span><span class="sp">${ex[k].name}</span>${ic('next','go')}`,'wide card'):''}
+ ${l?`<details class="tools"><summary>已完成 ${l} 组</summary><div class="stack">${log.map(t=>`<div class="row between"><span>${t.name} · 第${t.no}组</span><b>${fmt(t.row)}</b></div>`).join('')}</div></details>`:''}
+ <details class="tools"><summary>更多训练操作</summary><div class="row wrap">${btn('workAdd','添加动作','tint chip')}${btn('table','全表模式','tint chip')}${r?btn('skipMove','跳过剩余 '+pending(e)+' 组','tint chip'):''}${btn('tryRest','体验 10 秒提醒','tint chip')}</div></details>
+ </main><div class="dock">
+ ${last?`<div class="row receipt"><span class="sp">已记录 · ${last.name} 第${last.no}组</span>${btn('undo','撤销记录')}</div>`:''}
+ ${rest?timerHTML():`${ready?'<div class="row finished" role="status">'+ic('tick')+'休息结束，可以开始下一组</div>':''}${r?btn('record',esc(recordLabel()),'primary'):k>=0?btn('focus:'+k,'继续练 · '+ex[k].name,'primary'):btn('end','核对本场','primary')}`}
+ </div>`;
+ if(r&&!goal)r.goal={w:r.w,n:r.n};if(rest)tick()
+}
+function timerHTML(){return `<div class="timer"><div class="row"><div class="ring"><div>${ic('timer')}</div></div><div class="sp"><b class="phase">组间休息</b><div class="remaining" role="timer">${clock(left())}</div></div>${btn('sound',ic(sound?'sound':'mute')+(sound?'有声':'静音'),'sound',sound?'关闭提示音':'开启提示音')}</div><div class="row">${btn('minus','−15 秒')}${btn('plus','＋15 秒')}${btn('skipRest','跳过休息','stop')}</div></div>`}
+function beep(){if(!sound||!ctx)return;try{for(let [i,hz] of [660,880].entries()){let o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.19;o.frequency.value=hz;o.connect(g);g.connect(ctx.destination);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.11,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+.32);o.start(t);o.stop(t+.35)}}catch{}}
+function tick(){if(!active||!endAt)return;let n=left();if(n===0){endAt=0;ready=true;beep();if(page==='work')refreshWorkout();else{toast('休息结束，可以继续训练');if(page==='plan')plan()}return}
+ const b=$('.timer');if(b){b.classList.toggle('near',n<=10);$('.remaining').textContent=clock(n);$('.phase').textContent=n<=10?'即将结束 · 准备好':'组间休息';$('.ring').style.setProperty('--frac',Math.min(100,n*100/span)+'%')}
+ const c=$('#resumeText');if(c)c.textContent='继续训练 · 休息 '+clock(n)}
+function refreshWorkout(){let opens=[...app.querySelectorAll('details')].map(e=>e.open),pos=app.querySelector('main')?.scrollTop;work();app.querySelectorAll('details').forEach((d,i)=>d.open=!!opens[i]);app.querySelector('main').scrollTop=pos||0}
+function restFor(n){span=n;endAt=n?Date.now()+n*1000:0;ready=false}
+setInterval(tick,180);
+function enter(){
+ if(Date.now()<lock||left()||!focusRow())return;let e=focusEx(),r=focusRow(),i=active.idx;
+ if(!valid('n',r.n)||r.w!==null&&!valid('w',r.w))return toast('请输入有效的重量和次数');
+ lock=Date.now()+450;active.log.push({row:r,i,name:e.name,no:number()});r.n=+r.n;if(r.w!==null)r.w=+r.w;r.status='done';restFor(r.r);advance();work()
+}
+function overview(){sheet('切换动作',`<div class="stack">${active.ex.map((e,i)=>option('focus:'+i,(i+1)+' · '+e.name,'已记 '+done(e)+' 组 · 待练 '+pending(e)+' 组 · 跳过 '+skipped(e)+' 组',i===active.idx)+(skipped(e)?btn('restore:'+i,'恢复 '+skipped(e)+' 组','soft'):'' )).join('')}</div>`+btn('table','查看全表','tint wide')+(focusRow()?btn('skipMove','跳过'+focusEx().name+'剩余 '+pending(focusEx())+' 组','quiet wide'):'')+btn('workAdd','＋ 添加动作','wide quiet'))}
+function endReview(){
+ const list=active.log,ex=active.ex,volume=list.filter(t=>t.row.w!=null&&ex[t.i].gear!=='哑铃').reduce((a,t)=>a+t.row.w*t.row.n,0),one=list.filter(t=>ex[t.i].gear==='哑铃').reduce((a,t)=>a+t.row.w*t.row.n,0);
+ sheet('核对本场训练',`<h2>已完成 ${list.length} 个工作组</h2><p class="sub">待练 ${ex.reduce((a,e)=>a+pending(e),0)} 组 · 已跳过 ${ex.reduce((a,e)=>a+skipped(e),0)} 组</p>${ex.map(e=>`<div class="row between"><b>${e.name}</b><small>完成 ${done(e)} / ${e.rows.length} 组</small></div>`).join('')}<div class="line"></div>${list.length?`<p>总重容量 ${volume} kg·次${one?'<br>单手容量 '+one+' kg·次':''}</p><p class="sub">只保存已完成的组，其余待练组记为跳过。</p>`:'<p>放弃后不生成训练历史。</p>'}`,btn('close','返回训练','wide tint')+btn('finish',list.length?'保存 '+list.length+' 组并结束':'放弃本场',list.length?'primary':'wide danger'))
+}
+document.addEventListener('input',ev=>{const t=ev.target;if(t.dataset.key)editValue(t.dataset.key,t.value,!!$('#bulk'))});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&layer.childElementCount)closeSheet();if(ev.key==='Enter'&&ev.target.dataset.key)ev.target.blur()});
+document.addEventListener('click',ev=>{
+ if(ev.target===layer)return closeSheet();let el=ev.target.closest('[data-a]');if(!el)return;
+ const [a,v,b]=el.dataset.a.split(':'),i=+v,d=days[day],e=active&&focusEx(),r=e&&focusRow();
+ switch(a){
+ case 'close':return closeSheet();
+ case 'page':return show(v);
+ case 'nav':
+ if(i===2||i===1)return show(i===2?'coach':'plan');
+ if(!i)return sheet('今天',`<h2>${active?active.title+' · 进行中':d.title}</h2><p class="sub">${active?active.log.length+' 组已记录':date(day)+' · '+d.ex.length+' 个动作'}</p>`+btn('page:work',active?'继续训练':'体验练胸日','primary')+btn('tryRest','体验 10 秒休息提醒','wide soft')+btn('reset','重置演示','wide quiet'));
+ if(i===3)return sheet('训练历史',`<p class="sub">示例训练</p>${finished?option('reportDone',finished.title,finished.log.length+' 个工作组'):''}${option('review','上次练胸 · 10 组','查看教练复盘')}${option('report','最近四周','查看训练分析')}`);
+ return sheet('身体','<h2>72.5 kg</h2><p class="sub">示例记录 · 7 日平均 72.8 kg</p><p>本次原型重点展示教练、计划和训练。身体记录仅供预览。</p>');
+ case 'reset':return confirmBox('重置演示？','本页的训练、计划和会话将回到初始状态。','resetNow','重置');
+ case 'resetNow':return location.reload();
+ case 'new':current=null;return show('coach');
+ case 'sessions':return sessions();
+ case 'chat':current=chats[i];return show('coach');
+ case 'suggest':return sheet('快捷提问',option('survey','安排一周训练')+option('todayplan','调整今天的训练')+option('review','复盘上次训练')+option('report','分析最近四周'));
+ case 'survey':return startSurvey();
+ case 'review':case 'todayplan':case 'report':{
+ const title={review:'复盘上次训练',todayplan:'调整今天的训练',report:'分析最近四周'}[a];
+ create(title);show('coach');talk(title);if(a==='review'&&finished){current.msgs[1][1]='刚刚完成了 '+finished.title+'，共 '+finished.log.length+' 组。'+finished.log.map(x=>x.name+' '+fmt(x.row)).join('，')+'。';coach()}return}
+ case 'ask':return ask(i);
+ case 'pick':{const s=questions[qIdx][1][i];if(![4,6,8].includes(qIdx)){picks=[s];return answer()}
+ if(picks.includes(s))picks=picks.filter(x=>x!==s);else if(s==='无')picks=['无'];else{picks=picks.filter(x=>x!=='无');picks.push(s)}return ask(qIdx,true)}
+ case 'answer':return answer();
+ case 'generate':current.draft=propose(current.answers);current.after=[];return coach();
+ case 'draft':{const x=current.draft[i];return sheet(questions[4][1][i]+' · '+x.title,x.ex.map(z=>`<div><b>${z.name}</b><p class="sub">${info(z)}</p></div>`).join('')+(current.applied?btn('openDay:'+i,'查看计划','wide soft'):btn('swap:'+i,'与其他日期交换','wide soft')+btn('pickDraft:'+i,'选择训练内容','wide tint')))}
+ case 'swap':return sheet('与哪天交换？',current.draft.map((z,k)=>k===i?'':option('changeDay:'+i+':'+k,questions[4][1][k]+' · '+z.title)).join(''));
+ case 'changeDay':{let ds=current.draft;[ds[i],ds[+b]]=[ds[+b],ds[i]];closeSheet();coach();return toast('已交换草案中的两天')}
+ case 'pickDraft':return sheet('选择训练安排',sample.slice(0,5).map((z,k)=>option('draftType:'+i+':'+k,z.title)).join(''));
+ case 'draftType':current.draft[i]=clone(sample[+b]);closeSheet();coach();return;
+ case 'applyPlan':return confirmBox('应用整周草案？','将替换演示中这一周的计划。已开始的训练和历史实绩不受影响。','confirmPlan','应用到计划');
+ case 'confirmPlan':days=clone(current.draft);week=+(current.answers[0]==='本周剩余');day=Math.max(0,days.findIndex(x=>x.ex.length));backup=null;current.applied=true;show('plan');return toast('已应用七日计划');
+ case 'openDay':day=i;return show('plan');
+ case 'calendar':return sheet('选择日期',days.map((x,k)=>option('day:'+k,date(k)+' · '+x.title,'',k===day)).join(''));
+ case 'tabweek':day=0;return plan();
+ case 'day':day=i;return updateDay();
+ case 'planMore':return sheet('计划操作',option('allrest','统一休息时间')+option('templates','从模板添加')+option('coachplan','交给 AI 教练排课')+option('clearDay','设为休息日'));
+ case 'coachplan':return startSurvey();
+ case 'clearDay':return confirmBox('设为休息日？','只修改这一天的计划，训练实绩保留。','tpl:2','确认');
+ case 'templates':return sheet('选择训练模板',sample.slice(0,5).map((z,k)=>k===2?'':option('tpl:'+k,z.title,z.ex.length+' 个动作 · '+total(z.ex)+' 组')).join('')+'<p class="sub">将替换当天安排，可撤销。</p>');
+ case 'tpl':saveBackup();days[day]=clone(sample[i]);return updateDay();
+ case 'undoPlan':if(backup){days=backup.days;day=backup.day;backup=null;plan();toast('已撤销')}return;
+ case 'edit':return edit(i);
+ case 'step':return numAdjust(v,+b);
+ case 'seconds':return numAdjustTo(i);
+ case 'firstFill':{
+ const first={};for(let el of layer.querySelectorAll('[data-cell^="0:"]')){let k=el.dataset.cell.split(':')[1];if(!valid(k,el.value))return toast('请先填好第 1 组');first[k]=+el.value}
+ if(!valid('count',ed.seed.count))return toast('请先核对工作组数');
+ ed.e.rows=targets().map(x=>({...x,...first}));Object.assign(ed.seed,first);ed.changed.clear();
+ for(let k in first)$('#v'+k).value=first[k];
+ preview();return toast('已填充预览，点保存后生效')}
+ case 'last':ed.seed.w=ed.e.w;ed.seed.n=ed.e.n;ed.changed.add('n');if(ed.e.w!==null)ed.changed.add('w');editor();return toast('已带入上次示例重量和次数');
+ case 'each':if(ed.manual&&!readCells())return;ed.manual=!ed.manual;preview();el.innerHTML=ed.manual?'收起明细':'逐组微调 '+ic('next','go');if(ed.manual)$('#rows').scrollIntoView({block:'nearest'});return;
+ case 'fill':return fill();
+ case 'move':{let n=ed.i+i;if(n<0||n>=d.ex.length)return toast('已经到边界了');saveBackup();d.ex.splice(n,0,d.ex.splice(ed.i,1)[0]);ed.i=n;plan();return toast('排序已更新')}
+ case 'removeExercise':return confirmBox('移除'+ed.e.name+'？','只从当天计划移除，不影响历史。','doRemove','移除');
+ case 'doRemove':saveBackup();d.ex.splice(ed.i,1);if(!d.ex.length)d.title='休息';return updateDay();
+ case 'allrest':if(!d.ex.length)return toast('请先添加动作');return sheet('统一当天休息时间',`<p>应用到 ${d.ex.length} 个动作的 ${total(d.ex)} 个工作组，保留各组重量和次数。</p><div class="row wrap">${[0,30,60,90,120,180].map(n=>btn('restAll:'+n,n?n+' 秒':'不计时','soft')).join('')}</div><input id="restAll" class="field" type="number" min="0" max="3600" value="90" aria-label="统一休息秒数">`,btn('doAll','一键填充休息时间','primary'));
+ case 'restAll':$('#restAll').value=i;return;
+ case 'doAll':{let n=$('#restAll').value;if(!valid('r',n))return toast('请填写 0–3600 秒');saveBackup();d.ex.forEach(ex=>ex.rows.forEach(x=>x.r=+n));updateDay();return toast('所有工作组的休息已更新')}
+ case 'add':return chooseEx();
+ case 'insert':saveBackup();d.ex.push(make(i));if(d.title==='休息')d.title='自由训练';return updateDay();
+ case 'start':return start();
+ case 'min':return show('plan');
+ case 'tryRest':if(!active)start(true);if(!focusRow()&&nextPending()===-1)return toast('本场已经没有待练组');if(!focusRow())advance();restFor(10);lock=0;return show('work');
+ case 'record':return enter();
+ case 'demo':return sheet(e.name,`<div style="height:155px;background:#f1f6ff;border-radius:18px">${demo(e.key)}</div><b>${e.gear} · ${e.part}</b><p>示范区用于预览布局。这个原型使用简化示意图。</p>`,btn('close','返回训练','primary'));
+ case 'undo':{const t=active.log.pop();if(!t)return;delete t.row.status;active.idx=t.i;restFor(0);lock=0;work();return toast('已撤销，原输入已保留')}
+ case 'addRow':{if(e.rows.length>=20)return toast('已达到演示上限');let x=r||e.rows.at(-1);e.rows.push({w:x.w,n:x.n,r:x.r});work();return toast('已增加 1 个工作组')}
+ case 'moreSet':return sheet(e.name+' · 第 '+number()+' 组',option('copyRow','复制到下一组')+option('effort','RIR / RPE',r.rir||'')+option('note','组备注',esc(r.note||''))+(e.key===0?option('plates','查看杠铃配片'):'')+option('skipOne','跳过本组')+btn('removeRow','移除此组','danger wide'));
+ case 'plates':return sheet('杠铃配片',`<h3>${esc(r.w)} kg</h3><p>演示杆重 20 kg，${r.w>=20?'每侧负重 '+((r.w-20)/2)+' kg。':'当前输入低于杆重。'}</p>`);
+ case 'note':return sheet('组备注',`<textarea id="note" class="field" rows="3" maxlength="120" placeholder="写下这组的感受">${esc(r.note)}</textarea>`,btn('saveNote','保存备注','primary'));
+ case 'saveNote':r.note=$('#note').value;closeSheet();return work();
+ case 'effort':return sheet('记录用力程度',`<p>RIR · 剩余次数</p><div class="row wrap">${[0,1,2,3,4,5].map(z=>btn('rating:RIR:'+z,z,'soft')).join('')}</div><p>RPE · 主观用力程度</p><div class="row wrap">${[6,7,8,9,10].map(z=>btn('rating:RPE:'+z,z,'soft')).join('')}</div>`);
+ case 'rating':r.rir=v+' '+b;closeSheet();return work();
+ case 'copyRow':{let next=e.rows.slice(number()).find(x=>!x.status);if(!next){if(e.rows.length>=20)return toast('已达到演示上限');next={};e.rows.push(next)}Object.assign(next,{w:r.w,n:r.n,r:r.r});closeSheet();work();return toast('已复制到下一组')}
+ case 'removeRow':return confirmBox('移除此组？','本场少练一组，原计划不变。','doRemoveRow','移除');
+ case 'doRemoveRow':if(e.rows.length===1)return toast('最后一组请使用跳过');e.rows.splice(number()-1,1);advance();closeSheet();return work();
+ case 'skipOne':r.status='skip';advance();closeSheet();return work();
+ case 'skipMove':return confirmBox('跳过剩余 '+pending(e)+' 组？',e.name+'已完成 '+done(e)+' 组，实绩会保留，可在动作总览恢复。','doSkip','确认跳过');
+ case 'doSkip':e.rows.forEach(x=>{if(!x.status)x.status='skip'});advance();closeSheet();return work();
+ case 'overview':return overview();
+ case 'restore':active.ex[i].rows.forEach(x=>{if(x.status==='skip')delete x.status});
+ case 'focus':active.idx=i;closeSheet();return work();
+ case 'workAdd':return sheet('本场加动作',lib.map(y=>option('append:'+y.key,y.name,fmt(y))).join(''));
+ case 'append':active.ex.push(make(i));active.idx=active.ex.length-1;closeSheet();return work();
+ case 'table':return sheet('本场全表',active.ex.map((z,j)=>`<h3>${z.name}</h3>`+z.rows.map((x,m)=>`<div class="row between"><span>第 ${m+1} 组</span><b>${esc(fmt(x))}</b><small>${x.status==='done'?'已记录':x.status==='skip'?'跳过':'待练'}</small></div>`).join('')+btn('focus:'+j,'切到此动作','quiet')).join(''));
+ case 'minus':case 'plus':{let n=Math.min(3600,left()+(a==='minus'?-15:15));endAt=Date.now()+n*1000;span=Math.max(span,n);tick();return}
+ case 'skipRest':if(Date.now()<lock)return;lock=Date.now()+450;restFor(0);return refreshWorkout();
+ case 'sound':try{ctx??=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();sound=!sound;beep();refreshWorkout();toast(sound?'提示音已开启':'提示音已关闭')}catch{toast('浏览器不支持音频，仍有醒目文字提醒')}return;
+ case 'end':return endReview();
+ case 'finish':{let saved=active.log.length;if(saved)finished=active;active=null;restFor(0);show('plan');if(saved)reportDone();else toast('已放弃，未生成记录');return}
+ case 'reportDone':return reportDone();
+ }
+});
+function numAdjustTo(n){$('#vr').value=n;editValue('r',n,true)}
+function reportDone(){sheet('训练完成','<h2>'+finished.title+' · '+finished.log.length+' 组</h2>'+finished.log.map(t=>`<div class="row between"><span>${t.name} 第${t.no}组</span><b>${fmt(t.row)}</b></div>`).join(''),btn('review','请教练复盘','primary')+btn('close','返回计划','wide quiet'))}
+document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.open)e.target.scrollIntoView({block:'nearest'})},true)
+show('coach')
+</script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>训练操作 · 独立设计示例</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(125deg,#fff1f7,#e4f3ff);font:16px/1.45 system-ui,"Microsoft YaHei",sans-serif;color:#233350;min-height:100dvh;display:grid;place-items:center}
+main{position:relative;width:min(100%,404px);height:min(878px,100dvh - 32px);background:linear-gradient(155deg,#fff1f7,transparent 22%),linear-gradient(220deg,#e2f1ff,transparent 25%),#f5f8fe;border:6px solid white;border-radius:34px;box-shadow:0 20px 54px #28416e21;overflow:hidden;display:flex;flex-direction:column}
+button{font:inherit;font-size:15px;font-weight:650;color:#30578d;min-height:48px;min-width:48px;border:0;border-radius:15px;background:none;cursor:pointer;padding:6px 9px}
+button:focus-visible{outline:3px solid #4b6fa5}
+button:disabled{opacity:.4;cursor:default}
+@media(hover:hover){button:not(:disabled):hover{box-shadow:inset 0 0 0 2px #7597ca55}}
+header,.row,.receipt,footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+header{padding:6px 10px 2px}
+header button:last-child,.danger{color:#923258}
+small{font-size:14px;color:#536581}
+progress{margin:0 18px;appearance:none;width:calc(100% - 36px);height:5px;flex:none}
+progress::-webkit-progress-bar{background:white;border-radius:9px}
+progress::-webkit-progress-value{background:#70aaed;border-radius:9px}
+section{padding:16px 18px;overflow:auto;flex:1}
+h1,h2,p{margin:0}h1{font-size:25px}h2{font-size:20px}p{margin:8px 0 14px;color:#536581;font-size:15px}
+.soft,.step button{background:#e1eeff}
+.picture{display:block;padding:0;width:100%;margin:12px 0 6px}
+.picture img{display:block;object-fit:contain;width:100%;height:clamp(112px,18dvh,156px);background:white;border-radius:18px}
+.picture .row{padding:6px}
+.card,.receipt{border-radius:20px;background:white;padding:14px 16px}
+.card{box-shadow:0 4px 16px #30488008}
+.step{padding-top:8px;margin-top:8px;border-top:1px solid #edf0f8}
+.step small{flex:1}.step b{font-size:27px;min-width:76px;text-align:center;font-variant-numeric:tabular-nums}
+.step button{font-size:23px}
+.aside{display:flex;justify-content:flex-end}
+.aside button{font-size:14px;color:#596e8a}
+.receipt{background:#ffe9f2;color:#773d5a;font-size:14px;padding:5px 10px;margin-bottom:9px;border-radius:14px}
+.receipt button{color:#8e315b;flex:none;font-size:14px}
+footer{display:block;background:white;padding:12px 18px max(14px,env(safe-area-inset-bottom));border-top:1px solid #e4ebf6}
+.primary,.danger{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:56px;background:#cfe6ff;color:#1c365c;font-size:17px}
+.primary span{font-size:14px;font-weight:500}
+.danger{background:#ffe2ed;color:#913959}
+.split{display:flex;gap:8px;margin-top:16px}.split button{flex:1;font-size:15px;padding:6px 3px}
+.rest{margin-bottom:8px;font-variant-numeric:tabular-nums}
+dialog{padding:22px 18px max(18px,env(safe-area-inset-bottom));width:min(392px,100vw);max-width:100%;border:0;border-radius:26px 26px 0 0;max-height:80dvh;margin:auto auto max(0px,(100dvh - 878px)/2 + 6px);color:inherit}
+dialog::backdrop{background:#172b4f54}
+.list{border-bottom:1px solid #e6ecf4;padding:7px 0}
+.list>button:first-child{flex:1;text-align:left;color:#233350}.list small{display:block;font-weight:400;margin-top:3px}
+.list .active{background:#e5f2ff}
+.note{padding:8px 0 0;text-align:center;font-size:12px;color:#596e8a}
+.upcoming{padding:12px 14px;background:#ffffffa1;border-radius:14px;font-size:14px}
+.empty{margin:auto 20px}.empty button{margin-top:12px}
+@media(max-width:560px){main{height:100dvh;border:0;border-radius:0}dialog{margin-bottom:0;width:100%}}
+@media(max-width:365px),(max-height:720px){section{padding:8px 12px}.picture{margin:6px 0}.card{padding:9px 12px}footer{padding:8px 12px}.step{margin-top:3px;padding-top:4px}header{padding:0 4px}button{font-size:14px}.primary{gap:7px}}
+</style>
+<main id="phone"></main>
+<dialog id="panel" aria-labelledby="heading"></dialog>
+<script>
+const phone=document.querySelector('#phone'),panel=document.querySelector('#panel');
+const button=(text,action,style='')=>'<button type="button" class="'+style+'" data-action="'+action+'">'+text+'</button>';
+const step=(name,k,value)=>'<div class="row step"><small>'+name+'</small><button aria-label="减少'+name+'" data-action="'+k+'-">−</button><b>'+value+'</b><button aria-label="增加'+name+'" data-action="'+k+'+">＋</button></div>';
+let items,index,last,end,mode;
+const remaining=x=>x.skip?0:x.goal-x.logs.length;
+const count=()=>items.reduce((n,x)=>n+x.logs.length,0);
+const total=()=>items.reduce((n,x)=>n+x.goal,0);
+const units=(x,r=x)=> (x.kg===null?'自重':r.kg+' kg')+' × '+r.reps+' 次';
+const seconds=()=>Math.max(0,Math.ceil((end-Date.now())/1000));
+const next=()=>items.map((_,i)=>(index+i+1)%items.length).find(i=>remaining(items[i]));
+function reset(){
+ items=[
+  ['杠铃卧推','bench-press','胸部 · 杠铃',3,60,8,'仰卧，双脚踩稳，控制杠铃下降再推起。'],
+  ['俯卧撑','push-up','胸部 · 自重',3,null,10,'保持躯干稳定，屈肘下降再推起。'],
+  ['绳索下压','pushdown','手臂 · 绳索',2,15,12,'上臂靠近身体，伸肘下压后控制回程。']
+ ].map(([name,code,gear,goal,kg,reps,tip])=>({name,code,gear,goal,kg,reps,tip,target:{kg,reps},logs:[],skip:false}));
+ index=0;last=null;end=0;mode='work';render();
+}
+function render(){
+ const x=items[index],n=count(),left=remaining(x),all=total(),done=next()===undefined;
+ if(mode!=='work'){
+  const paused=mode==='paused',saved=mode==='saved';
+  phone.innerHTML='<div class="empty card"><small>按钮示例 · 合成数据</small><h1>'+(paused?'训练已收起':saved?'本场已结束':'已放弃本场')+'</h1><p>'+(paused?x.name+' · 休息计时照常进行':saved?'演示结果 · 已记录 '+n+' 组，跳过 '+(all-n)+' 组':'没有生成历史记录')+'</p>'+button(paused?'继续训练':'重新试用',paused?'resume':'reset','primary')+'</div>';return;
+ }
+ phone.innerHTML='<header>'+button('⌄ 收起训练','pause')+'<small>本场 '+n+'/'+all+' 组</small>'+button('结束本场','review')+'</header><progress aria-label="本场已记录组数" value="'+n+'" max="'+all+'"></progress>'+
+ '<section><div class="row"><div><small>动作 '+(index+1)+' / '+items.length+'</small><h1>'+x.name+'</h1></div>'+button('切换动作 ⌄','list','soft')+'</div>'+
+ button('<img src="../v2-art/'+x.code+'.png" alt="'+x.name+'示意"><span class="row"><small>'+x.gear+'</small>查看要点 ›</span>','tip','picture')+
+ (left?'<div class="card"><div class="row"><strong>第 '+(x.logs.length+1)+' / '+x.goal+' 组</strong><small>目标 '+units(x,x.target)+'</small></div>'+
+ (x.kg===null?'':step('重量 kg','kg',x.kg))+step('次数','reps',x.reps)+'</div><div class="aside">'+button('跳过本动作剩余 '+left+' 组 ›','drop')+'</div>':
+ '<div class="card row"><strong>'+(x.skip?'已跳过剩余组':'该动作已完成')+'</strong>'+(x.skip?button('恢复 '+(x.goal-x.logs.length)+' 组','restore'+index,'soft'):'')+'</div>')+
+ (left&&!done&&next()!==index?'<div class="row upcoming"><small>下一动作</small><strong>'+items[next()].name+'</strong><small>待练 '+remaining(items[next()])+' 组</small></div>':'')+
+ '</section>'+
+ '<footer>'+(last?'<div class="receipt"><span>已记录 · '+items[last.index].name+' 第 '+last.number+' 组</span>'+button('撤销记录','undo')+'</div>':'')+
+ (seconds()?'<div class="row rest"><strong>休息 <span id="seconds">'+seconds()+'</span> 秒</strong>'+button('−15 秒','less','soft')+button('＋15 秒','more','soft')+'</div>'+button('跳过休息','skipRest','primary'):
+ done?button('核对本场','review','primary'):left?button('记录第 '+(x.logs.length+1)+' 组 <span>'+units(x)+'</span>','record','primary'):button('继续练 · '+items[next()].name,'next','primary'))+'<div class="note">交互样稿 · 仅使用合成数据</div></footer>';
+}
+function openPanel(title,content,confirm='',action='',style='primary'){
+ panel.innerHTML='<h2 id="heading">'+title+'</h2>'+content+'<div class="split">'+button('返回训练','close','soft')+(confirm?button(confirm,action,style):'')+'</div>';
+ panel.showModal();
+}
+const line=x=>'<small>已记 '+x.logs.length+' 组 · 待练 '+remaining(x)+' 组'+(x.skip?' · 跳过 '+(x.goal-x.logs.length)+' 组':'')+'</small>';
+function advance(){
+ const i=next();if(i===undefined)end=0;else if(!remaining(items[index]))index=i;
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('button');if(!btn)return;
+ const a=btn.dataset.action,x=items[index],n=count(),left=remaining(x);
+ if(panel.open)panel.close();
+ if(a==='close')return;
+ if(a==='reset')return reset();
+ if(a==='tip')return openPanel(x.name,'<p>'+x.tip+'</p>');
+ if(a==='list')return openPanel('切换动作','<p>切换时保留本组输入和休息计时。</p>'+items.map((r,i)=>'<div class="row list">'+button((i+1)+' · '+r.name+line(r),'at'+i,i===index?'active':'')+(r.skip?button('恢复 '+(r.goal-r.logs.length)+' 组','restore'+i,'soft'):'')+'</div>').join(''));
+ if(a==='drop')return openPanel('跳过'+x.name+'剩余 '+left+' 组？','<p>保留已记录的 '+x.logs.length+' 组。本场结束前可以在「切换动作」里恢复。</p>','跳过 '+left+' 组','confirmDrop','danger');
+ if(a==='review')return openPanel(n?'核对本场训练':'还没有记录工作组','<p>'+(n?'将保存 '+n+' 组，跳过 '+(total()-n)+' 组。':'放弃后不生成训练历史，已保存的称重会保留。')+'</p>'+items.map(r=>'<div class="list"><strong>'+r.name+'</strong>'+line(r)+'</div>').join(''),n?'保存 '+n+' 组并结束':'放弃本场',n?'save':'abandon',n?'primary':'danger');
+ if(a==='pause')mode='paused';
+ if(a==='resume')mode='work';
+ if(a==='save'||a==='abandon'){mode=a==='save'?'saved':'abandoned';end=0}
+ if(a.startsWith('at'))index=Number(a.slice(2));
+ if(a==='next')index=next();
+ if(a.startsWith('restore')){index=Number(a.slice(7));items[index].skip=false;last=null}
+ if(a==='confirmDrop'){x.skip=true;last=null;advance()}
+ if(a==='record'&&left&&!seconds()){
+  x.logs.push({kg:x.kg,reps:x.reps});last={index,number:x.logs.length};end=Date.now()+90000;advance();
+ }
+ if(a==='undo'&&last&&items[last.index].logs.length===last.number){
+  index=last.index;const r=items[index];Object.assign(r,r.logs.pop());last=null;end=0;
+ }
+ if(a==='skipRest')end=0;
+ if(a==='less'||a==='more')end+=a==='less'?-15000:15000;
+ if(a.startsWith('kg'))x.kg=Math.max(index===0?20:2.5,x.kg+(a==='kg+'?2.5:-2.5));
+ if(a.startsWith('reps'))x.reps=Math.max(1,x.reps+(a==='reps+'?1:-1));
+ render();
+});
+phone.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.replaceWith(document.createTextNode(items[index].tip))},true);
+setInterval(()=>{const t=document.querySelector('#seconds');if(t){if(seconds())t.textContent=seconds();else render()}},300);
+reset();
+</script>
+</html>

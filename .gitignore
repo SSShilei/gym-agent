@@ -21,6 +21,13 @@ key.properties
 keystore.properties
 signing.properties
 secrets.properties
+*.dpapi
+*.idsig
+
+# Local prototype art and captures containing characters without release rights
+/docs/dev/v2-art/*.png
+/docs/dev/proposals/workout-preview.png
+/docs/dev/proposals/workout-rest.png
 
 .DS_Store
 Thumbs.db
