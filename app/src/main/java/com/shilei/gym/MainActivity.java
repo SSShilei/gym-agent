@@ -32,6 +32,7 @@ public final class MainActivity extends AppCompatActivity {
         binding.getRoot().removeCallbacks(timer);
         Session active = state == null ? null : state.active();
         int left = active == null ? 0 : Training.remaining(active.rest, Training.Time.now(this));
+        com.shilei.gym.reminder.Reminders.onTick(this,state,left);
         seconds.setValue(left);
         resumeLabel();
         if (left > 0 && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
@@ -89,7 +90,6 @@ public final class MainActivity extends AppCompatActivity {
         nav.addOnDestinationChangedListener((controller, destination, args) -> {
             android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId());
             binding.tabs.setVisibility(item == null ? View.GONE : View.VISIBLE);
-            binding.brand.setVisibility(destination.getId() == R.id.today ? View.VISIBLE : View.GONE);
             if (item != null) item.setChecked(true);
             resumeLabel();
         });
@@ -101,8 +101,16 @@ public final class MainActivity extends AppCompatActivity {
                     .setLaunchSingleTop(true).build());
             return true;
         });
+        getSupportFragmentManager().setFragmentResultListener(com.shilei.gym.ui.LocalPanels.REQUEST, this, (key, args) -> {
+            var manager = getSupportFragmentManager();
+            String tag = "panel." + args.getString("kind");
+            if (manager.isStateSaved() || manager.findFragmentByTag(tag) != null) return;
+            var sheet = "evidence".equals(args.getString("kind"))
+                    ? new com.shilei.gym.ui.EvidenceSheet() : new com.shilei.gym.ui.DecisionSheet();
+            sheet.setArguments(args);
+            sheet.show(manager, tag);
+        });
         GymViewModel model = new ViewModelProvider(this).get(GymViewModel.class);
-        binding.settings.setOnClickListener(v -> nav.navigate(R.id.settings));
         binding.resumeWorkout.setOnClickListener(v -> {
             Session w = state == null ? null : state.active();
             if (w == null) return;

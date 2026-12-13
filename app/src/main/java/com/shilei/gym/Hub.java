@@ -53,10 +53,10 @@ public final class Hub {
     }
     private static void route(Fragment from, int id, Bundle args) {
         if (!from.isAdded()) return;
-        NavController nav = NavHostFragment.findNavController(from);
         NavHostFragment host = (NavHostFragment) from.requireActivity()
                 .getSupportFragmentManager().findFragmentById(R.id.nav_host);
         if (host == null || host.getChildFragmentManager().isStateSaved()) return;
+        NavController nav = host.getNavController();
         if (nav.getCurrentDestination() == null || nav.getCurrentDestination().getId() != id) {
             if (!nav.popBackStack(id, false)) {
                 nav.navigate(id, null, new NavOptions.Builder()
