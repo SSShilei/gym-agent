@@ -65,6 +65,22 @@ public class WeekSessionsTest {
     }
     private View preview(View v, Draft d) { return sessions.preview(v, d, "七天", null, () -> true); }
 
+    @Test public void sameMondayRoutesAndProcessedCardsRemainReadOnly() {
+        View original=form();
+        assertEquals(original.id(),ChatViewModel.candidates(sessions.list(state.dataset),"2026-12-28").get(0).id());
+        View other=form();
+        assertEquals(2,ChatViewModel.candidates(sessions.list(state.dataset),"2026-12-28").size());
+        View rejected=sessions.reject(preview(other,manual(other)));
+        assertThrows(IllegalArgumentException.class,()->sessions.applyWeek(state,rejected));
+        assertEquals(1,ChatViewModel.candidates(sessions.list(state.dataset),"2026-12-28").size());
+        View proposal=preview(original,manual(original));
+        sessions.applyWeek(state,proposal);
+        View applied=sessions.open(state.dataset,proposal.id());
+        assertTrue(applied.draft().receipt.contains("已导入 2 个训练日"));
+        assertEquals(clock.millis(),applied.draft().appliedAt);
+        assertTrue(ChatViewModel.candidates(sessions.list(state.dataset),"2026-12-28").isEmpty());
+        assertThrows(IllegalArgumentException.class,()->answer(applied,new Answer(GOAL,"提高力量")));
+    }
     @Test public void deletingEvidenceClearsDependentVersionsButRetainsAppliedPlan() {
         Session past = new Session();
         past.day = "2026-12-22";

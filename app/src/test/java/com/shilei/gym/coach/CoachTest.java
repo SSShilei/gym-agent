@@ -223,6 +223,46 @@ public class CoachTest {
         assertEquals(8, (int) f.append("[DONE]",ui::append).usage().hit());
         assertEquals("ok",ui.toString());
     }
+    @Test public void repeatedLocalProjectionDoesNotGrowReviewMessagesOrSpend() {
+        Host host = new Host();
+        Coach.Input in=input(false);
+        in.review=true;
+        in.instruction="概括这次训练的实绩和下一次可关注的事项。";
+        in.context="2026-01-01 已完成工作组，重量单位为克。杠铃卧推 8次 TOTAL 60000。";
+        var reference=new DeepSeek("","test",new Contract(in,host));
+        Request request=new Request(List.of(),List.of(),false,false,1,1000L);
+        String baseline=reference.body(request);
+        assertEquals(1500,parse(baseline).get("max_tokens").getAsInt());
+        assertFalse(parse(baseline).has("tools"));
+        int[] sent={0};
+        Model fake=new Model() {
+            public int estimate(Request r) {return 500;}
+            public void cancel() {}
+            public Reply complete(Request current,Runnable guard,Consumer<String> delta) {
+                sent[0]++;
+                assertTrue(baseline.equals(reference.body(current)));
+                StreamFrames f=new StreamFrames();
+                f.append(frame("{\"content\":\"已核对\",\"reasoning_content\":\"hidden\"}",null),delta);
+                f.append(frame("{\"content\":\"\"}",null),delta);
+                f.append(frame("{\"content\":\"训练。\"}","stop"),delta);
+                f.append("{\"choices\":[],\"usage\":{\"prompt_tokens\":25,\"completion_tokens\":10}}",delta);
+                return f.append("[DONE]",delta);
+            }
+        };
+        Coach.Result result=new Coach(fake).run(in,host);
+        assertEquals("已核对训练。",result.text);
+        assertEquals(25,result.promptTokens);
+        assertEquals(10,result.completionTokens);
+        assertEquals(0,result.unknownUsage);
+        assertEquals(0,result.toolCalls);
+        for(int i=0;i<20;i++) {
+            in.exercises.get(0).instructions="本地依据 "+i;
+            assertTrue(baseline.equals(new DeepSeek("","test",new Contract(in,host)).body(request)));
+        }
+        assertEquals(1,sent[0]);
+        assertEquals(1,result.requests);
+    }
+
     @Test public void malformedStreamsNeverYieldResults() {
         StreamFrames duplicate = new StreamFrames();
         duplicate.append(piece(0,"a","{}"),null);

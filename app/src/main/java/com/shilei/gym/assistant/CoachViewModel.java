@@ -14,6 +14,7 @@ import java.util.concurrent.*;
 
 public final class CoachViewModel extends AndroidViewModel {
     private final GymRepository repository;
+    private final DailyThreads daily;
     final Vault vault;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -30,6 +31,7 @@ public final class CoachViewModel extends AndroidViewModel {
         super(app);
         vault = new Vault(app);
         repository = new GymRepository(GymDatabase.open(app));
+        daily = new DailyThreads(GymDatabase.open(app));
     }
 
     void attach(State s) {
@@ -84,6 +86,10 @@ public final class CoachViewModel extends AndroidViewModel {
         try {
             Coach.Input input = task.input(s);
             if (ticket != generation) return;
+            java.util.function.BooleanSupplier allowed = () -> ticket == generation && vault.enabled()
+                    && task.consent == vault.version() && repository.current(s);
+            daily.begin(s, task, allowed);
+            if (!allowed.getAsBoolean()) return;
             Coach service = new Coach(vault.unlock(), vault.model());
             client = service;
             Coach.Result result = service.run(input, new Coach.Ports() {
@@ -138,6 +144,7 @@ public final class CoachViewModel extends AndroidViewModel {
             task.checkpoint = null;
             if (!task.review && (!result.candidates.isEmpty() || result.plan != null || "question".equals(result.kind)))
                 repository.checkpoint(s, task.record(), () -> ticket == generation && task.consent == vault.version());
+            daily.finish(s, task, allowed);
             post(ticket, new Screen(task, false, "", log.toString()));
         } catch (Exception e) {
             clear(s, task.id);
@@ -145,7 +152,7 @@ public final class CoachViewModel extends AndroidViewModel {
                     && e.getMessage().matches("[\\p{IsHan}].{0,90}")
                     ? e.getMessage() : "请求失败，请检查网络、模型和密钥";
             post(ticket, new Screen(null, false,
-                    (answer.length() == 0 ? "" : "复盘未完成。") + reason, log.toString()));
+                    "未完成 · " + reason, log.toString()));
         } finally {
             client = null;
             WeekSessions.BUSY.set(false);
@@ -154,6 +161,24 @@ public final class CoachViewModel extends AndroidViewModel {
             else if (stats.elapsedMillis >= 45000) stats.outcome = RunMetrics.Outcome.TIMEOUT;
             repository.metrics(s, stats);
         }
+    }
+
+    void select(State source, String id) {
+        if (running || source == null || seen != source) return;
+        int ticket = ++generation;
+        taskId = id;
+        screen.setValue(new Screen(null, false, "", ""));
+        if (id == null) return;
+        io.execute(() -> {
+            try {
+                State fresh = repository.read();
+                if (!source.dataset.equals(fresh.dataset) || source.version != fresh.version) return;
+                CoachTask task = CoachTask.pending(fresh, vault.version(), id);
+                if (task != null && vault.enabled()) post(ticket, new Screen(task, false, "", ""));
+            } catch (RuntimeException changed) {
+                post(ticket,new Screen(null,false,"无法恢复旧任务，请重新发起",""));
+            }
+        });
     }
 
     void revise(CoachTask task) {

@@ -1,0 +1,6 @@
+<resources>
+    <item name="coach22_week" type="id" />
+    <item name="coach22_input" type="id" />
+    <item name="coach22_send" type="id" />
+    <string name="coach22_selected">确定 · 已选 %1$d 项</string>
+</resources>

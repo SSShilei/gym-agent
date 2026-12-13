@@ -1,0 +1,199 @@
+package com.shilei.gym.assistant;
+
+import android.app.Application;
+import android.os.Bundle;
+import androidx.lifecycle.*;
+import com.shilei.gym.data.*;
+import com.shilei.gym.security.Vault;
+import java.time.*;
+import java.time.temporal.TemporalAdjusters;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Routes only explicit UI intents. Reading this model never opens a network connection. */
+public final class ChatViewModel extends AndroidViewModel {
+    record Item(String id, long revision, boolean daily, String title, String detail, long updated) {}
+    record Page(String dataset, String mode, String id, String day, String workout,
+                DailyThreads.Card card, List<Item> rows, String message) {}
+    final MutableLiveData<Page> page = new MutableLiveData<>();
+    final SavedStateHandle saved;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final GymDatabase db;
+    private final GymRepository repository;
+    private final DailyThreads daily;
+    private final WeekSessions weeks;
+    private final Vault vault;
+    private State source;
+    private Bundle pending;
+    private volatile int ticket;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    String unsent = "";
+    boolean busy;
+
+    public ChatViewModel(Application app, SavedStateHandle saved) {
+        super(app);
+        this.saved = saved;
+        db = GymDatabase.open(app);
+        repository = new GymRepository(db);
+        daily = new DailyThreads(db);
+        vault = new Vault(app);
+        weeks = new WeekSessions(db, WeekViewModel.deviceClock(), this::grant);
+    }
+    long grant() { return vault.enabled() ? vault.version() : -1; }
+    static Bundle route(String kind, String id) {
+        Bundle args = new Bundle();
+        args.putString("taskKind", kind);
+        args.putString("sessionId", id);
+        return args;
+    }
+    void attach(State s) {
+        State previous = source;
+        source = s;
+        if (previous != null && previous.dataset.equals(s.dataset) && previous.version == s.version) return;
+        if (previous != null && !previous.dataset.equals(s.dataset)) {
+            ticket++;
+            unsent = "";
+            pending = null;
+            page.setValue(null);
+        }
+        if (pending != null) {
+            Bundle route = pending;
+            pending = null;
+            request(route);
+            return;
+        }
+        String kind = s.dataset.equals(saved.get("dataset")) ? saved.get("mode") : null;
+        Bundle args = route(kind == null ? "recent" : kind, saved.get("session"));
+        args.putString("dayOrMonday", saved.get("day"));
+        args.putString("workoutId", saved.get("workout"));
+        request(args);
+    }
+    void remember(String mode, String id, String day, String workout) {
+        saved.set("dataset", source.dataset);
+        saved.set("mode", mode);
+        saved.set("session", id);
+        saved.set("day", day);
+        saved.set("workout", workout);
+    }
+    void request(Bundle args) {
+        if (source == null) { pending = new Bundle(args); return; }
+        submit(s -> resolve(s, args));
+    }
+    void manage(DailyThreads.Card card, String action, String title) {
+        submit(s -> {
+            daily.manage(s, card, action, title);
+            return resolve(s, route("delete".equals(action) ? "history" : "daily", card.id()));
+        });
+    }
+    void deleteAll(Page entry) {
+        submit(s -> db.runInTransaction(() -> {
+            if (WeekSessions.isRunning() || !s.dataset.equals(entry.dataset))
+                throw new IllegalStateException("请先停止运行中的任务");
+            ConversationStore store = new ConversationStore(db);
+            for (Item row : entry.rows) {
+                store.delete(s.dataset, row.id, row.revision);
+                if (row.daily) repository.clearCheckpoint(s, row.id);
+            }
+            return resolve(s, route("history", null));
+        }));
+    }
+    private void submit(java.util.function.Function<State,Page> work) {
+        State s = source;
+        int id = ++ticket;
+        worker.execute(() -> {
+            if (id != ticket) return;
+            try {
+                State current = repository.read();
+                if (!current.dataset.equals(s.dataset)) throw new IllegalStateException();
+                deliver(id, work.apply(current));
+            } catch (RuntimeException bad) {
+                deliver(id, new Page(s.dataset, "home", null, null, null, null, List.of(),
+                        "会话或授权已变化，请重新查看历史记录。"));
+            }
+        });
+    }
+    private void deliver(int id, Page value) {
+        main.post(() -> {
+            if (id != ticket || !source.dataset.equals(value.dataset)) return;
+            remember(value.mode, value.id, value.day, value.workout);
+            page.setValue(value);
+        });
+    }
+    private List<Item> rows(State s) {
+        List<Item> rows = new ArrayList<>();
+        for (var r : weeks.list(s.dataset)) {
+            var h = r.header();
+            rows.add(new Item(r.id(), r.revision(), false, h.title,
+                    (h.archived ? "归档 · " : "") + h.status + " · "
+                            + (h.monday == null ? "尚未选周" : h.monday + " 起")
+                            + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"), h.updated));
+        }
+        for (var r : new ConversationStore(db).list(s.dataset)) if (DailyThreads.daily(r)) {
+            var h = daily.read(s, r.id, grant()).header();
+            rows.add(new Item(r.id, r.sequence, true, h.title,
+                    (h.archived ? "归档 · " : "") + h.status + " · " + h.day, h.updated));
+        }
+        rows.sort(Comparator.comparingLong(Item::updated).reversed());
+        return rows;
+    }
+    private Page resolve(State s, Bundle args) {
+        String kind = args.getString("taskKind", "home");
+        String day = args.getString("dayOrMonday"), id = args.getString("sessionId");
+        if ("recent".equals(kind) || "history".equals(kind)) {
+            List<Item> items = rows(s);
+            if ("history".equals(kind)) return new Page(s.dataset, "history", null, null, null, null, items, "");
+            if (items.isEmpty()) {
+                CoachTask pending = CoachTask.pending(s, grant());
+                kind = pending == null ? "home" : "today";
+            } else {
+                Item item = items.get(0);
+                kind = item.daily ? "daily" : "week";
+                id = item.id;
+            }
+        }
+        if ("week".equals(kind)) {
+            if (id == null) {
+                LocalDate monday = day == null ? LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+                        : LocalDate.parse(day).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                List<WeekSessions.Summary> hits = candidates(weeks.list(s.dataset), monday.toString());
+                if (hits.size() > 1) {
+                    List<Item> choices = new ArrayList<>();
+                    for (var row : hits) choices.add(new Item(row.id(), row.revision(), false, row.header().title,
+                            monday + " · " + row.header().status + (row.header().question == null ? "" :
+                                    " · 第 " + (row.header().question.ordinal() + 1) + " 题"),row.header().updated));
+                    return new Page(s.dataset,"choose",null,monday.toString(),null,null,choices,"请选择本周您要继续的会话");
+                }
+                if (hits.isEmpty()) return newWeek(s,monday.toString());
+                id = hits.get(0).id();
+            }
+            WeekSessions.View view = weeks.open(s.dataset, id);
+            String draftId = args.getString("draftId");
+            if (draftId != null && !draftId.equals(view.header().current)) throw new IllegalStateException();
+            day = view.header().monday;
+        } else if ("newWeek".equals(kind)) {
+            return newWeek(s,day);
+        }
+        DailyThreads.Card card = "daily".equals(kind) ? daily.read(s,id,grant()) : null;
+        return new Page(s.dataset,kind,id,day,args.getString("workoutId"),card,List.of(),"");
+    }
+    static List<WeekSessions.Summary> candidates(List<WeekSessions.Summary> entries, String monday) {
+        List<WeekSessions.Summary> hits = new ArrayList<>();
+        for (var row : entries) {
+            var h = row.header();
+            if (monday.equals(h.monday) && !h.archived && !"已应用".equals(h.status) && !"已拒绝".equals(h.status))
+                hits.add(row);
+        }
+        return hits;
+    }
+    private Page newWeek(State s, String day) {
+        return db.runInTransaction(() -> {
+            var view = weeks.create(s);
+            if (day != null) {
+                var a = new com.shilei.gym.agent.WeekSurvey.Answer(com.shilei.gym.agent.WeekSurvey.Key.WEEK, day);
+                view = weeks.answer(view,s,a,day + " 至 " + LocalDate.parse(day).plusDays(6));
+            }
+            return new Page(s.dataset,"week",view.id(),day,null,null,List.of(),"");
+        });
+    }
+    @Override protected void onCleared() { ticket++; worker.shutdownNow(); }
+}

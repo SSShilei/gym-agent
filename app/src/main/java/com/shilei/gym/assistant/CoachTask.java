@@ -13,7 +13,7 @@ import java.util.regex.*;
 final class CoachTask {
     static final Gson JSON = new Gson();
     static final String RECEIPT = "planReceipt";
-    String id = Models.id(), dataset, day, zone, goal, checkpoint;
+    String id = Models.id(), dataset, day, zone, goal, checkpoint, workoutId;
     long version, consent, deadline, expires, preview = 1;
     int minutes;
     boolean review, react, weight, fourWeeks;
@@ -108,7 +108,11 @@ final class CoachTask {
                 in.context = historySummary(s, LocalDate.parse(day));
                 return in;
             }
-            Session w = history.get(0);
+            Session w = workoutId == null ? history.stream().filter(CoachTask::effective).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("没有包含工作组的训练可复盘"))
+                    : history.stream().filter(x -> workoutId.equals(x.id) && effective(x)).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("所选场次已变化，请重新选择"));
+            workoutId = w.id;
             Map<String,Exercise> library = new HashMap<>();
             for (Exercise x : Training.exercises(new State())) library.put(x.id, x);
             StringBuilder facts = new StringBuilder(w.day + " 已完成工作组，重量单位为克。");
@@ -123,7 +127,7 @@ final class CoachTask {
                 }
             }
             if (facts.indexOf("。") == facts.lastIndexOf("。"))
-                throw new IllegalStateException("最近一场没有可分享的内置动作工作组");
+                throw new IllegalStateException("所选场次没有可分享的内置动作工作组");
             in.context = facts.toString();
         } else {
             Set<String> blocked = new HashSet<>(excluded);
@@ -137,6 +141,11 @@ final class CoachTask {
                     + (weight ? latestWeight(s) : "");
         }
         return in;
+    }
+
+    static boolean effective(Session w) {
+        return w.phase == Phase.COMPLETED && w.entries.stream().anyMatch(e -> e.sets.stream()
+                .anyMatch(r -> !r.warmup && r.status == Status.DONE && r.actualCount != null));
     }
 
     static String historySummary(State state, LocalDate end) {
@@ -198,7 +207,7 @@ final class CoachTask {
     static CoachTask pending(State s, long permission) {
         return pending(s, permission, null);
     }
-    private static CoachTask pending(State s, long permission, String runId) {
+    static CoachTask pending(State s, long permission, String runId) {
         CoachTask latest = null;
         for (Local l : s.local) if ("coachTask".equals(l.kind) && l.expiresAt > System.currentTimeMillis()
                 && (runId == null || runId.equals(l.id))) {
@@ -230,6 +239,7 @@ final class CoachTask {
         receipt.id = id;
         receipt.day = day;
         receipt.payload = applied.id;
+        receipt.revision = System.currentTimeMillis();
         s.local.add(receipt);
         feedback(s, true);
     }

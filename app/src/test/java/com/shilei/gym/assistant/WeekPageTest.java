@@ -56,6 +56,39 @@ public class WeekPageTest {
         fail(description);
     }
 
+    @Test public void unifiedCoachReopensByMondayFromAnotherRootWithoutDuplicateThread() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            await(()->gym.state().getValue()!=null,"state");
+            root=activity.getWindow().getDecorView();
+            var host=(NavHostFragment)activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            var nav=host.getNavController();
+            String monday=java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY)).toString();
+            var caller=host.getChildFragmentManager().getPrimaryNavigationFragment();
+            com.shilei.gym.Hub.coach(caller,"week",monday,null);
+            await(()->org.robolectric.shadows.ShadowDialog.getLatestDialog()!=null,"question");
+            var sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            await(()->find(sheet.getWindow().getDecorView(),"增肌")!=null,"goal");
+            find(sheet.getWindow().getDecorView(),"增肌").performClick();
+            await(()->find(root,"增肌")!=null,"saved answer");
+            var sessions=new WeekSessions(db,java.time.Clock.systemDefaultZone(),()->-1);
+            State s=gym.state().getValue();
+            String id=sessions.list(s.dataset).get(0).id();
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss();
+            nav.navigate(R.id.week);
+            await(()->host.getChildFragmentManager().getPrimaryNavigationFragment() instanceof com.shilei.gym.ui.WeekFragment,"calendar");
+            com.shilei.gym.Hub.coach(host.getChildFragmentManager().getPrimaryNavigationFragment(),"week",monday,null);
+            await(()->find(root,"增肌")!=null,"same answer");
+            assertEquals(1,sessions.list(s.dataset).size());
+            assertEquals("增肌",sessions.open(s.dataset,id).survey().value(com.shilei.gym.agent.WeekSurvey.Key.GOAL));
+            assertEquals(0,new GymRepository(db).read().version);
+            assertFalse(WeekSessions.isRunning());
+            assertEquals("four",CoachFragment.intent("复盘最近四周"));
+            assertNull(CoachFragment.intent("不确定该怎么做"));
+        }
+    }
+
     @Test public void offlineQuestionnaireRotatesReopensAndEditsWithoutCreatingPlans() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();

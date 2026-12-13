@@ -61,6 +61,11 @@ public final class WeekViewModel extends AndroidViewModel {
             else open(id);
         }
     }
+    void target(String dataset,String id) {
+        saved.set("dataset",dataset);
+        saved.set("session",id);
+    }
+    void reject(View v) { submit(v, () -> sessions.reject(v),false); }
     void remember(View current) {
         saved.set("dataset", current == null ? null : current.dataset());
         saved.set("session", current == null ? null : current.id());

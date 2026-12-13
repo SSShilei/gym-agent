@@ -16,7 +16,8 @@ import java.util.stream.Collectors;
 final class WeekPlanner {
     static final class Draft {
         String id = Models.id(), parentId, runId, zone, monday, commitId = Models.id();
-        long version, consent, preview, expires, answers;
+        long version, consent, preview, expires, answers, appliedAt;
+        String receipt;
         Plan[] plans = new Plan[7]; // null is rest for selected days, otherwise display the original
         Set<Integer> selected = new TreeSet<>();
         Map<Integer,Integer> minutes = new TreeMap<>();
