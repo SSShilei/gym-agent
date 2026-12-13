@@ -55,7 +55,7 @@ public final class AgentRunner<T> {
         public String binding, configuration, route;
         public long startedAt, deadline;
         public int requests, calls, rounds, completedRounds, compactions, sequence, unknownUsage;
-        public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens;
+        public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens, cacheSamples;
         public boolean retried, corrected, correctionPending;
         public List<String> summaries = new ArrayList<>();
         public Set<String> usedCallIds = new HashSet<>();
@@ -264,8 +264,11 @@ public final class AgentRunner<T> {
         state.unknownUsage--;
         state.promptTokens += u.prompt;
         state.completionTokens += u.output;
-        if (u.hit != null) state.cacheHitTokens += u.hit;
-        if (u.miss != null) state.cacheMissTokens += u.miss;
+        if (u.hit != null && u.miss != null && u.hit >= 0 && u.miss >= 0) {
+            state.cacheSamples++;
+            state.cacheHitTokens += u.hit;
+            state.cacheMissTokens += u.miss;
+        }
         emit("usage", "实际输入 " + u.prompt + " · 输出 " + u.output + " · 缓存命中 "
                 + (u.hit == null ? "未知" : u.hit) + " · 未命中 " + (u.miss == null ? "未知" : u.miss));
     }

@@ -14,6 +14,7 @@ import java.util.concurrent.*;
 
 /** Routes only explicit UI intents. Reading this model never opens a network connection. */
 public final class ChatViewModel extends AndroidViewModel {
+    static final int WINDOW = 12;
     record Item(String id, long revision, boolean daily, String title, String detail, long updated, boolean pending) {}
     record Page(String dataset, String mode, String id, String day, String workout,
                 DailyThreads.Card card, List<Item> rows, String message) {}
@@ -61,6 +62,7 @@ public final class ChatViewModel extends AndroidViewModel {
         remember(id == null ? "home" : "daily",id,null,null);
         page.setValue(new Page(source.dataset,"chat",id,null,null,previous,List.of(),""));
     }
+    int visibleTurns=WINDOW;
     void answered(DailyThreads.Card card) {
         ticket++;
         switching=false;
@@ -71,6 +73,12 @@ public final class ChatViewModel extends AndroidViewModel {
         questions.remove(card.id());
         question = null;
         remember("daily",card.id(),null,null);
+        if(current!=null && current.card!=null && current.card.id().equals(card.id()))visibleTurns++;
+        if (card.turns().size() > visibleTurns + 1) {
+            int end = card.turns().size();
+            card = new DailyThreads.Card(card.id(),card.revision(),card.header(),card.body(),card.bytes(),
+                    List.copyOf(card.turns().subList(end-visibleTurns-1,end)));
+        }
         page.setValue(new Page(source.dataset,"daily",card.id(),null,null,card,List.of(),""));
     }
     private long lastGrant = Long.MIN_VALUE;
@@ -155,26 +163,106 @@ public final class ChatViewModel extends AndroidViewModel {
     void request(Bundle args, String original) {
         if (source == null) { pending = new Bundle(args); return; }
         switching=true;
+        visibleTurns=WINDOW;
         anonymousDraft="";
         question = null;
         command = original;
         submit(s -> resolve(s, args));
     }
-    LiveData<Page> history() {
-        MutableLiveData<Page> response=new MutableLiveData<>();
-        if(source==null)return response;
-        var owner=source;
-        worker.execute(()->{
-            try {
-                State current=repository.read();
-                if(!current.dataset.equals(owner.dataset))throw new IllegalStateException();
-                response.postValue(resolve(current,route("history",null)));
-            } catch(RuntimeException changed) {
-                response.postValue(new Page(owner.dataset,"history",null,null,null,null,List.of(),
-                        "会话已变化，请重新打开历史。"));
-            }
+    /** Page identity and ticket guard both queued work and completed reads awaiting the main loop. */
+    private <T> LiveData<T> readFor(Page owner,java.util.function.Supplier<T> read) {
+        return readFor(owner,read,null);
+    }
+    private <T> LiveData<T> readFor(Page owner,java.util.function.Supplier<T> read,T unavailable) {
+        MutableLiveData<T> result = new MutableLiveData<>();
+        if (!ownsInput(owner)) {
+            result.setValue(unavailable);
+            return result;
+        }
+        int current = ticket;
+        worker.execute(() -> {
+            T value;
+            try { value = current == ticket ? read.get() : null; }
+            catch (RuntimeException changed) { value = null; }
+            T latest = value;
+            main.post(() -> result.setValue(latest != null && current == ticket && ownsInput(owner) ? latest : unavailable));
         });
-        return response;
+        return result;
+    }
+
+    LiveData<String> usage() {
+        Page owner = page.getValue();
+        return readFor(owner,() -> {
+            State state = repository.read();
+            return state.dataset.equals(owner.dataset) ? DialogueStats.describe(state) : null;
+        },"当前用量不可用");
+    }
+
+    /** The displayed window is never the model input. Rebuild from complete authorized source turns. */
+    LiveData<CoachTask> prepare(Page owner,String text) {
+        long permission = grant();
+        State expected = source;
+        return readFor(owner,() -> {
+            if (permission < 0 || grant() != permission) return null;
+            State state = repository.read();
+            if (!owner.dataset.equals(state.dataset) || expected.version != state.version) return null;
+            DailyThreads.Card previous = null;
+            if (owner.card != null) {
+                if (!owner.card.id().equals(owner.id)) return null;
+                previous = daily.read(state,owner.id,permission);
+                if (previous.revision() != owner.card.revision()) return null;
+            }
+            CoachTask task = CoachTask.ask(state,permission,text,previous,vault.model());
+            if (owner.card != null) {
+                var latest = db.dao().readThreadRow(state.dataset,owner.id);
+                if (latest.size() != 1 || latest.get(0).sequence != owner.card.revision()) return null;
+            }
+            return permission == grant() && repository.current(state) ? task : null;
+        });
+    }
+
+    /** Ascending result. The oldest row is a sentinel only when the result exceeds WINDOW. */
+    LiveData<List<DailyThreads.Turn>> older(Page owner,int loaded) {
+        long permission = grant();
+        return readFor(owner,() -> db.runInTransaction(() -> {
+            if (loaded < 0 || owner.card == null || !owner.card.id().equals(owner.id)
+                    || permission != grant() || !db.dao().owns(owner.dataset)) return null;
+            var rows = db.dao().readThreadRow(owner.dataset,owner.id);
+            if (rows.size() != 1 || rows.get(0).sequence != owner.card.revision()) return null;
+            var h = DailyThreads.decode(rows.get(0));
+            if (!"chat".equals(h.taskKind) || h.consent != permission) return null;
+            return turns(owner.dataset,owner.id,loaded);
+        }));
+    }
+
+    private List<DailyThreads.Turn> turns(String dataset,String id,int loaded) {
+        var rows = db.dao().recentTurns(dataset,id,loaded,WINDOW+1);
+        List<DailyThreads.Turn> values = new ArrayList<>(rows.size());
+        for (int i=rows.size()-1;i>=0;i--)
+            values.add(CoachTask.JSON.fromJson(rows.get(i).payload,DailyThreads.Turn.class));
+        return List.copyOf(values);
+    }
+    private DailyThreads.Card detail(State state,String id,long permission) {
+        return db.runInTransaction(() -> {
+            var rows = db.dao().readThreadRow(state.dataset,id);
+            if (rows.size()!=1) throw new IllegalStateException("会话已删除");
+            var row = rows.get(0);
+            var h = DailyThreads.decode(row);
+            if (!"chat".equals(h.taskKind)) return daily.read(state,id,permission);
+            DailyThreads.status(state,id,permission,h);
+            boolean authorized = h.consent == permission;
+            List<DailyThreads.Turn> recent = authorized ? turns(state.dataset,id,0) : List.of();
+            // Transcript cards do not display storage size. Avoid scanning every old body just to sum it.
+            return new DailyThreads.Card(id,row.sequence,h,"",-1,recent);
+        });
+    }
+    LiveData<Page> history() {
+        if (source == null) return new MutableLiveData<>();
+        String dataset = source.dataset;
+        return readFor(page.getValue(),() -> {
+            State state = repository.read();
+            return state.dataset.equals(dataset) ? resolve(state,route("history",null)) : null;
+        },new Page(dataset,"history",null,null,null,null,List.of(),"会话已变化，请重新打开历史。"));
     }
     void revisitWeek(String id,String monday) {
         Page last=page.getValue();
@@ -239,24 +327,50 @@ public final class ChatViewModel extends AndroidViewModel {
         });
     }
     private List<Item> rows(State s) {
+        long permission = grant();
+        return db.runInTransaction(() -> {
+            if (!db.dao().owns(s.dataset)) throw new IllegalStateException("数据集已变化");
+            List<Item> result = summaries(s,permission);
+            if (permission != grant()) throw new IllegalStateException("授权已变化");
+            return result;
+        });
+    }
+    private List<Item> summaries(State s,long permission) {
         List<Item> rows = new ArrayList<>();
-        for (var r : weeks.list(s.dataset)) {
-            var h = r.header();
-            rows.add(new Item(r.id(), r.revision(), false, h.title,
-                    (h.archived ? "归档 · " : "") + h.status + " · "
-                            + (h.monday == null ? "尚未选周" : h.monday + " 起")
-                            + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"), h.updated,!h.archived && "待确认".equals(h.status)));
-        }
-        for (var r : new ConversationStore(db).list(s.dataset)) if (DailyThreads.daily(r)) {
-            var card = daily.read(s, r.id, grant());
-            var h = card.header();
-            String title=h.title;
-            if ("训练问答".equals(title) && !card.turns().isEmpty()) {
-                String text=card.turns().get(0).question();
-                title+=" · "+(text.codePointCount(0,text.length())>18
-                        ? text.substring(0,text.offsetByCodePoints(0,18))+"…":text);
+        List<String> needsTitle = new ArrayList<>();
+        var threads = new ConversationStore(db).list(s.dataset);
+        Map<String,DailyThreads.Header> dailyHeaders = new LinkedHashMap<>();
+        for (var r : threads) {
+            if (DailyThreads.daily(r)) {
+                var h = DailyThreads.decode(r);
+                DailyThreads.status(s,r.id,permission,h);
+                dailyHeaders.put(r.id,h);
+                if ("chat".equals(h.taskKind) && "训练问答".equals(h.title) && h.consent == permission)
+                    needsTitle.add(r.id);
+            } else {
+                var h = CoachTask.JSON.fromJson(r.payload,WeekSessions.Header.class);
+                rows.add(new Item(r.id,r.sequence,false,h.title,
+                        (h.archived ? "归档 · " : "") + h.status + " · "
+                                + (h.monday == null ? "尚未选周" : h.monday + " 起")
+                                + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"),
+                        h.updated,!h.archived && "待确认".equals(h.status)));
             }
-            rows.add(new Item(r.id, r.sequence, true, title,
+        }
+        // Keep bind counts below the SQLite limit. Named, unauthorized and non-chat
+        // conversations need no message body to display their header.
+        for (int start=0;start<needsTitle.size();start+=400) {
+            var ids = needsTitle.subList(start,Math.min(start+400,needsTitle.size()));
+            for (var first : db.dao().firstTurns(s.dataset,ids)) {
+                if (first.payload == null) continue;
+                String text = CoachTask.JSON.fromJson(first.payload,DailyThreads.Turn.class).question();
+                dailyHeaders.get(first.sessionId).title += " · " + (text.codePointCount(0,text.length())>18
+                        ? text.substring(0,text.offsetByCodePoints(0,18))+"…" : text);
+            }
+        }
+        for (var r : threads) {
+            var h = dailyHeaders.get(r.id);
+            if (h == null) continue;
+            rows.add(new Item(r.id, r.sequence, true, h.title,
                     (h.archived ? "归档 · " : "") + h.status + " · " + h.day, h.updated,!h.archived && "待确认".equals(h.status)));
         }
         rows.sort(Comparator.comparingLong(Item::updated).reversed());
@@ -317,7 +431,7 @@ public final class ChatViewModel extends AndroidViewModel {
         } else if ("newWeek".equals(kind)) {
             return newWeek(s,day);
         }
-        DailyThreads.Card card = "daily".equals(kind) ? daily.read(s,id,grant()) : null;
+        DailyThreads.Card card = "daily".equals(kind) ? detail(s,id,grant()) : null;
         return new Page(s.dataset,kind,id,day,args.getString("workoutId"),card,List.of(),"");
     }
     static List<WeekSessions.Summary> candidates(List<WeekSessions.Summary> entries, String monday) {

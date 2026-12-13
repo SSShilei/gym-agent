@@ -1,5 +1,19 @@
 # V2 需求追踪
 
+## 0.2.4 连续追问
+
+[验收条件](proposals/GYM_AGENT_V24_COACH_MEMORY_DESIGN.md) · [本轮验证结果和边界](COACH_024.md)
+
+| 编号 | 实现 | 回归用例 |
+|---|---|---|
+| M01、M02、M04、M07 | DialogueMemory、CoachTask、DeepSeek | CoachTaskTest 的十轮、选项、更正、失效、压缩与预算用例，CoachTest 的请求前缀 |
+| M03、M05 | WeekFollowUp、WeekTopic、WeekSurveyReply、WeekDraftEdit | WeekFollowUpTest、WeekSurveyReplyTest、WeekPageTest、WeekProtocolTest |
+| M06 | Discussion、CoachFragment | DiscussionTest、CoachDeviceTest.followUpUsesLocalReviewAndCanBeClosed |
+| M08、M09、M13 | DailyThreads、ConversationStore、Contract、AgentRunner | ChatPagingTest、CoachTaskTest、CoachTest、WeekSessionsTest、Upgrade22Test |
+| M10 | CoachMemory、BackupCodec、WeekPlanner | CoachMemoryTest、WeekProtocolTest |
+| M11 | RunMetrics、DialogueStats | DialogueStatsTest、CoachTest |
+| M12 | GymDao、ChatViewModel、CoachFragment | ChatPagingTest、WeekPageTest、CoachDeviceTest |
+
 对照[正式设计](TRAINING_AGENT_DESIGN_V2.md)。下列源文件以 app/src/main/java/com/shilei/gym 为根，类名对应同名 Java 文件。纯 Java 问卷和运行器在 agent-core。测试按类名可在 test、sharedTest、androidTest 定位。通过仅表示所列测试已通过，实机范围与缺口以[执行报告](V2_TEST_REPORT.md)为准。
 
 |编号|实现及核对点|验证证据|状态|

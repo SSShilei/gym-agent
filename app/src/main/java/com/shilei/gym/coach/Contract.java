@@ -24,6 +24,9 @@ final class Contract implements Tools {
     }
     boolean review() { return in.review; }
     boolean dialogue() { return Boolean.TRUE.equals(in.dialogue); }
+    List<Coach.DialogueTurn> dialogueHistory() { return in.dialogueHistory; }
+    String dialogueSummary() { return in.dialogueSummary; }
+    String dialogueQuestion() { return in.instruction; }
     Coach.Result decode(String content) {
         if (!in.review) return drafts.decode(parse(content));
         Coach.Result answer = new Coach.Result();
@@ -157,19 +160,19 @@ final class Contract implements Tools {
     }
     @Override public Evidence read(Call c) {
         validate(c);
+        check(ports.valid());
         JsonObject args = parse(c.arguments());
         switch (c.name()) {
             case "get_day_plan": {
                 JsonArray entries = plan();
-                String summary = "已读取目标日计划，动作数 " + entries.size();
-                return new Evidence(entries.toString(), summary, summary);
+                return new Evidence(entries.toString(), planRefs(entries),"已读取目标日计划，动作数 " + entries.size());
             }
             case "get_recent_training": {
                 String id = text(args, "exerciseId", 80);
                 int days = number(args, "days", 1, 90);
                 String result = bounded(ports.recent(id, days), 1800);
                 String label = "已查 " + allowed.get(id).name + " 近 " + days + " 天";
-                return new Evidence(result, id + "/" + days + "d " + result, label);
+                return new Evidence(result,recentSummary(id,days,result),label);
             }
             case "get_body_summary": {
                 String result = bounded(ports.weight(), 120);
@@ -197,6 +200,51 @@ final class Contract implements Tools {
                 return new Evidence(result, result, result);
             }
             default: throw new Invalid();
+        }
+    }
+    /** currentPlan carries the validated per-set values. Bind each reference to its actual row. */
+    private String planRefs(JsonArray entries) {
+        StringJoiner refs=new StringJoiner("，","目标日 "+in.day+" · 对照 currentPlan [","]");
+        for (JsonElement item:entries) {
+            var entry=item.getAsJsonObject();
+            refs.add(entry.get("entryId").getAsString()+"="+entry.get("exerciseId").getAsString()
+                    +"×"+entry.getAsJsonArray("sets").size()+"组");
+        }
+        return refs.toString();
+    }
+    private String recentSummary(String exercise,int days,String samples) {
+        Exercise x=allowed.get(exercise);
+        check(x!=null && days>=1 && days<=90);
+        StringJoiner facts=new StringJoiner(" ");
+        var tokens=java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}|\\d+场|\\d+(?:次|秒| reps)(?:×\\d+g)?")
+                .matcher(samples);
+        while (tokens.find()) facts.add(tokens.group());
+        return exercise+"/"+days+"d "+x.load+" "+(facts.length()==0 ? "无有效样本" : facts.toString());
+    }
+    /** The runner still enforces the original binding, deadline, route and spend. Missing plan
+     * references in older checkpoints can be reconstructed from the same authorized projection. */
+    void recover(Checkpoint saved) {
+        check(in.react && !in.review && ports.valid() && saved.summaries!=null);
+        for (int i=0;i<saved.summaries.size();i++) {
+            String text=saved.summaries.get(i);
+            check(text!=null && text.length()<=8192);
+            if (text.startsWith("已读取目标日计划，动作数 ") || text.startsWith("目标日 ")) {
+                JsonArray rows=plan();
+                String current=planRefs(rows);
+                check(text.equals(current) || text.equals("已读取目标日计划，动作数 "+rows.size()));
+                saved.summaries.set(i,current);
+            } else if (text.startsWith("匹配动作 [") && text.endsWith("]")) {
+                String ids=text.substring("匹配动作 [".length(),text.length()-1);
+                if (!ids.isEmpty()) for(String id:ids.split(", ")) check(allowed.containsKey(id));
+            } else if (text.startsWith("授权最近体重 ")) {
+                check(in.allowWeight && text.equals("授权最近体重 "+bounded(ports.weight(),120)));
+            } else if (text.matches("本地校验通过，预计 [0-9]+ 秒") || text.equals("草案校验未通过，检查动作、计量和时间限制")) {
+                // A validation result is never a reusable draft.
+            } else {
+                var ref=java.util.regex.Pattern.compile("([A-Za-z0-9_-]{1,80})/(\\d{1,2})d (.+)").matcher(text);
+                check(ref.matches());
+                saved.summaries.set(i,recentSummary(ref.group(1),Integer.parseInt(ref.group(2)),ref.group(3)));
+            }
         }
     }
     private static String bounded(String value, int max) {

@@ -125,6 +125,9 @@ public class CoachDeviceTest {
         });
     }
     private static WeekSessions.View draft(GymDatabase db,State s,String monday) {
+        return draft(db,s,monday,false);
+    }
+    private static WeekSessions.View draft(GymDatabase db,State s,String monday,boolean repeat) {
         var clock=Clock.systemDefaultZone();
         var service=new WeekSessions(db,clock,()->-1L);
         var v=service.create(s);
@@ -132,6 +135,7 @@ public class CoachDeviceTest {
         days.days.addAll(List.of(0,2,4));
         Answer equipment=new Answer(EQUIPMENT);
         equipment.items.add("徒手");
+        if(repeat)equipment.items.add("哑铃");
         for(Answer answer:List.of(new Answer(WEEK,monday),new Answer(GOAL,"增肌"),
                 new Answer(EXPERIENCE,"规律训练"),days,new Answer(DURATION,"45"),equipment,
                 new Answer(STYLE,"全身"),new Answer(EXCLUSIONS))) {
@@ -140,10 +144,11 @@ public class CoachDeviceTest {
         var planner=new WeekPlanner(s,v.survey(),clock);
         var d=planner.blank(v.header().answers,v.header().zone);
         d.selected.clear();
-        for(int i : new int[]{0,2}){
+        for(int i : repeat ? new int[]{2,4} : new int[]{0,2}){
             d.selected.add(i);
             d.plans[i]=planner.newPlan(i);
             d.plans[i].entries.add(planner.entry(i,"push-up",3,8,10,60,null));
+            if(repeat)d.plans[i].entries.add(planner.entry(i,"push-up",3,8,10,60,null));
         }
         planner.validate(d);
         return service.preview(v,d,"本机预览，尚未写入计划",null,()->true);
@@ -261,8 +266,7 @@ public class CoachDeviceTest {
             // UI fixture in a private in-memory DB. No key, provider, permission changes or model calls.
             var threads=new DailyThreads(db);
             CoachTask task=CoachTask.create(seed,-1,question,true,false,false,0,List.of());
-            task.threadId=task.id;
-            task.dialogueContext="";
+            task.prepareDialogue(null,"deepseek-flash");
             threads.begin(seed,task,()->true);
             scenario.onActivity(a->new ViewModelProvider(a).get(CoachViewModel.class).screen.setValue(
                     new CoachViewModel.Screen(null,true,"可以从动作","")));
@@ -375,6 +379,44 @@ public class CoachDeviceTest {
         });
     }
 
+    private void submitText(String question) {
+        scenario.onActivity(a->{
+            EditText input=a.findViewById(R.id.coach22_input);
+            input.setText(question);
+            assertTrue(a.findViewById(R.id.coach22_send).performClick());
+        });
+    }
+    @Test public void followWeeklyDraftAcrossTwoDates() throws Exception {
+        withCoach(false,(db,repo,seed)->{
+            String monday=LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)).toString();
+            var candidate=draft(db,seed,monday,true);
+            scenario.onActivity(a->Hub.coach(root(a),"week",monday,candidate.id(),null,candidate.draft().id));
+            view("一键导入",false,false);
+            submitText("周三只有30分钟");
+            view("修改预览 · 仅调整草案",false,false);
+            submitText("把第二个动作换成哑铃");
+            view("候选 1 · ",false,false);
+            capture("coach-week-options");
+            submitText("就第一个");
+            view("更新草案",false,false);
+            submitText("周五也一样");
+            view("正在讨论 · 周五",false,false);
+            capture("coach-week-repeat");
+            assertTrue(repo.read().plans.isEmpty());
+            view("更新草案",false,true);
+            waitUntil("保存双日修改",a->{
+                var d=week(a).current().draft();
+                if(d.preview!=candidate.draft().preview+1)return false;
+                for(int i:new int[]{2,4}) {
+                    assertEquals("push-up",d.plans[i].entries.get(0).exerciseId);
+                    assertEquals("哑铃",d.plans[i].entries.get(1).equipment);
+                }
+                return true;
+            });
+            assertTrue(repo.read().plans.isEmpty());
+        });
+    }
+
     @Test public void reviseDraftBeforeImport() throws Exception {
         withCoach(false,(db,repo,seed)->{
             String monday=LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)).toString();
@@ -459,6 +501,28 @@ public class CoachDeviceTest {
             assertTrue(saved.plan(today).entries.get(0).sets.stream().filter(r->!r.warmup)
                     .allMatch(r->r.grams==60000 && r.restSeconds==120));
             assertFalse(saved.local.stream().anyMatch(l->com.shilei.gym.training.LocalChanges.KIND.equals(l.kind)));
+        });
+    }
+
+    @Test public void followUpUsesLocalReviewAndCanBeClosed() throws Exception {
+        withCoach(true,(db,repo,seed)->{
+            view("上次练得如何？",false,true);
+            view("正在讨论 · ",false,false);
+            scenario.onActivity(a->{
+                EditText input=a.findViewById(R.id.coach22_input);
+                input.setText("那下次呢？");
+                input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+            });
+            view("仅本机 · 1 场有效训练",false,false);
+            capture("coach-discussion");
+            view("×",false,true);
+            scenario.onActivity(a->{
+                EditText input=a.findViewById(R.id.coach22_input);
+                input.setText("那下次呢？");
+                a.findViewById(R.id.coach22_send).performClick();
+            });
+            view("本地模式 · 消息未发送",false,false);
+            assertTrue(new ConversationStore(db).list(seed.dataset).isEmpty());
         });
     }
 

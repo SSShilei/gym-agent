@@ -12,14 +12,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Single-use background operation. Ports provide read-only evidence scoped to this request. */
 public final class Coach {
+    public static final int DIALOGUE_QUESTION_CHARS = 1000;
+    public record DialogueTurn(String question, String answer) {}
+
     public static final class Input {
         public String taskId, dataset, day, zone, version, instruction = "", context = "", checkpoint;
         public boolean review, react, allowWeight;
         // Absent for existing tasks, keeping their checkpoint fingerprints stable.
         public Boolean dialogue;
+        public List<DialogueTurn> dialogueHistory;
+        public String dialogueSummary;
         public List<Exercise> exercises = new ArrayList<>();
         public List<Preference> preferences = new ArrayList<>();
         public Plan plan;
+    }
+    public static int estimateDialogue(String model, String question, String summary, List<DialogueTurn> history) {
+        Input probe = new Input();
+        probe.dialogue = probe.review = true;
+        probe.instruction = question;
+        probe.dialogueSummary = summary;
+        probe.dialogueHistory = history;
+        return new DeepSeek("",model,new Contract(probe,null))
+                .estimate(new Request(List.of(),List.of(),false,false,1,0));
     }
     public interface Ports {
         boolean valid();
@@ -35,7 +49,7 @@ public final class Coach {
         public Plan plan;
         public int seconds;
         public List<Preference> candidates = new ArrayList<>();
-        public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens, unknownUsage;
+        public int promptTokens, completionTokens, cacheHitTokens, cacheMissTokens, unknownUsage, cacheSamples;
         public int requests, toolCalls, compactions;
     }
     private final String key, model;
@@ -78,8 +92,16 @@ public final class Coach {
             if (Boolean.TRUE.equals(in.dialogue)) {
                 check(in.review && !in.react && !in.allowWeight && in.checkpoint == null
                         && in.exercises.isEmpty() && in.preferences.isEmpty() && in.plan == null
-                        && in.instruction != null && !in.instruction.isBlank() && in.instruction.length() <= 160
-                        && in.context != null && in.context.length() <= 1800);
+                        && in.instruction != null && !in.instruction.isBlank()
+                        && in.instruction.length() <= DIALOGUE_QUESTION_CHARS
+                        && in.dialogueHistory != null && in.context.isEmpty());
+                for (DialogueTurn turn : in.dialogueHistory) {
+                    check(turn != null && turn.question() != null && !turn.question().isBlank()
+                            && turn.question().length() <= DIALOGUE_QUESTION_CHARS
+                            && turn.answer() != null && !turn.answer().isBlank());
+                }
+                if (estimateDialogue(model,in.instruction,in.dialogueSummary,in.dialogueHistory)>Limits.SINGLE.input())
+                    throw new IllegalStateException("问答超过输入预算，请缩小问题范围或新建会话");
             } else if (in.review && (in.context == null || in.context.trim().isEmpty()))
                 throw new IllegalStateException("没有可复盘的训练");
             if (!in.review && in.exercises.isEmpty()) throw new IllegalStateException("请先选择可用动作");
@@ -95,7 +117,12 @@ public final class Coach {
             RoutingPolicy.Task task = in.review ? RoutingPolicy.Task.REVIEW : in.react
                     ? RoutingPolicy.Task.ALTERNATIVE_HISTORY : RoutingPolicy.Task.PLANNING;
             RoutingPolicy.Rule rule = checkpoint == null ? routing.select(task) : routing.resolve(task, checkpoint.route);
-            AgentRunner<Result> runner = new AgentRunner<>(in.taskId, fingerprint(in, model + "/" + rule.version()),
+            String binding=fingerprint(in,model+"/"+rule.version());
+            if (checkpoint!=null) {
+                check(binding.equals(checkpoint.binding) && checkpoint.deadline>CLOCK.now());
+                contract.recover(checkpoint);
+            }
+            AgentRunner<Result> runner = new AgentRunner<>(in.taskId, binding,
                     rule.limits(),
                     injected == null ? wire : injected, contract, CLOCK,
                     state -> {
@@ -113,6 +140,7 @@ public final class Coach {
             result.compactions = stats.compactions;
             result.promptTokens = stats.promptTokens;
             result.completionTokens = stats.completionTokens;
+            result.cacheSamples = stats.cacheSamples;
             result.cacheHitTokens = stats.cacheHitTokens;
             result.cacheMissTokens = stats.cacheMissTokens;
             result.unknownUsage = stats.unknownUsage;

@@ -106,10 +106,13 @@ public final class CloudFragment extends ToolsFragment {
     }
 
     public static String describe(Preference p) {
+        if(p.key.startsWith("exclude/"))return "教练排课排除 · "+State.require(
+                com.shilei.gym.training.Training.exercises(new State()),p.value).name;
         int i = java.util.Arrays.asList(SCOPES).indexOf(p.scope);
         return LABELS[Math.max(i, 0)] + " · " + switch (p.key) {
             case "goal" -> "目标 " + p.value;
             case "venue" -> "常用场地";
+            case "equipment" -> "优先使用 " + p.value;
             default -> "最多 " + p.value + " 分钟";
         };
     }

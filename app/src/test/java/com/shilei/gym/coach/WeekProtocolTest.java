@@ -29,6 +29,17 @@ public class WeekProtocolTest {
             assertThrows(AgentRunner.Invalid.class, () -> parseWeek(in, bad));
     }
 
+    @Test public void exclusionsApplyOnlyOnTheirTargetDay() {
+        Day unrestricted=new Day(30,Set.of("徒手"),null);
+        Day excluded=new Day(30,Set.of("徒手"),null,Set.of("e01"));
+        Input weekday=new Input("增肌","刚开始","全身",1,0,Set.of(0),
+                Map.of(0,excluded,6,unrestricted),in.choices(),null);
+        assertThrows(AgentRunner.Invalid.class,()->parseWeek(weekday,RESPONSE));
+        Input weekend=new Input("增肌","刚开始","全身",1,0,Set.of(0),
+                Map.of(0,unrestricted,6,excluded),in.choices(),null);
+        assertEquals(3,parseWeek(weekend,RESPONSE).get(0).get(0).sets());
+    }
+
     @Test public void splitMustStartWithTheAssignedGroup() {
         Input shoulder = new Input("增肌", "刚开始", "胸、背、肩、腿分日", 1, 0,
                 Set.of(0), Map.of(0, new Day(30, Set.of("徒手"), "肩部"),

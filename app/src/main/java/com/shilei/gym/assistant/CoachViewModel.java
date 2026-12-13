@@ -87,8 +87,12 @@ public final class CoachViewModel extends AndroidViewModel {
     private void run(int ticket, State s, CoachTask task) {
         StringBuilder answer = new StringBuilder(), log = new StringBuilder();
         long started = android.os.SystemClock.elapsedRealtime();
-        RunMetrics stats = new RunMetrics(task.review ? RunMetrics.Operation.REVIEW :
+        RunMetrics stats = new RunMetrics(task.threadId!=null ? RunMetrics.Operation.DIALOGUE : task.review ? RunMetrics.Operation.REVIEW :
                 task.react ? RunMetrics.Operation.REACT : RunMetrics.Operation.PLAN);
+        stats.round=task.dialogueRound;
+        stats.before=task.dialogueBefore;
+        stats.after=task.dialogueAfter;
+        stats.compressed=task.dialogueCompressed;
         stats.resumed = task.checkpoint != null;
         if (!stats.resumed) task.deadline = System.currentTimeMillis() + 45000;
         try {
@@ -136,6 +140,8 @@ public final class CoachViewModel extends AndroidViewModel {
                 @Override public void event(String type, String text) {
                     if (!valid()) return;
                     if ("answer.delta".equals(type)) {
+                        if(stats.firstMillis<0 && !text.isEmpty())
+                            stats.firstMillis=android.os.SystemClock.elapsedRealtime()-started;
                         if (task.review) answer.append(text);
                     } else log.append(text).append('\n');
                     post(ticket, new Screen(null, true, answer.length() > 0 ? answer.toString() : "正在处理…", log.toString()));
@@ -156,6 +162,7 @@ public final class CoachViewModel extends AndroidViewModel {
             daily.finish(s, task, allowed);
             post(ticket, new Screen(task, false, "", log.toString()));
         } catch (Exception e) {
+            stats.outcome=RunMetrics.Outcome.FAILED;
             clear(s, task.id);
             String reason = e instanceof IllegalStateException && e.getMessage() != null
                     && e.getMessage().matches("[\\p{IsHan}].{0,90}")

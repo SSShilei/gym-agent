@@ -20,6 +20,7 @@ public class DraftInstructionTest {
         Entry second=add("俯卧撑");
         assertThrows(IllegalArgumentException.class,()->DraftInstruction.parse(plan,"俯卧撑改成4组"));
         assertEquals(new DraftInstruction(second.id,null,8,null),DraftInstruction.parse(plan,"第2项改为8次"));
+        assertEquals(new DraftInstruction(second.id,null,8,null),DraftInstruction.parse(plan,"第二个动作改为8次"));
         assertThrows(IllegalArgumentException.class,()->DraftInstruction.parse(plan,"第3项改为8次"));
         assertTrue(second.sets.isEmpty());
     }

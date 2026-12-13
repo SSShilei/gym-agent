@@ -3,6 +3,7 @@ package com.shilei.gym.assistant;
 import com.shilei.gym.training.PlanFill;
 import com.google.gson.Gson;
 import com.shilei.gym.coach.Coach;
+import com.shilei.gym.agent.DialogueMemory;
 import com.shilei.gym.data.*;
 import com.shilei.gym.training.Training;
 import static com.shilei.gym.data.Models.*;
@@ -20,24 +21,85 @@ final class CoachTask {
     boolean review, react, weight, fourWeeks;
     List<String> excluded = new ArrayList<>();
     Coach.Result result;
-    String threadId, dialogueContext;
+    String threadId;
+    List<Coach.DialogueTurn> dialogueHistory;
+    transient int dialogueBefore, dialogueAfter, dialogueRound;
+    transient boolean dialogueCompressed;
+    private transient DialogueMemory.Window dialogueWindow;
+    private transient String dialogueModel, originalQuestion;
+    private transient long originalRevision;
+    private transient String originalThread;
+    private transient long originalConsent;
     long threadRevision;
     transient DailyThreads.Card reply;
 
     static CoachTask ask(State s, long consent, String question, DailyThreads.Card previous) {
-        if (consent < 0 || question == null || question.isBlank() || question.length() > 160)
+        return ask(s,consent,question,previous,"deepseek-flash");
+    }
+    static CoachTask ask(State s, long consent, String question, DailyThreads.Card previous, String model) {
+        if (consent < 0 || question == null || question.isBlank() || question.length() > Coach.DIALOGUE_QUESTION_CHARS)
             throw new IllegalArgumentException("请核对问题与云端授权");
         CoachTask task = create(s, consent, question, true, false, false, 0, List.of());
-        task.threadId = previous == null ? task.id : previous.id();
-        task.dialogueContext = "";
+        task.prepareDialogue(previous,model);
+        return task;
+    }
+    void prepareDialogue(DailyThreads.Card previous,String model) {
+        if (dialogueWindow!=null || !review || goal.isBlank() || goal.length()>Coach.DIALOGUE_QUESTION_CHARS)
+            throw new IllegalStateException("请核对本轮问答");
+        threadId = previous == null ? id : previous.id();
         if (previous != null) {
             DailyThreads.Header h = previous.header();
             if (!"chat".equals(h.taskKind) || h.archived || h.consent != consent)
                 throw new IllegalStateException("会话已归档或授权变化，请另建会话");
-            task.threadRevision = previous.revision();
-            task.dialogueContext = DailyThreads.context(previous.turns());
+            threadRevision = previous.revision();
+            if (h.dataset!=null && !dataset.equals(h.dataset))
+                throw new IllegalStateException("数据集已变化，请重新打开会话");
         }
-        return task;
+        originalQuestion=goal;
+        originalRevision=threadRevision;
+        originalThread=threadId;
+        originalConsent=consent;
+        dialogueModel=model;
+        dialogueWindow=select(previous);
+        dialogueHistory=messages(dialogueWindow.recent());
+        dialogueBefore=dialogueWindow.before();
+        dialogueAfter=dialogueWindow.after();
+        dialogueRound=dialogueWindow.covered()+dialogueHistory.size()+1;
+        dialogueCompressed=dialogueWindow.compressed();
+    }
+
+    private static List<Coach.DialogueTurn> messages(List<DialogueMemory.Turn> history) {
+        List<Coach.DialogueTurn> result=new ArrayList<>(history.size());
+        for(var turn:history) result.add(new Coach.DialogueTurn(turn.question(),turn.answer()));
+        return Collections.unmodifiableList(result);
+    }
+    private DialogueMemory.Window select(DailyThreads.Card previous) {
+        List<DialogueMemory.Turn> turns=new ArrayList<>();
+        int covered=0;
+        if (previous!=null) {
+            if (previous.header().memoryFormat==DialogueMemory.FORMAT) covered=previous.header().covered;
+            for (var t:previous.turns()) turns.add(new DialogueMemory.Turn(t.question(),t.answer(),t.day(),t.zone()));
+        }
+        return DialogueMemory.select(turns,covered,goal,LocalDate.parse(day),zone,
+                (summary,recent)->Coach.estimateDialogue(dialogueModel,goal,summary,messages(recent)));
+    }
+    boolean matches(DailyThreads.Card current) {
+        return frozen() && dialogueWindow.equals(select(current));
+    }
+    boolean frozen() {
+        return dialogueWindow!=null && Objects.equals(originalQuestion,goal) && originalRevision==threadRevision
+                && Objects.equals(originalThread,threadId) && originalConsent==consent
+                && messages(dialogueWindow.recent()).equals(dialogueHistory);
+    }
+    int covered() {return dialogueWindow==null ? 0 : dialogueWindow.covered();}
+    String dialoguePreview() {
+        StringBuilder text=new StringBuilder("\n预计输入约 ").append(dialogueAfter).append(" token");
+        if (covered()>0) text.append("\n前 ").append(covered()).append(" 轮已在本机整理。");
+        if (!dialogueWindow.summary().isEmpty()) text.append("\n").append(dialogueWindow.summary());
+        if (!dialogueHistory.isEmpty()) text.append("\n近期完整问答 · ").append(dialogueHistory.size()).append(" 轮");
+        for (var turn:dialogueHistory)
+            text.append("\n用户：").append(turn.question()).append("\n教练：").append(turn.answer());
+        return text.toString();
     }
 
     static CoachTask create(State s, long consent, String goal, boolean review, boolean react,
@@ -66,6 +128,7 @@ final class CoachTask {
             while (time.find()) task.limit(time.group(1) == null ? 30 : Integer.parseInt(time.group(1)));
             for (Preference p : task.preferences(s))
                 if ("minutes".equals(p.key)) task.limit(Integer.parseInt(p.value));
+                else if(p.key.startsWith("exclude/") && !task.excluded.contains(p.value))task.excluded.add(p.value);
         }
         task.check(s, consent);
         return task;
@@ -123,7 +186,8 @@ final class CoachTask {
         in.checkpoint = checkpoint;
         if (threadId != null) {
             in.dialogue = true;
-            in.context = dialogueContext;
+            in.dialogueHistory = dialogueHistory;
+            in.dialogueSummary = dialogueWindow==null ? null : dialogueWindow.summary();
             return in;
         }
         if (review) {

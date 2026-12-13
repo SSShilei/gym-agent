@@ -82,7 +82,7 @@ public class CoachTest {
         in.dialogue=true;
         in.exercises.clear();
         in.instruction="现在能做三个";
-        in.context="用户：俯卧撑怎么练？\n教练：目前能做几个？\n";
+        in.dialogueHistory=List.of(new Coach.DialogueTurn("俯卧撑怎么练？","目前能做几个？"));
         var wire=new DeepSeek("offline","test",new Contract(in,host));
         int[] calls={0};
         Model fake=new Model(){
@@ -95,10 +95,13 @@ public class CoachTest {
                 assertEquals(1500,body.get("max_tokens").getAsInt());
                 assertTrue(body.get("stream").getAsBoolean());
                 var messages=body.getAsJsonArray("messages");
-                var context=parse(messages.get(1).getAsJsonObject().get("content").getAsString());
-                assertEquals(Set.of("day","instruction","evidence"),context.keySet());
-                assertEquals(in.instruction,context.get("instruction").getAsString());
-                assertEquals(in.context,context.get("evidence").getAsString());
+                assertEquals(4,messages.size());
+                assertMessage(messages,0,"system",null);
+                assertMessage(messages,1,"user","俯卧撑怎么练？");
+                assertMessage(messages,2,"assistant","目前能做几个？");
+                assertMessage(messages,3,"user",in.instruction);
+                assertFalse(body.toString().contains(in.dataset));
+                assertFalse(body.toString().contains(in.day));
                 delta.accept("答");
                 delta.accept("复");
                 return new Reply("答复",List.of(),new Usage(80,2,0,80));
@@ -121,6 +124,90 @@ public class CoachTest {
         in.instruction="  ";
         assertThrows(IllegalStateException.class,()->new Coach(fake).run(in,host));
         assertEquals(1,calls[0]);
+    }
+
+    @Test public void baselineThreePairWindowLosesItsFirstMessageOnTheFifthRequest() {
+        Coach.Input in=input(false);
+        in.review=true;
+        in.dialogue=true;
+        in.exercises.clear();
+        var wire=new DeepSeek("offline","test",new Contract(in,new Host()));
+        var request=new Request(List.of(),List.of(),false,false,1,0);
+        List<Coach.DialogueTurn> history=new ArrayList<>();
+        JsonArray previous=null;
+        for(int i=0;i<=3;i++) {
+            in.instruction="我的问题 "+i;
+            in.dialogueHistory=List.copyOf(history);
+            var messages=parse(wire.body(request)).getAsJsonArray("messages");
+            if(previous!=null) {
+                assertEquals(previous.size()+2,messages.size());
+                for(int j=0;j<previous.size();j++) assertEquals(previous.get(j),messages.get(j));
+                assertMessage(messages,previous.size(),"assistant","教练回答 "+(i-1));
+            }
+            assertMessage(messages,messages.size()-1,"user",in.instruction);
+            history.add(new Coach.DialogueTurn(in.instruction,"教练回答 "+i));
+            previous=messages;
+        }
+        in.dialogueHistory=List.copyOf(history.subList(1,history.size()));
+        in.instruction="下一条追问";
+        var rolled=parse(wire.body(request)).getAsJsonArray("messages");
+        assertEquals(previous.size(),rolled.size());
+        assertEquals(previous.get(0),rolled.get(0));
+        assertMessage(rolled,1,"user","我的问题 1");
+        assertMessage(rolled,rolled.size()-1,"user","下一条追问");
+    }
+    @Test public void summaryRemainsUserDataAndTheNextTenTurnsShareAnExactPrefix() {
+        var in=input(false);
+        in.review=true;
+        in.dialogue=true;
+        in.exercises.clear();
+        in.dialogueSummary="本地摘要 · 用户此前说明的条件\n增肌\n每周四天";
+        in.dialogueHistory=new ArrayList<>();
+        var request=new Request(List.of(),List.of(),false,false,1,0);
+        var wire=new DeepSeek("offline","test",new Contract(in,new Host()));
+        JsonArray previous=null;
+        for(int i=0;i<10;i++) {
+            in.instruction="问题 "+i;
+            var messages=parse(wire.body(request)).getAsJsonArray("messages");
+            assertMessage(messages,1,"user",in.dialogueSummary);
+            assertFalse(messages.get(0).toString().contains("每周四天"));
+            assertEquals(wire.estimate(request),Coach.estimateDialogue("test",in.instruction,
+                    in.dialogueSummary,in.dialogueHistory));
+            if(previous!=null) for(int j=0;j<previous.size();j++) assertEquals(previous.get(j),messages.get(j));
+            previous=messages;
+            in.dialogueHistory.add(new Coach.DialogueTurn(in.instruction,"答复 "+i));
+        }
+    }
+
+    @Test public void restoredPlanToolsRebuildLegacyCountsButRejectOutOfScopeReferences() {
+        var in=input(true);
+        in.react=true;
+        var contract=new Contract(in,new Host());
+        var plan=contract.read(new Call("read","get_day_plan","{}"));
+        String summary=plan.conclusion();
+        assertTrue(summary.contains("first=squat×1组"));
+        // The edit fixture starts with two squats. They must retain distinct entry IDs.
+        assertTrue(summary.contains("second=squat×1组"));
+        assertFalse(summary.contains("second=press"));
+        assertFalse(summary.contains("private name"));
+        var saved=new Checkpoint();
+        saved.summaries.add("已读取目标日计划，动作数 2");
+        contract.recover(saved);
+        assertEquals(summary,saved.summaries.get(0));
+        saved.summaries.set(0,"已读取目标日计划，动作数 3");
+        assertThrows(Invalid.class,()->contract.recover(saved));
+        saved.summaries.set(0,"other/30d 8次");
+        assertThrows(Invalid.class,()->contract.recover(saved));
+        saved.summaries.set(0,"匹配动作 [squat, other]");
+        assertThrows(Invalid.class,()->contract.recover(saved));
+        saved.summaries.set(0,"授权最近体重 99877 g");
+        assertThrows(Invalid.class,()->contract.recover(saved));
+    }
+
+    private static void assertMessage(JsonArray messages,int index,String role,String content) {
+        var message=messages.get(index).getAsJsonObject();
+        assertEquals(role,message.get("role").getAsString());
+        if(content!=null) assertEquals(content,message.get("content").getAsString());
     }
 
     @Test public void onlyValidNewPreferencesSurviveAndNoModelCanWrite() {

@@ -10,7 +10,7 @@ import static com.shilei.gym.assistant.WeekPlanner.check;
 record DraftInstruction(String entryId, Integer sets, Integer count, Integer rest) {
     private static final Pattern VALUE = Pattern.compile(
             "(.+?)(?:改成|改为|调到|调整为|设为|设置为)([0-9]{1,5})(组|次|秒)");
-    private static final Pattern INDEX = Pattern.compile("第([1-9][0-9]{0,2})项");
+    private static final Pattern INDEX = Pattern.compile("第([1-9][0-9]{0,2}|[一二三四五六七八九十])(?:项|个)(?:动作)?");
 
     static DraftInstruction parse(Plan plan, String request) {
         var match=VALUE.matcher(request);
@@ -28,7 +28,8 @@ record DraftInstruction(String entryId, Integer sets, Integer count, Integer res
         var position=INDEX.matcher(key);
         Entry entry=null;
         if(position.matches()) {
-            int index=Integer.parseInt(position.group(1))-1;
+            int index="一二三四五六七八九十".indexOf(position.group(1));
+            if(index<0)index=Integer.parseInt(position.group(1))-1;
             check(index<plan.entries.size(),"当天没有这一项，请核对动作序号");
             entry=plan.entries.get(index);
         } else {

@@ -9,7 +9,9 @@ import java.util.*;
 /** Week requests are single-shot, with no training write tools or prior raw messages. */
 public final class WeekProtocol {
     public record Choice(String name, String gear, String muscle, String unit) {}
-    public record Day(int minutes, Set<String> gear, String focus) {}
+    public record Day(int minutes, Set<String> gear, String focus,Set<String> excluded) {
+        public Day(int minutes,Set<String> gear,String focus){this(minutes,gear,focus,Set.of());}
+    }
     public record Input(String goal, String experience, String style, int remaining, int warmups,
                         Set<Integer> required, Map<Integer,Day> editable, Map<String,Choice> choices,
                         String history) {}
@@ -86,7 +88,7 @@ public final class WeekProtocol {
                 used.add(ref);
                 List<Item> items = routines.get(ref);
                 check(items != null);
-                for (Item item : items) check(available.gear.contains(input.choices.get(item.exercise).gear));
+                for (Item item : items) check(!available.excluded.contains(item.exercise) && available.gear.contains(input.choices.get(item.exercise).gear));
                 if (available.focus != null) {
                     boolean split = "胸、背、肩、腿分日".equals(input.style);
                     check(split ? available.focus.equals(input.choices.get(items.get(0).exercise).muscle)

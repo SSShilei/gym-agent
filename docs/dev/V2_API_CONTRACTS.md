@@ -1,5 +1,12 @@
 # V2 集成契约
 
+## 0.2.4 教练
+
+- DialogueMemory.select 以完整问答、已覆盖轮数、当前问题、日期、时区和最终序列化输入估算器为参数，返回不可修改的历史窗口、摘要、覆盖边界和估算。CoachTask 保存授权快照，DailyThreads 在开始和写入时检查来源。自由聊天没有工具，用户确认一次最多请求一次。
+- 周草案候选按会话序号、版本、日期、条目和有序动作 ID 验证。WeekProtocol.Day.excluded 只包含当日禁用的候选短 ID。响应必须同时满足时长、器械、部位和排除限制。
+- ChatViewModel 的历史页每次显示 12 轮，额外读取 1 轮判断是否还有更早记录。多页读取要求会话版本和授权不变，发送准备在工作线程重读完整来源。
+- RunMetrics.DIALOGUE 与复盘分组。命中率只取 hit 和 miss 均完整的样本，首字和总耗时以毫秒表示。无个人文本、业务 ID 或会话 ID。
+
 沿用 State 脱离数据库的快照。后台 GymRepository.write 只接受相同 dataset/version。UI 从 GymViewModel.state 观察，写入后用稳定 ID 重取。公共文件只由主控修改。
 
 - 训练组独占 training 及对应测试。共享类型见 Models。Split.id 使用稳定英文类别，selected 为动作 ID 列表，targets 为各动作目标配置。Template、Schedule、Venue、Favorite、RestDay 由训练服务校验，在 Training.validateBackup 被调用。RestDay 和 Plan 共用日期唯一槽。保持 Training 的旧入口。SetRow.dropId 表示同父组，effortHalf 为原值乘二，RIR 5 以上用 11。Entry.slotId 跨次匹配。Session.frozenProfile、focusEntryId、focusSetId、lastSetId 保存快照和焦点。

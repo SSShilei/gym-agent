@@ -61,6 +61,28 @@ final class WeekDraftEdit {
         return next;
     }
 
+    Draft replace(String entryId, String exerciseId) {
+        verify();
+        Entry old = State.require(plan.entries, entryId);
+        Exercise ref = State.require(planner.choices(source, day), exerciseId);
+        check(ref.enabled && !old.exerciseId.equals(ref.id) && ref.timed == old.timed,
+                "动作的计量方式或器械条件不匹配");
+        check(old.supersetId == null && old.sets.stream().allMatch(row ->
+                PlanFill.ordinary(row) || row.warmup && row.automatic && !row.edited),
+                "该项包含特殊训练组，请在动作详情中核对");
+        Draft next = WeekPlanner.derive(source);
+        Entry item = State.require(next.plans[day].entries, entryId);
+        item.exerciseId = ref.id;
+        item.name = ref.name;
+        item.load = ref.load;
+        item.equipment = ref.equipment;
+        // The exercise slot and reps persist. Load and automatic warm-ups belong to the old movement.
+        item.sets.removeIf(row -> row.warmup);
+        for (SetRow row : item.sets) row.grams = null;
+        Training.validatePlan(local, next.plans[day]);
+        return next;
+    }
+
     record Target(int sets, Integer grams, int min, int max, int rest) {}
 
     final class Action {

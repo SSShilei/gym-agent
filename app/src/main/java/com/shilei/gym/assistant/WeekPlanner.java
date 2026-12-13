@@ -32,6 +32,7 @@ final class WeekPlanner {
     final Clock clock;
     final Set<Integer> locked = new TreeSet<>(), editable = new TreeSet<>(), required = new TreeSet<>();
     final Map<Integer,Integer> moves = new TreeMap<>();
+    private final Map<Integer,Set<String>> excluded=new HashMap<>();
     final Map<String,Exercise> catalog = new LinkedHashMap<>();
     final int[] limits = new int[7];
     final int target;
@@ -115,6 +116,7 @@ final class WeekPlanner {
             scope.day = date;
             for (Preference p : scope.preferences(state))
                 if ("minutes".equals(p.key)) cap = Math.min(cap, Integer.parseInt(p.value));
+                else if(p.key.startsWith("exclude/"))excluded.computeIfAbsent(i,k->new HashSet<>()).add(p.value);
             limits[i] = cap;
             String dayGear = survey.get(EQUIPMENT).overrides.get(i);
             if (dayGear != null && dayGear.startsWith(WeekVenues.PREFIX))
@@ -237,7 +239,7 @@ final class WeekPlanner {
     }
     List<Exercise> choices(Draft d, int i) {
         Set<String> gear = gear(d, i);
-        return catalog.values().stream().filter(x -> gear.contains(x.equipment)).collect(Collectors.toList());
+        return catalog.values().stream().filter(x -> gear.contains(x.equipment) && !excluded.getOrDefault(i,Set.of()).contains(x.id)).collect(Collectors.toList());
     }
 
     String venue(int index) {
@@ -293,8 +295,14 @@ final class WeekPlanner {
         }
         Map<String,WeekProtocol.Choice> items = new LinkedHashMap<>();
         catalog.forEach((id, x) -> {
-            if (days.values().stream().anyMatch(day -> day.gear().contains(x.equipment)))
+            if (days.entrySet().stream().anyMatch(day -> day.getValue().gear().contains(x.equipment)
+                    && !excluded.getOrDefault(day.getKey(),Set.of()).contains(x.id)))
                 items.put(id, new WeekProtocol.Choice(x.name, x.equipment, x.muscle, x.timed ? "seconds" : "reps"));
+        });
+        days.replaceAll((i,day)->{
+            Set<String> banned=new TreeSet<>();
+            for(String id:items.keySet()) if(excluded.getOrDefault(i,Set.of()).contains(catalog.get(id).id))banned.add(id);
+            return new WeekProtocol.Day(day.minutes(),day.gear(),day.focus(),banned);
         });
         return new WeekProtocol.Input(survey.value(GOAL), survey.value(EXPERIENCE), survey.value(STYLE),
                 remaining, maxWarmups, mandatory, days, items, history);
@@ -386,7 +394,7 @@ final class WeekPlanner {
         Set<String> blocked = survey.get(EXCLUSIONS).items;
         Set<String> enabled = gear(draft, i);
         for (Entry e : plan.entries) {
-            check(!blocked.contains(e.exerciseId) && !blocked.contains(e.equipment),
+            check(!blocked.contains(e.exerciseId) && !blocked.contains(e.equipment) && !excluded.getOrDefault(i,Set.of()).contains(e.exerciseId),
                     day(i) + " 换日包含已排除的动作或器械");
             check(enabled.contains(e.equipment), day(i) + " 换日的目标场地不支持原器械");
         }

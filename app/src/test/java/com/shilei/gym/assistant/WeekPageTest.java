@@ -67,6 +67,10 @@ public class WeekPageTest {
             View send=root.findViewById(R.id.coach22_send);
             assertFalse(send.isEnabled());
             int action=android.view.inputmethod.EditorInfo.IME_ACTION_SEND;
+            input.setText("长".repeat(1001));
+            input.onEditorAction(action);
+            assertEquals(1001,input.length());
+            assertNotNull(input.getError());
             input.setText("    ");
             input.onEditorAction(action);
             assertFalse(send.isEnabled());
@@ -193,6 +197,47 @@ public class WeekPageTest {
             assertFalse(WeekSessions.isRunning());
             assertEquals("four",CoachFragment.intent("复盘最近四周"));
             assertNull(CoachFragment.intent("不确定该怎么做"));
+        }
+    }
+
+    @Test public void typedWeeklyAnswersStayInQuestionnaireAndPreserveExplicitDays() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            root=controller.get().getWindow().getDecorView();
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"今天想怎么练")!=null,"coach attached");
+            var input=(android.widget.EditText)root.findViewById(R.id.coach22_input);
+            int action=android.view.inputmethod.EditorInfo.IME_ACTION_SEND;
+            input.setText("帮我安排一周增肌训练，每周三天");
+            input.onEditorAction(action);
+            await(()->find(root,"最近的训练状态")!=null,"goal accepted from first command");
+            assertNotNull(find(root,"增肌"));
+            var experience=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotNull(experience);
+            experience.dismiss();
+            shadowOf(Looper.getMainLooper()).idle();
+            input.setText("第二个吧");
+            input.onEditorAction(action);
+            await(()->find(root,"想练几天")!=null,"ordinal answer");
+            var dates=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            var dateRoot=dates.getWindow().getDecorView();
+            assertNotNull(find(dateRoot,"3"));
+            assertTrue(find(dateRoot,"确定 · 已选").performClick());
+            await(()->find(root,"算上热身")!=null,"duration question");
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss();
+            shadowOf(Looper.getMainLooper()).idle();
+            input.setText("30 分钟");
+            input.onEditorAction(action);
+            await(()->find(root,"你会在哪儿练")!=null,"duration stayed in weekly thread");
+            var sessions=new WeekSessions(db,java.time.Clock.systemDefaultZone(),()->-1);
+            var state=new GymRepository(db).read();
+            assertEquals(1,sessions.list(state.dataset).size());
+            var survey=sessions.open(state.dataset,sessions.list(state.dataset).get(0).id()).survey();
+            assertEquals("增肌",survey.value(com.shilei.gym.agent.WeekSurvey.Key.GOAL));
+            assertEquals("规律训练",survey.value(com.shilei.gym.agent.WeekSurvey.Key.EXPERIENCE));
+            assertEquals("3",survey.value(com.shilei.gym.agent.WeekSurvey.Key.AVAILABILITY));
+            assertEquals("30",survey.value(com.shilei.gym.agent.WeekSurvey.Key.DURATION));
+            assertTrue(state.plans.isEmpty());
+            assertEquals(0,state.version);
         }
     }
 

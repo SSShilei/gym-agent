@@ -233,7 +233,9 @@ public final class BackupCodec {
             case "minutes" -> p.value.matches("[1-9][0-9]{0,2}") && Integer.parseInt(p.value) <= 300;
             case "goal" -> "manual".equals(p.source) && com.shilei.gym.agent.WeekSurvey.Key.GOAL.choices.contains(p.value);
             case "venue" -> "manual".equals(p.source) && p.value.matches("[a-zA-Z0-9_-]{1,100}");
-            default -> false;
+            case "equipment" -> "manual".equals(p.source) && p.value.matches("哑铃|杠铃|弹力带|壶铃|固定器械|徒手");
+            default -> "manual".equals(p.source) && p.key.equals("exclude/"+p.value)
+                    && Training.exercises(new State()).stream().anyMatch(e->e.id.equals(p.value));
         });
         LocalDate start = LocalDate.parse(p.fromDay);
         require(p.untilDay == null || !LocalDate.parse(p.untilDay).isBefore(start));

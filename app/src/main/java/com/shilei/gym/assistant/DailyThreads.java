@@ -3,6 +3,7 @@ package com.shilei.gym.assistant;
 import static com.shilei.gym.assistant.CoachTask.JSON;
 import static com.shilei.gym.assistant.WeekPlanner.check;
 import com.google.gson.JsonParser;
+import com.shilei.gym.agent.DialogueMemory;
 import com.shilei.gym.data.*;
 import com.shilei.gym.data.Conversation.*;
 import com.shilei.gym.training.Training;
@@ -15,28 +16,19 @@ import java.util.function.BooleanSupplier;
 final class DailyThreads {
     static final class Header {
         int payloadVersion = 1;
+        // A boundary is committed with a completed reply. Conditions are rebuilt from source turns.
+        int memoryFormat, covered;
+        transient String dataset;
         String taskKind, day, title, status, workoutId;
         long updated, consent, sourceVersion;
         boolean archived;
         final Set<String> dependencies = new HashSet<>();
     }
-    record Turn(String question, String answer) {}
+    record Turn(String question, String answer, String day, String zone) {
+        Turn(String question,String answer) { this(question,answer,null,null); }
+    }
     record Card(String id, long revision, Header header, String body, int bytes, List<Turn> turns) {}
 
-    /** The same excerpt is used for consent, dispatch and the optimistic check. */
-    static String context(List<Turn> turns) {
-        StringBuilder text = new StringBuilder();
-        for (int i = Math.max(0, turns.size()-3); i < turns.size(); i++) {
-            Turn turn = turns.get(i);
-            String answer = turn.answer;
-            if (answer.length() > 400) {
-                int end = Character.isHighSurrogate(answer.charAt(399)) ? 399 : 400;
-                answer = answer.substring(0,end) + "…";
-            }
-            text.append("用户：").append(turn.question).append("\n教练：").append(answer).append('\n');
-        }
-        return text.toString();
-    }
     private final GymDatabase db;
     private final ConversationStore store;
     private final GymRepository repo;
@@ -52,15 +44,17 @@ final class DailyThreads {
             return data.isJsonObject() && data.getAsJsonObject().has("taskKind");
         } catch (RuntimeException bad) { return false; }
     }
-    private static Header decode(ThreadRow row) {
+    static Header decode(ThreadRow row) {
         check(daily(row), "请打开对应的会话");
         Header h = JSON.fromJson(row.payload, Header.class);
+        h.dataset=row.dataset;
         check(h.payloadVersion == 1 && ("today".equals(h.taskKind) || "review".equals(h.taskKind)
                 || "four".equals(h.taskKind) || "chat".equals(h.taskKind)), "此会话需更新应用后打开");
         return h;
     }
     private static void save(Conversation c, Header h, String visible) {
         h.updated = System.currentTimeMillis();
+        h.covered=h.memoryFormat=0;
         c.thread.payload = JSON.toJson(h);
         c.messages.clear();
         if (visible != null && !visible.isEmpty()) {
@@ -74,15 +68,18 @@ final class DailyThreads {
             check(valid.getAsBoolean() && repo.current(source), "任务已失效");
             if (task.threadId != null) {
                 // No durable message until the complete answer passes validation.
+                task.check(source,task.consent);
                 if (task.threadRevision == 0) {
-                    check(task.threadId.equals(task.id) && task.dialogueContext.isEmpty()
+                    check(task.threadId.equals(task.id) && task.dialogueHistory.isEmpty()
+                            && task.matches(null)
                             && store.read(source.dataset, task.id) == null, "请重新核对问题");
                 } else {
                     Card previous = read(source,task.threadId,task.consent);
                     check(previous.revision == task.threadRevision && !previous.header.archived
                             && previous.header.consent == task.consent && "chat".equals(previous.header.taskKind)
-                            && context(previous.turns).equals(task.dialogueContext), "会话已变化，请重新核对");
+                            && task.matches(previous), "会话已变化，请重新核对");
                 }
+                check(valid.getAsBoolean(),"任务已取消");
                 return;
             }
             Conversation old = store.read(source.dataset, task.id);
@@ -114,7 +111,8 @@ final class DailyThreads {
         db.runInTransaction(() -> {
             check(valid.getAsBoolean() && repo.current(source), "任务已失效");
             if (task.threadId != null) {
-                check("chat".equals(task.result.kind) && !task.result.text.isBlank(), "未收到完整答复");
+                task.check(source,task.consent);
+                check(task.frozen() && "chat".equals(task.result.kind) && !task.result.text.isBlank(), "未收到完整答复");
                 store.edit(source.dataset,task.threadId,task.threadRevision,c -> {
                     Header h = task.threadRevision == 0 ? new Header() : decode(c.thread);
                     if (task.threadRevision == 0) {
@@ -126,11 +124,13 @@ final class DailyThreads {
                     check(!h.archived && "chat".equals(h.taskKind) && h.consent == task.consent, "会话已变化");
                     h.day = task.day;
                     h.status = "已答复";
+                    h.memoryFormat=DialogueMemory.FORMAT;
+                    h.covered=task.covered();
                     h.sourceVersion = task.version;
                     h.updated = System.currentTimeMillis();
                     c.thread.payload = JSON.toJson(h);
                     MessageRow message = new MessageRow();
-                    message.payload = JSON.toJson(new Turn(task.goal,task.result.text));
+                    message.payload = JSON.toJson(new Turn(task.goal,task.result.text,task.day,task.zone));
                     c.messages.add(message);
                     check(valid.getAsBoolean(), "任务已取消");
                 });
@@ -162,15 +162,19 @@ final class DailyThreads {
             turns.add(JSON.fromJson(message.payload,Turn.class));
             bytes += message.payload.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         }
+        if (h.consent != grant) body = "";
+        status(s,id,grant,h);
+        return new Card(id, c.thread.sequence, h, body, bytes, Collections.unmodifiableList(turns));
+    }
+    static void status(State s,String id,long grant,Header h) {
         Models.Local receipt = s.local(CoachTask.RECEIPT, id);
         Models.Local feedback = s.local("feedback", id);
-        if (h.consent != grant) { body = ""; h.status = "授权已变化"; }
+        if (h.consent != grant) h.status = "授权已变化";
         if (receipt != null) {
             h.status = "已导入";
             h.updated = Math.max(h.updated, receipt.revision);
         } else if (feedback != null && feedback.payload.startsWith("rejected/")) h.status = "已拒绝";
         else if ("待确认".equals(h.status) && CoachTask.pending(s, grant, id) == null) h.status = "预览已失效";
-        return new Card(id, c.thread.sequence, h, body, bytes, Collections.unmodifiableList(turns));
     }
     void manage(State s, Card card, String action, String title) {
         db.runInTransaction(() -> {

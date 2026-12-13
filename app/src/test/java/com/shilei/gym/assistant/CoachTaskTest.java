@@ -4,6 +4,7 @@ import static com.shilei.gym.data.Models.*;
 import static org.junit.Assert.*;
 import androidx.room.Room;
 import com.shilei.gym.coach.Coach;
+import com.shilei.gym.agent.DialogueMemory;
 import com.shilei.gym.data.*;
 import com.shilei.gym.training.Training;
 import java.util.*;
@@ -40,6 +41,7 @@ public class CoachTaskTest {
         assertEquals(Boolean.TRUE,request.dialogue);
         assertTrue(request.review);
         assertTrue(request.context.isEmpty());
+        assertTrue(request.dialogueHistory.isEmpty());
         assertTrue(request.exercises.isEmpty());
         assertFalse(request.react || request.allowWeight);
         assertNull(request.plan);
@@ -49,7 +51,8 @@ public class CoachTaskTest {
         var second=reply(first.reply,"现在能做三个","可以尝试上斜俯卧撑。");
         assertNotEquals(first.id,second.id);
         assertEquals(first.id,second.threadId);
-        assertEquals("用户：俯卧撑怎么练？\n教练：目前能做几个？\n",second.input(initial).context);
+        assertEquals(List.of(new Coach.DialogueTurn("俯卧撑怎么练？","目前能做几个？")),
+                second.input(initial).dialogueHistory);
         assertEquals("现在能做三个",second.input(initial).instruction);
         threads.begin(initial,second,()->true);
         assertThrows(IllegalArgumentException.class,()->threads.finish(initial,second,()->false));
@@ -77,16 +80,242 @@ public class CoachTaskTest {
         assertTrue(new ConversationStore(db).read(initial.dataset,first.id).messages.isEmpty());
         assertThrows(IllegalArgumentException.class,()->threads.begin(initial,late,()->true));
     }
-    @Test public void dialogueExcerptIsBoundedAndOnlyContainsTheLastThreeTurns() {
+    @Test public void tenShortTurnsRetainTheFirstConstraintsAndLateOptions() {
+        var threads=new DailyThreads(db);
+        DailyThreads.Card card=null;
+        String[] questions={"增肌，每周四天","45 分钟","只有哑铃","加强胸部"};
+        String answer="答".repeat(399)+"💪\n① 8 次 × 4 组\n② 12 次 × 3 组\n你选择哪个？";
+        for (int i=0;i<10;i++) {
+            var task=reply(card,i<questions.length?questions[i]:"继续 "+i,i==9?answer:"收到");
+            threads.begin(initial,task,()->true);
+            threads.finish(initial,task,()->true);
+            card=task.reply;
+        }
+        var next=CoachTask.ask(initial,7,"第二个",card);
+        var history=next.input(initial).dialogueHistory;
+        assertEquals(10,history.size());
+        for (int i=0;i<questions.length;i++) assertEquals(questions[i],history.get(i).question());
+        assertEquals(answer,history.get(9).answer());
+    }
+    @Test public void baselineThreeTurnWindowDropsEarlierQuestionAndTruncatesOptionsSafely() {
         List<DailyThreads.Turn> turns=new ArrayList<>();
         turns.add(new DailyThreads.Turn("最早","不再发送"));
         for(int i=0;i<3;i++) turns.add(new DailyThreads.Turn("问".repeat(160),"答".repeat(399)+"💪"));
-        String excerpt=DailyThreads.context(turns);
-        assertFalse(excerpt.contains("最早"));
-        assertFalse(excerpt.contains("不再发送"));
-        assertTrue(excerpt.length()<=1800);
-        assertFalse(excerpt.contains("\uD83D"));
-        assertEquals(3,excerpt.chars().filter(c->c=='…').count());
+        List<Coach.DialogueTurn> excerpt=new ArrayList<>();
+        for (var turn:turns.subList(turns.size()-3,turns.size())) {
+            String raw=turn.answer();
+            int end=Character.isHighSurrogate(raw.charAt(399))?399:400;
+            excerpt.add(new Coach.DialogueTurn(turn.question(),raw.substring(0,end)+"…"));
+        }
+        assertEquals(3,excerpt.size());
+        for (Coach.DialogueTurn turn : excerpt) {
+            assertEquals("问".repeat(160),turn.question());
+            assertEquals("答".repeat(399)+"…",turn.answer());
+        }
+        assertEquals("答".repeat(399)+"💪",turns.get(3).answer());
+    }
+    @Test public void segmentedChatAdvancesOnlyWithSuccessfulRepliesAndPreservesEveryBoundary() {
+        var threads=new DailyThreads(db);
+        DailyThreads.Card card=null;
+        int compressions=0,covered=0;
+        String[] constraints={"增肌，每周四天","45 分钟","只有哑铃","加强胸部"};
+        String answer="训练".repeat(425)+"\nA. 10 次 × 4 组\nB. 30 秒 × 3 组 💪\n选哪个？";
+        for (int i=0;i<16;i++) {
+            var task=reply(card,i<constraints.length ? constraints[i] : "继续 "+i,answer);
+            var input=task.input(initial);
+            assertEquals(i+1,task.dialogueRound);
+            assertEquals(i,task.covered()+input.dialogueHistory.size());
+            assertEquals(task.dialogueAfter,Coach.estimateDialogue("deepseek-flash",task.goal,
+                    input.dialogueSummary,input.dialogueHistory));
+            assertTrue(task.dialogueAfter<=6000);
+            if (i>0) assertEquals(answer,input.dialogueHistory.get(input.dialogueHistory.size()-1).answer());
+            if (i>=4) for(String constraint:constraints)
+                for(String clause:constraint.split("，")) assertTrue(task.dialoguePreview().contains(clause));
+            if (task.dialogueCompressed) {
+                assertTrue(task.dialogueBefore>=4800);
+                assertTrue(task.dialogueAfter<=3600);
+                assertTrue(task.covered()>covered);
+                compressions++;
+                var current=card;
+                threads.begin(initial,task,()->true);
+                assertThrows(IllegalArgumentException.class,()->threads.finish(initial,task,()->false));
+                assertEquals(covered,threads.read(initial,current.id(),7).header().covered);
+            }
+            threads.begin(initial,task,()->true);
+            threads.finish(initial,task,()->true);
+            covered=task.covered();
+            card=new DailyThreads(db).read(initial,task.threadId,7);
+            assertEquals(covered,card.header().covered);
+            assertEquals(i+1,card.turns().size());
+            assertEquals(answer,card.turns().get(i).answer());
+        }
+        assertTrue(compressions>=2);
+        assertEquals(initial.version,repo.read().version);
+    }
+
+    @Test public void correctedAndExpiredConditionsAreRebuiltWithoutReusingOldDeadlines() {
+        var monday=java.time.LocalDate.parse("2026-12-07");
+        String zone="Asia/Shanghai";
+        List<DialogueMemory.Turn> turns=List.of(
+                new DialogueMemory.Turn("增肌，每周四天","回答甲",monday.toString(),zone),
+                new DialogueMemory.Turn("这周三天","回答乙",monday.toString(),zone),
+                new DialogueMemory.Turn("今天只有 30 分钟","回答丙",monday.toString(),zone),
+                new DialogueMemory.Turn("45 分钟","回答丁",monday.minusDays(1).toString(),zone),
+                new DialogueMemory.Turn("以后每次 50 分钟","不应成为约束",monday.toString(),zone),
+                new DialogueMemory.Turn("继续","只有教练建议 60 分钟",monday.toString(),zone));
+        DialogueMemory.Estimate count=(summary,recent)->100;
+        var now=DialogueMemory.select(turns,5,"继续",monday,zone,count);
+        assertTrue(now.summary().contains("增肌"));
+        assertTrue(now.summary().contains("这周三天"));
+        assertFalse(now.summary().contains("每周四天"));
+        assertTrue(now.summary().contains("30 分钟"));
+        assertFalse(now.summary().contains("45 分钟"));
+        assertFalse(now.summary().contains("50 分钟"));
+        assertFalse(now.summary().contains("60 分钟"));
+        var tomorrow=DialogueMemory.select(turns,5,"继续",monday.plusDays(1),zone,count);
+        assertTrue(tomorrow.summary().contains("这周三天"));
+        assertFalse(tomorrow.summary().contains("30 分钟"));
+        assertTrue(tomorrow.summary().contains("45 分钟"));
+        var next=DialogueMemory.select(turns,5,"继续",monday.plusWeeks(1),zone,count);
+        assertTrue(next.summary().contains("每周四天"));
+        assertFalse(next.summary().contains("这周三天"));
+        var moved=DialogueMemory.select(turns,5,"继续",monday,"Europe/Paris",count);
+        assertFalse(moved.summary().contains("30 分钟"));
+        assertFalse(moved.summary().contains("这周三天"));
+        var corrected=DialogueMemory.select(turns,5,"改成 20 分钟",monday.plusWeeks(1),zone,count);
+        assertFalse(corrected.summary().contains("45 分钟"));
+    }
+
+    @Test public void oldRowsFallbackAndOversizedQuestionsDoNotRewriteHistory() {
+        var first=reply(null,"增肌","旧回答");
+        var threads=new DailyThreads(db);
+        threads.begin(initial,first,()->true);
+        threads.finish(initial,first,()->true);
+        var store=new ConversationStore(db);
+        store.edit(initial.dataset,first.id,first.reply.revision(),c->{
+            var json=com.google.gson.JsonParser.parseString(c.thread.payload).getAsJsonObject();
+            json.remove("memoryFormat");
+            json.remove("covered");
+            c.thread.payload=json.toString();
+            c.messages.get(0).payload="{\"question\":\"增肌\",\"answer\":\"旧回答\"}";
+        });
+        var previous=threads.read(initial,first.id,7);
+        var longText="练".repeat(998)+"💪";
+        var task=CoachTask.ask(initial,7,longText,previous);
+        assertEquals(longText,task.input(initial).instruction);
+        assertTrue(task.dialoguePreview().contains("旧回答"));
+        assertThrows(IllegalArgumentException.class,()->CoachTask.ask(initial,7,longText+"多",previous));
+        task.goal="确认后被替换的问题";
+        assertThrows(IllegalArgumentException.class,()->threads.begin(initial,task,()->true));
+        var oversized=reply(previous,"继续","很".repeat(6100));
+        threads.begin(initial,oversized,()->true);
+        threads.finish(initial,oversized,()->true);
+        assertThrows(IllegalArgumentException.class,()->CoachTask.ask(initial,7,"第二个",oversized.reply));
+        assertEquals(2,threads.read(initial,first.id,7).turns().size());
+    }
+    @Test public void earlierPendingCandidatesAndTheirOriginalOrderSurviveACompression() {
+        var day=java.time.LocalDate.of(2026,12,10);
+        var zone="Asia/Shanghai";
+        String options="说明".repeat(300)+"\n① 8 次 × 4 组\n② 10 次 × 3 组 💪\n想选哪个？";
+        var turns=List.of(
+                new DialogueMemory.Turn("增肌，每周四天","了解",day.toString(),zone),
+                new DialogueMemory.Turn("列出选择",options,day.toString(),zone),
+                new DialogueMemory.Turn("两者有什么区别？","动作数量相同，目标不同。",day.toString(),zone));
+        var window=DialogueMemory.select(turns,0,"第二个",day,zone,(summary,recent)->recent.size()*1700);
+        assertTrue(window.compressed());
+        assertEquals(1,window.covered());
+        assertEquals(options,window.recent().get(0).answer());
+        assertTrue(window.summary().contains("增肌"));
+        assertTrue(window.summary().contains("每周四天"));
+        assertThrows(IllegalArgumentException.class,()->DialogueMemory.select(turns,0,"第二个",day,zone,
+                (summary,recent)->recent.size()*3100));
+    }
+
+    @Test public void discomfortAndSessionDurationSurviveIndependentCorrectionsInBothRounds() {
+        var date=java.time.LocalDate.of(2026,12,7);
+        String zone="Asia/Shanghai";
+        for (String[] pair:new String[][]{{"肩膀疼","想练胸"},{"每次只有30分钟","组间休息2分钟"}}) {
+            var first=new DialogueMemory.Turn(pair[0],"了解",date.toString(),zone);
+            var second=new DialogueMemory.Turn(pair[1],"继续",date.toString(),zone);
+            var onFollowUp=DialogueMemory.select(List.of(first),0,pair[1],date,zone,(s,r)->100);
+            assertEquals(List.of(first),onFollowUp.recent());
+            var after=DialogueMemory.select(List.of(first,second),2,"那怎么安排？",date,zone,(s,r)->100);
+            assertTrue(after.summary().contains(pair[0]));
+            assertTrue(after.summary().contains(pair[1]));
+        }
+    }
+    @Test public void tomorrowAndNextWeekHaveFixedTargetsOnImmediateAndLaterFollowUps() {
+        var monday=java.time.LocalDate.of(2026,12,7);
+        String zone="Asia/Shanghai";
+        for (var phrase:List.of("明天只能徒手","下周只有哑铃")) {
+            boolean next=phrase.startsWith("下周");
+            var target=monday.plusDays(next?7:1);
+            var end=target.plusDays(next?6:0);
+            var first=new DialogueMemory.Turn(phrase,"收到",monday.toString(),zone);
+            var second=new DialogueMemory.Turn("需要调整吗？","可以讨论",monday.toString(),zone);
+            var immediate=DialogueMemory.select(List.of(first),0,second.question(),monday,zone,(s,r)->100);
+            assertTrue(immediate.summary().contains(target.toString()));
+            assertTrue(immediate.summary().contains(phrase.substring(2)));
+            if(next) assertTrue(immediate.summary().contains(end.toString()));
+            for (var date:List.of(monday,target,end)) {
+                var later=DialogueMemory.select(List.of(first,second),immediate.covered(),"怎么练？",date,zone,(s,r)->100);
+                assertEquals(immediate.summary(),later.summary());
+                assertEquals(List.of(second),later.recent());
+            }
+            var expired=DialogueMemory.select(List.of(first,second),immediate.covered(),"怎么练？",
+                    end.plusDays(1),zone,(s,r)->100);
+            assertTrue(expired.summary().isEmpty());
+            assertEquals(List.of(second),expired.recent());
+        }
+    }
+    @Test public void correctingDurationKeepsUnansweredOptionsAcrossTheNewBoundary() {
+        var day=java.time.LocalDate.of(2026,12,7);
+        String zone="Asia/Shanghai";
+        String options="① 8 次 × 4 组\n② 10 次 × 3 组 💪\n选哪个？";
+        var first=new DialogueMemory.Turn("每次30分钟","原本30分钟\n"+options,day.toString(),zone);
+        var second=new DialogueMemory.Turn("改成45分钟","可以",day.toString(),zone);
+        var correction=DialogueMemory.select(List.of(first),0,second.question(),day,zone,(s,r)->100);
+        assertTrue(correction.summary().contains(options));
+        assertFalse(correction.summary().contains("30分钟"));
+        var followUp=DialogueMemory.select(List.of(first,second),correction.covered(),"第二个",day,zone,(s,r)->100);
+        assertEquals(correction.summary(),followUp.summary());
+        assertEquals(List.of(second),followUp.recent());
+        var decision=new DialogueMemory.Turn("第二个","已选择",day.toString(),zone);
+        var resolved=DialogueMemory.select(List.of(first,second,decision),2,"然后呢？",day,zone,(s,r)->100);
+        assertFalse(resolved.summary().contains(options));
+        assertTrue(resolved.summary().contains("45分钟"));
+    }
+
+    @Test public void correctionInheritsTheOriginalFieldDeadlineEvenWhenRebuiltAfterExpiry() {
+        var day=java.time.LocalDate.of(2026,12,7);
+        String zone="Asia/Shanghai";
+        DialogueMemory.Estimate count=(s,r)->100;
+        var first=new DialogueMemory.Turn("今天只有45分钟","了解",day.toString(),zone);
+        var correction=new DialogueMemory.Turn("改成20分钟","更新本次限制",day.toString(),zone);
+        var now=DialogueMemory.select(List.of(first),0,correction.question(),day,zone,count);
+        assertTrue(now.summary().contains(day.toString()));
+        assertFalse(now.summary().contains("45分钟"));
+        var turns=List.of(first,correction);
+        var next=DialogueMemory.select(turns,now.covered(),"继续",day,zone,count);
+        assertTrue(next.summary().contains("20分钟"));
+        assertFalse(next.summary().contains("45分钟"));
+        assertTrue(next.recent().isEmpty());
+        for (int boundary:new int[]{0,now.covered(),next.covered()}) {
+            var expired=DialogueMemory.select(turns,boundary,"继续",day.plusDays(1),zone,count);
+            assertTrue(expired.summary().isEmpty());
+            assertTrue(expired.recent().isEmpty());
+        }
+        var defaults=new DialogueMemory.Turn("每次60分钟","平时",day.toString(),zone);
+        var rest=new DialogueMemory.Turn("组间休息2分钟","了解",day.toString(),zone);
+        var chain=List.of(defaults,first,rest,correction);
+        var today=DialogueMemory.select(chain,0,"继续",day,zone,count);
+        assertTrue(today.summary().contains("20分钟"));
+        assertTrue(today.summary().contains("组间休息2分钟"));
+        var tomorrow=DialogueMemory.select(chain,today.covered(),"继续",day.plusDays(1),zone,count);
+        assertTrue(tomorrow.summary().contains("60分钟"));
+        assertTrue(tomorrow.summary().contains("组间休息2分钟"));
+        assertFalse(tomorrow.summary().contains("20分钟"));
+        assertFalse(tomorrow.summary().contains("45分钟"));
     }
     @Test public void shortcutLabelsAndTypedQuestionsReachTheSameTask() {
         for(var prompt:CoachFragment.Prompt.values()) {

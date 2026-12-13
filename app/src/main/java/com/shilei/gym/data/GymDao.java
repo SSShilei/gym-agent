@@ -51,6 +51,15 @@ public interface GymDao {
     List<Conversation.ThreadRow> threads(String dataset);
     @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id AND sequence<:before ORDER BY sequence DESC LIMIT :count")
     List<Conversation.MessageRow> page(String dataset, String id, long before, int count);
+    /** Message sequences are sparse. Use the indexed order, never subtract a turn count from a sequence. */
+    @Query("SELECT * FROM coach_messages WHERE dataset=:dataset AND sessionId=:id " +
+            "ORDER BY sequence DESC LIMIT :count OFFSET :skip")
+    List<Conversation.MessageRow> recentTurns(String dataset, String id, int skip, int count);
+    final class FirstTurn { public String sessionId, payload; }
+    @Query("SELECT s.sessionId AS sessionId, (SELECT m.payload FROM coach_messages m " +
+            "WHERE m.dataset=s.dataset AND m.sessionId=s.sessionId ORDER BY m.sequence LIMIT 1) AS payload " +
+            "FROM coach_sessions s WHERE s.dataset=:dataset AND s.id IN (:ids)")
+    List<FirstTurn> firstTurns(String dataset, List<String> ids);
     @Query("SELECT COUNT(*) FROM coach_sessions WHERE dataset=:dataset")
     int conversationCount(String dataset);
     @Query("INSERT OR IGNORE INTO records(kind,id,json) VALUES ('protection','local','0')")
