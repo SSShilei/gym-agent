@@ -65,6 +65,8 @@ public class PlanFillPageTest {
             View sheet=ShadowDialog.getLatestDialog().getWindow().getDecorView();
             waitFor(() -> find(sheet,"一键填充 3 个工作组")!=null);
             assertTrue(find(sheet,"120 秒").performClick());
+            assertTrue(find(sheet,"120 秒").isSelected());
+            assertNotNull(find(sheet,"仅修改休息"));
             assertTrue(find(sheet,"一键填充 3 个工作组").performClick());
             waitFor(() -> find(root,"撤销上次计划修改")!=null);
             var second=gym.state().getValue().plan(date).entries.get(0).sets.get(1);
@@ -73,6 +75,11 @@ public class PlanFillPageTest {
             assertTrue(find(root,"撤销上次计划修改").performClick());
             waitFor(() -> gym.state().getValue().plan(date).entries.get(0).sets.get(1).restSeconds==90);
             assertEquals(second.id,gym.state().getValue().plan(date).entries.get(0).sets.get(1).id);
+            assertTrue(activity.findViewById(R.id.plan22_more).performClick());
+            View more=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            waitFor(() -> find(more,"下次目标")!=null);
+            assertTrue(find(more,"下次目标").performClick());
+            waitFor(() -> activity.getSupportFragmentManager().findFragmentByTag("panel.suggestions")!=null);
         } finally {
             ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
             db.close();
