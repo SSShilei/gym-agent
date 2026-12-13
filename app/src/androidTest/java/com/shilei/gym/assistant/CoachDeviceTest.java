@@ -177,6 +177,11 @@ public class CoachDeviceTest {
             if(!press)return true;
             if(!node.isEnabled() || !node.isClickable())return false;
             node.requestRectangleOnScreen(new android.graphics.Rect(0,0,node.getWidth(),node.getHeight()),true);
+            if(node instanceof CompoundButton box){
+                boolean before=box.isChecked();
+                box.performClick();
+                return before!=box.isChecked();
+            }
             return node.performClick();
         });
     }

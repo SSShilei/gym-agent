@@ -697,7 +697,7 @@ public final class WeekFragment extends ToolsFragment {
             if(!pair)add(item);
             else {
                 if(i%2==0)row=add(new LinearLayout(requireContext()));
-                var p=new LinearLayout.LayoutParams(0,-1,1);
+                var p=new LinearLayout.LayoutParams(0,-2,1);
                 if(i%2!=0)p.setMarginStart(dp(8));
                 row.addView(item,p);
                 if(++i==key.choices.size() && i%2==1)
@@ -1003,7 +1003,12 @@ public final class WeekFragment extends ToolsFragment {
             if(checked) approvals.add(index);else approvals.remove(index);
             apply.setEnabled(approvals.containsAll(removalApprovals.keySet()));
         }));
-        if(fixed!=null) pin(apply);
+        if(fixed!=null) {
+            apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.coach22_primary)));
+            apply.setTextColor(android.graphics.Color.WHITE);
+            apply.setCornerRadius(dp(16));
+            pin(apply);
+        }
     }
 
     private void revise(WeekPlanner p, Draft old, int index, Consumer<Draft> change, String reason) {

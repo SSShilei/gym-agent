@@ -120,6 +120,7 @@ final class ChatCards {
     }
     void dates(LinearLayout card,LocalDate monday,String[] names,java.util.function.IntConsumer choose) {
         var row=box(false);
+        row.setBaselineAligned(false);
         for(int index=0;index<7;index++) {
             final int i=index;
             boolean lift=names[i]!=null;
@@ -132,10 +133,13 @@ final class ChatCards {
             String week="一二三四五六日".substring(i,i+1);
             var date=monday.plusDays(i);
             cell.setContentDescription("周"+week+" "+date+" "+(lift?names[i]:"无导入训练"));
-            cell.addView(label(week,12,tint,false));
+            TextView dayName=label(week,12,tint,false);
+            dayName.setGravity(Gravity.CENTER);
+            cell.addView(dayName,-1,-2);
             var n=label(String.valueOf(date.getDayOfMonth()),14,tint,true);
+            n.setGravity(Gravity.CENTER);
             n.setPadding(0,dp(3),0,dp(5));
-            cell.addView(n);
+            cell.addView(n,-1,-2);
             View dot=new View(context);
             dot.setBackground(rounded(R.color.coach22_primary,5));
             if(!lift)dot.setVisibility(View.INVISIBLE);
