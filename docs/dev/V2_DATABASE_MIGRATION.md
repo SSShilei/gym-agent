@@ -33,3 +33,11 @@ Room 1 → 2 保留 records、work 和所有稳定 ID。新增 coach_sessions、
 3. 以 adb install -r -t 原地升级上述两包。运行 UpgradeCheckTest，核对 Room 2、场次、计划、首组实绩、开练日期与休息引用。冷启动页面检查在 90 秒休息到期后执行，确认仍定位第二组。
 4. 测试命令为 `adb shell am instrument -w -e class com.shilei.gym.UpgradeCheckTest com.shilei.gym.v2verify.test/androidx.test.runner.AndroidJUnitRunner`，首版改用 UpgradeSeedTest。多设备时用 -s 明确目标。去掉 -e class 参数在 V2 执行整套测试。界面用例需设备解锁。
 5. 最终不带 -I 重新构建交付包，确认包名恢复为 com.shilei.gym.debug。不要在含个人记录的设备上运行普通 connectedDebugAndroidTest。
+
+## V2.2 覆盖升级
+
+versionCode 从 3 到 4，数据库仍为 Room 2，业务备份仍为格式 2。本轮没有变更表结构。今日和复盘会话使用现有会话行的带版本载荷。没有 taskKind 的旧周会话走原读取路径。新增本地决定回执不导出，拒绝不会增加计划的业务版本。界面焦点、图表、临时勾选、提醒、凭据和私有媒体均不成为备份字段。
+
+目标行的 JSON 新增可选整数 waistMillimeters，输入和展示使用 cm，最小间隔 0.1 cm。缺字段时沿用体重和营养的原含义，不产生默认腰围。三个类别各按生效日期独立去重，禁止混填。V2MigrationTest 验证同日覆盖、次日生效、重开及导入。新版可读取旧备份，含腰围目标的新备份需使用 V2.2 或更新的兼容版本，旧 APK 严格校验结构，无法读取新字段。
+
+验证时使用 tools/v22/gym-check.gradle 选择独立验证包。旧 APK 写入一场进行中的训练、已完成的首组、开练日期及问卷两项答案。覆盖升级后在新进程按原 ID 读取和核对，保留第二组焦点。安装不卸载、不清库。原 Room 1 → 2、备份冲突和旧版仅热身记录继续由共享测试覆盖。

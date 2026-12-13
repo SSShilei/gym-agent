@@ -1,5 +1,7 @@
 # Gym Agent V2 · 0.2.0-debug
 
+> 本页保留 V2.0 的历史记录。新版见 [V2.2 测试和交付](V22_TEST_REPORT.md) 与 [独立审查](V22_CODE_REVIEW.md)。
+
 2026-12-13 · 本地 Debug 交付 · 分支 codex/gym-v2
 
 ## 安装包

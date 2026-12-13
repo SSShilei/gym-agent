@@ -24,3 +24,15 @@
 ## 保留的验证范围
 
 真实付费模型未获授权。实物扫码、照片实拍、系统低内存回收、通知拒绝与厂商后台投递、TalkBack 全流程、长会话和大图压力仍缺专项证据。320dp 大字体深色已做 Robolectric 交互，真机为 360dp。详细区分见[测试报告](V2_TEST_REPORT.md)。
+
+## V2.2 任务和归属
+
+| 工作包 | 交付 | 验证索引 |
+|---|---|---|
+| A 主控与视觉 | 统一五根页、设计资源、首页卡、建议、事务、隔离安装和截图 | DeviceUiTest、[视觉对照](V22_VISUAL.md) |
+| B 教练 | 问卷、SSE、模型授权、计划卡、回执和历史 | CoachDeviceTest、WeekPageTest、CoachTest |
+| C 周历与编辑 | 计划、参数填充、上次、特例与撤销 | PlanFillPageTest、PlanFillTest、TemplateSyncTest |
+| D 训练与休息 | 折叠、回执、结束核对、跨页提醒 | WorkoutDeviceTest、TrainingPageTest、RemindersTest |
+| E 历史和证据 | 趋势、报告、卡片与本机统计 | TrainingStatsTest、HistoryPageTest |
+| F 身体和饮食 | 测量、目标、营养环与快速记录 | HealthPagesTest、HealthV2Test |
+| G 独立复核 | 57 组画面与代码审查、风险跟踪 | [审查记录](V22_CODE_REVIEW.md) |

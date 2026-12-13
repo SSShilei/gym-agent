@@ -1,14 +1,17 @@
 # Gym Agent
 
-个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前交付为 [V2 Debug 试用包](docs/dev/V2_RELEASE_NOTES.md)，真机和模型验证范围见[测试报告](docs/dev/V2_TEST_REPORT.md)。
+个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前交付为 [V2.2 正式 APK · 0.2.2](https://github.com/SSShilei/gym-agent/releases/download/v0.2.2/Gym-Agent-0.2.2.apk)，真机和模型验证范围见[测试报告](docs/dev/V22_TEST_REPORT.md)。
+
+[原型与 Android 对照图](docs/dev/V22_VISUAL.md) · [交互与验收](docs/dev/TRAINING_AGENT_DESIGN_V2.md) · [审查记录](docs/dev/V22_CODE_REVIEW.md)
 
 ## 第一次使用
 
-1. 在「设置」核对可用器械、最小重量、步进或固定档位，按需修改热身比例。
+1. 从今天右上角进入「设置」，核对可用器械、最小重量、步进或固定档位，按需修改热身比例。
 2. 在「今天」选择训练或建立计划。胸、背、肩、腿分别保存配置，「其他」从空列表自由组合。开始后按组记录。用「切换动作」查看进度并恢复跳过的组。最近一组可从回执撤销。收起后从「今天」继续，结束须核对并确认。未保存输入在强制停止后可能丢失。
 3. 在「历史」查看计划快照和实绩，按场次纠错。在「身体」补录测量。同日趋势取最后一次，详细记录全部保留。
-4. 在「今天 → 饮食日记 → 记一餐」选择食物、输入标签或先留待补项。确认后才计入当天。编辑餐次时可追加或跨日移动。
-5. 在「设置 → 备份与恢复」将明文 JSON 保存到可信位置。仅迁移已保存业务数据及开练日期。进行中和放弃场次详情、会话、私有图片、凭据及待确认任务不导出。恢复是整份替换，先导出原数据并核对变更数量。
+4. 在「今天 → 饮食 → 记一餐」选择食物、输入标签或先留待补项。确认后才计入当天。编辑餐次时可追加或跨日移动。
+5. 「AI 教练」可在本地答题、按条件核对已生成的七日草案、查看本机统计。计划页点动作编辑参数，点日历切周，点右上角更多查找动作库、器械和调课。
+6. 在「设置 → 备份与恢复」将明文 JSON 保存到可信位置。仅迁移已保存业务数据及开练日期。进行中和放弃场次详情、会话、私有图片、凭据及待确认任务不导出。恢复是整份替换，先导出原数据并核对变更数量。
 
 ## 可选云端功能
 
@@ -26,7 +29,7 @@
 .\gradlew.bat :app:assembleDebugAndroidTest
 ```
 
-调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 3，versionName 为 0.2.0-debug。正式签名尚未配置。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
+调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 4，versionName 为 0.2.2-debug。正式包独立签名，安装与签名维护见[交付说明](docs/dev/V22_TEST_REPORT.md)。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
 
 ## 目录
 
