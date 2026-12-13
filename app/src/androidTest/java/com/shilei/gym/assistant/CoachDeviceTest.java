@@ -255,6 +255,82 @@ public class CoachDeviceTest {
             db.close();
         }
     }
+    private void nextWeek() {
+        LocalDate monday=LocalDate.now().with(DayOfWeek.MONDAY);
+        view(monday.getMonthValue()+" 月 "+monday.getDayOfMonth()+" 日",false,true);
+        waitUntil("打开下一周",a->{
+            var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            var page=host.getChildFragmentManager().getPrimaryNavigationFragment();
+            if(!(page instanceof com.shilei.gym.ui.WeekFragment))return false;
+            try {
+                var field=com.shilei.gym.ui.TrainingPage.class.getDeclaredField("dialogs");
+                field.setAccessible(true);
+                for(Object value:(List<?>)field.get(page)) {
+                    var dialog=(android.app.Dialog)value;
+                    TextView action=match(dialog.getWindow().getDecorView(),"下一周");
+                    if(action!=null && action.isLaidOut())return action.performClick();
+                }
+            } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
+            return false;
+        });
+        view("下周 · ",false,false);
+    }
+    @Test public void todayTwoAnswersResumeFromPlanForSameMonday() throws Exception {
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Field field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        Object previous=field.get(null);
+        GymDatabase db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        field.set(null,db);
+        try {
+            var repo=new GymRepository(db);
+            var s=repo.read();
+            var service=new WeekSessions(db,Clock.systemDefaultZone(),()->-1);
+            String monday=LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)).toString();
+            scenario=ActivityScenario.launch(MainActivity.class);
+            waitUntil("今天",a->state(a)!=null && s.dataset.equals(state(a).dataset));
+            view("AI 排课",false,true);
+            view("增肌",true,true);
+            view("规律训练",true,true);
+            view(AVAILABILITY.prompt,true,false);
+            var before=service.list(s.dataset);
+            assertEquals(1,before.size());
+            String id=before.get(0).id();
+            var original=service.open(s.dataset,id);
+            assertEquals(monday,original.header().monday);
+            assertEquals("增肌",original.survey().value(GOAL));
+            assertEquals("规律训练",original.survey().value(EXPERIENCE));
+            assertSame(AVAILABILITY,original.header().question);
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
+            waitUntil("收起周问卷",a->panel(a)==null);
+            scenario.onActivity(a->assertTrue(a.findViewById(R.id.week).performClick()));
+            waitUntil("进入计划页",a->root(a)==null && a.findViewById(R.id.coach22_input)==null);
+            nextWeek();
+            view("AI 排课",false,true);
+            view(AVAILABILITY.prompt,true,false);
+            waitUntil("同一对话",a->week(a)!=null && week(a).current()!=null && id.equals(week(a).current().id()));
+            scenario.onActivity(a->{
+                var restored=week(a).current();
+                assertEquals(monday,restored.header().monday);
+                assertEquals(original.revision(),restored.revision());
+                assertEquals("增肌",restored.survey().value(GOAL));
+                assertEquals("规律训练",restored.survey().value(EXPERIENCE));
+                assertSame(AVAILABILITY,restored.header().question);
+            });
+            assertEquals(1,service.list(s.dataset).size());
+            assertEquals(original.revision(),service.open(s.dataset,id).revision());
+            assertTrue(repo.read().plans.isEmpty());
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
+            waitUntil("查看已选答案",a->panel(a)==null);
+            view("增肌",false,false);
+            view("规律训练",false,false);
+            capture("coach-cross");
+        } finally {
+            if(scenario!=null)scenario.close();
+            field.set(null,previous);
+            db.close();
+        }
+    }
     @Test public void answerEditAdoptReceiptAndInterruptedStream() throws Exception {
         var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Field field=GymDatabase.class.getDeclaredField("instance");
