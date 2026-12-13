@@ -88,7 +88,7 @@ public final class MainActivity extends AppCompatActivity {
         NavHostFragment host = (NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host);
         NavController nav = java.util.Objects.requireNonNull(host).getNavController();
         nav.addOnDestinationChangedListener((controller, destination, args) -> {
-            android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId());
+            android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId()==R.id.diary ? R.id.today : destination.getId());
             binding.tabs.setVisibility(item == null ? View.GONE : View.VISIBLE);
             if (item != null) item.setChecked(true);
             resumeLabel();

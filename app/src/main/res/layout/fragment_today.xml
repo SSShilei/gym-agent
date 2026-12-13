@@ -1,31 +1,40 @@
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="@color/card_surface" app:cardElevation="0dp" app:cardCornerRadius="20dp" app:strokeWidth="0dp">
-
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/v22_gap" android:orientation="vertical"
+    android:background="@drawable/v22_hero">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="20dp" android:background="@drawable/hero_gradient">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-        <TextView android:id="@+id/eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="@color/pink_text" android:textSize="14sp" android:textStyle="bold" />
-        <TextView android:id="@+id/headline" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="14dp" android:textColor="@color/ink" android:textSize="24sp" android:textStyle="bold" />
-        <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:textColor="@color/muted" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+        android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="0dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:paddingTop="14dp" android:orientation="vertical">
+            <TextView android:id="@+id/eyebrow" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:paddingHorizontal="9dp" android:paddingVertical="4dp" android:gravity="center_vertical"
+                android:drawablePadding="4dp" android:textColor="@color/pine" android:textSize="12sp" android:textStyle="bold" />
+            <TextView android:id="@+id/headline" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="7dp" android:includeFontPadding="false"
+                android:textColor="@color/ink" android:textSize="26sp" android:textStyle="bold" />
+            <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:includeFontPadding="false"
+                android:textColor="@color/muted" android:textSize="13sp" android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/timer" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="5dp" android:textSize="15sp" android:paddingHorizontal="9dp" android:paddingVertical="5dp"
+                android:textColor="@android:color/white" android:textStyle="bold" android:visibility="gone" />
         </LinearLayout>
-        <ImageView android:id="@+id/art" android:layout_width="88dp" android:layout_height="92dp" android:src="@drawable/training_track" android:contentDescription="@null" />
-        </LinearLayout>
-        <TextView android:id="@+id/timer" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:fontFamily="monospace" android:textSize="22sp"
-            android:textColor="@color/pine" android:textStyle="bold" android:visibility="gone" />
-        <com.google.android.material.progressindicator.LinearProgressIndicator
-            android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" app:indicatorColor="@color/pine" app:trackColor="@color/card_surface"
-            app:trackThickness="6dp" app:trackCornerRadius="3dp" android:visibility="gone" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/primary"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
-            android:layout_marginTop="16dp" android:textColor="@color/card_surface" app:backgroundTint="@color/pine"
-            android:textSize="16sp" android:textStyle="bold" />
+        <ImageView android:id="@+id/art" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="124dp" app:srcCompat="@drawable/v22_equipment" android:contentDescription="@null" />
     </LinearLayout>
-</com.google.android.material.card.MaterialCardView>
+    <LinearLayout android:id="@+id/pair" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="9dp" android:paddingBottom="11dp">
+        <com.google.android.material.button.MaterialButton android:id="@+id/primary"
+            android:layout_width="0dp" android:layout_weight="1.5" android:layout_height="wrap_content"
+            android:minHeight="50dp" android:insetTop="2dp" android:insetBottom="2dp"
+            android:paddingHorizontal="6dp" android:textColor="@android:color/white" app:backgroundTint="@color/v22_primary"
+            app:iconGravity="textStart" app:iconSize="16dp" app:iconTint="@android:color/white"
+            android:textSize="16sp" android:textStyle="bold" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/secondary"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:minHeight="50dp" android:insetTop="2dp" android:insetBottom="2dp"
+            android:layout_marginStart="9dp" android:paddingHorizontal="5dp" android:textColor="@color/pine"
+            app:backgroundTint="@color/card_surface" android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

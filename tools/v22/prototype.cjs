@@ -1,0 +1,31 @@
+// Exercise the original offline design through its visible controls, without injecting demo state.
+const { chromium } = require("playwright")
+const path = require("node:path")
+const { pathToFileURL } = require("node:url")
+const fs = require("node:fs")
+const base = path.resolve(__dirname, "../..")
+const source = pathToFileURL(path.join(base, "docs/dev/proposals/gym-agent-v22.html")).href
+const width = Number(process.env.VIEWPORT || 360)
+const dest = path.join(base, "build", "prototype22", String(width))
+fs.mkdirSync(dest, { recursive: true })
+;(async () => {
+  const browser = await chromium.launch({channel:"chrome", headless:true, chromiumSandbox:true})
+  try {
+    const page = await browser.newPage({ viewport:{width,height:740}, offline:true, locale:"zh-CN" })
+    page.setDefaultTimeout(3500)
+    await page.goto(source)
+    const controls = () => page.locator("#phone [data-a]:visible").evaluateAll(nodes => nodes.map(x=>x.dataset.a))
+    for (const step of process.argv.slice(2)) {
+      if(step.startsWith("@")) {
+        await page.waitForTimeout(260)
+        const name=step.slice(1)
+        if(!/^[a-z0-9-]+$/.test(name)) throw Error(name)
+        await page.screenshot({path:path.join(dest,name+".png")})
+        console.log(name,(await controls()).join(" "))
+      } else if(step === "reset") await page.reload()
+      else if(step === "more") await page.getByText("更多训练操作",{exact:true}).click()
+      else if(/^\d+$/.test(step)) await page.waitForTimeout(+step)
+      else await page.locator('#phone [data-a="'+step+'"]:visible').first().click()
+    }
+  } finally { await browser.close() }
+})().catch(e=>{console.error(e);process.exitCode=1})

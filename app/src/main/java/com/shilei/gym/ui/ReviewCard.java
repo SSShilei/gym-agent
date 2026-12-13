@@ -186,6 +186,7 @@ public final class ReviewCard {
         n.setGravity(Gravity.CENTER);
         cell.addView(n);
         TextView t=text(label,sp==14 ? 10 : 11,sub,false);
+        t.setGravity(Gravity.CENTER);
         t.setPadding(0,dp(3),0,0);
         cell.addView(t);
         if (action!=null) tap(cell,label+" "+value+"，查看训练明细",action);
@@ -211,7 +212,9 @@ public final class ReviewCard {
             cell.setGravity(Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
             String label="第 "+(i+1)+" 周";
             tap(cell,label+"，"+bin.range().start()+" 至 "+bin.range().end()+"，"+groups+" 组",() -> pick.accept(pos));
-            cell.addView(text(Integer.toString(groups),12,ink,true));
+            var value=text(Integer.toString(groups),12,ink,true);
+            value.setGravity(Gravity.CENTER);
+            cell.addView(value);
             int[] colors=i==3 ? new int[]{0xff3863cf,0xff729ef5} : new int[]{0xff8faaff,0xffc8deff};
             GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,colors);
             float r=dp(8),s=dp(2);
@@ -221,7 +224,9 @@ public final class ReviewCard {
             var lp=new LinearLayout.LayoutParams(MATCH_PARENT,dp(Math.max(3,Math.round(groups*58f/peak))));
             lp.setMargins(dp(8),dp(3),dp(8),dp(3));
             cell.addView(bar,lp);
-            cell.addView(text(label,12,sub,false));
+            var caption=text(label,12,sub,false);
+            caption.setGravity(Gravity.CENTER);
+            cell.addView(caption);
             chart.addView(cell,flex(i==0 ? 0 : 10));
         }
     }

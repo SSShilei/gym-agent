@@ -73,9 +73,9 @@ public class HealthPagesTest {
             await(() -> gym.state().getValue() != null);
             View root = activity.getWindow().getDecorView();
             var nav = host(activity).getNavController();
-            nav.navigate(R.id.coach);
-            await(() -> find(root, "配置云端功能") != null);
-            find(root, "配置云端功能").performClick();
+            nav.navigate(R.id.settings);
+            await(() -> find(root, "云端功能与教练偏好") != null);
+            find(root, "云端功能与教练偏好").performClick();
             await(() -> find(root, "保存云端设置") != null);
             nav.popBackStack(R.id.today, false);
             nav.navigate(R.id.photo);

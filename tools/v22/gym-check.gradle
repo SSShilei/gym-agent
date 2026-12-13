@@ -1,0 +1,12 @@
+// Optional integration builds only. Never install a personal package for a test.
+def root = gradle.startParameter.initScripts.find { it.name == 'gym-check.gradle' }.canonicalFile.parentFile
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        project.androidComponents.finalizeDsl { cfg ->
+            if (!(cfg.defaultConfig.versionCode in [3, 4])) throw new GradleException("V2 or V2.2 required")
+            cfg.buildTypes.getByName("debug").applicationIdSuffix = ".v22verify"
+            cfg.sourceSets.getByName("debug").res.srcDir(new File(root,"res"))
+            cfg.sourceSets.getByName("androidTest").java.srcDir(new File(root,"verify" + cfg.defaultConfig.versionCode))
+        }
+    }
+}

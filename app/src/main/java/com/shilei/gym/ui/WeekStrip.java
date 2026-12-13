@@ -64,12 +64,17 @@ public final class WeekStrip {
             title.setOnClickListener(v -> datePicker.run());
             title.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,R.drawable.v22_chevron,0);
         }
-        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(c.getResources().getConfiguration().fontScale>1.15f || c.getResources().getConfiguration().screenWidthDp<=320)
+            head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        else {
+            head.addView(title,-2,-2);
+            head.addView(new View(c),new LinearLayout.LayoutParams(0,0,1));
+        }
         TextView ai=text(c,"AI 排课",13,true,c.getColor(R.color.pine));
         ai.setBackground(round(c,13,c.getColor(R.color.blue_panel)));
         ai.setPadding(pad,dp(c,7),pad,dp(c,7));
         ai.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.v22_sparkle,0,0,0);
-        ai.setCompoundDrawableTintList(ai.getTextColors());
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(ai,ai.getTextColors());
         ai.setCompoundDrawablePadding(dp(c,4));
         ai.setOnClickListener(v -> survey.run());
         head.addView(ai,-2,-2);

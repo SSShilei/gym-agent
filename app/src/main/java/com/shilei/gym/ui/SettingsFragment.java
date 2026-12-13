@@ -14,7 +14,7 @@ public final class SettingsFragment extends TrainingPage {
         title("设置",true);
         var preferences=requireContext().getSharedPreferences("appearance",0);
         card(box -> {
-            label(box,"外观和提醒",19,true);
+            label(box,"外观",19,true);
             var modes=line(box);
             int selected=preferences.getInt("mode",-1);
             for (int mode:new int[]{-1,1,2}) {
@@ -24,21 +24,24 @@ public final class SettingsFragment extends TrainingPage {
                     redraw();
                 });
             }
+        });
+        card(box -> {
+            label(box,"训练与提醒",19,true);
             var check=new com.google.android.material.checkbox.MaterialCheckBox(requireContext());
             check.setText("每天首次开练前提醒称重");
             check.setChecked(preferences.getBoolean("weigh",false));
             check.setOnCheckedChangeListener((view,on) -> preferences.edit().putBoolean("weigh",on).apply());
             box.addView(check);
+            button(box,"热身比例与时长估算",false,() -> warmup(Training.profile(data)));
             button(box,"休息提醒",false,() -> com.shilei.gym.reminder.Reminders.settings(this));
         });
         Profile profile = Training.profile(data);
         card(box -> {
-            label(box,"训练设置",19,true);
+            label(box,"场地与器械",19,true);
             label(box,"已启用 " + profile.gear.stream().filter(g -> g.enabled).count()
                     + " 种器械    ·    " + profile.warmupPercent.size() + " 档自动热身",14,false);
             button(box,"场地与杠片",false,() -> EquipmentUi.places(this));
             button(box,"器械与可用重量",false,() -> equipment(profile));
-            button(box,"热身比例与时长估算",false,() -> warmup(profile));
         });
         card(box -> {
             label(box,"动作库",19,true);
@@ -49,8 +52,12 @@ public final class SettingsFragment extends TrainingPage {
                 button(box,e.name + (e.enabled ? "  ·  自建" : "  ·  已停用"),false,() -> description(e,true));
         });
         card(box -> {
-            label(box,"数据与隐私",19,true);
+            label(box,"云端与隐私",19,true);
             button(box,"云端功能与教练偏好",false,() -> go(R.id.cloud,null,null));
+            label(box,"排课、复盘和餐照识别分别确认发送。查看图表不会联网。",14,false);
+        });
+        card(box -> {
+            label(box,"本地数据",19,true);
             button(box,"备份与恢复",false,() -> go(R.id.backup,null,null));
             label(box,"训练、测量和手动记餐均可离线使用。请定期导出本地记录。",14,false);
         });

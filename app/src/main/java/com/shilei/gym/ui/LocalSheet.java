@@ -26,7 +26,7 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(panel.getRoot(), (v, insets) -> {
             var bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()
                     | androidx.core.view.WindowInsetsCompat.Type.ime());
-            v.setPadding(dp(16) + bars.left, dp(12) + bars.top, dp(16) + bars.right, bars.bottom);
+            v.setPadding(dp(16) + bars.left, dp(10), dp(16) + bars.right, bars.bottom);
             return insets;
         });
         return panel.getRoot();
@@ -37,7 +37,16 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
         var dialog = (BottomSheetDialog) requireDialog();
         dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         var sheet = (View)panel.getRoot().getParent();
-        sheet.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+        int height = requireActivity().getWindow().getDecorView().getHeight();
+        sheet.getLayoutParams().height = height>0?Math.round(height*.90f):ViewGroup.LayoutParams.MATCH_PARENT;
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.getWindow().setDimAmount(.22f);
+        var background=WeekStrip.round(requireContext(),28,requireContext().getColor(R.color.card_surface));
+        float r=dp(28);
+        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        sheet.setBackgroundTintList(null);
+        sheet.setBackground(background);
+        panel.getRoot().setBackground(background.getConstantState().newDrawable().mutate());
         sheet.requestLayout();
     }
     @Override public void onDestroyView() {
@@ -52,6 +61,9 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
         panel.apply.setOnClickListener(null);
         panel.apply.setVisibility(View.GONE);
         panel.apply.setEnabled(true);
+        panel.apply.setAlpha(1);
+        panel.decline.setVisibility(View.GONE);
+        panel.decline.setOnClickListener(null);
     }
     protected TextView label(String text, boolean bold) {
         TextView value = new TextView(requireContext());

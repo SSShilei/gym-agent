@@ -36,6 +36,20 @@ public final class GymRepository {
             });
         });
     }
+    /** A refusal protects restore previews without changing plan evidence or expiring another task. */
+    public State declineTargets(State seen,com.shilei.gym.training.LocalChanges.Preview preview,String id) {
+        return db.runInTransaction(() -> {
+            List<GymRow> rows=dao.rows();
+            State current=decode(rows);
+            if(!current.dataset.equals(seen.dataset)) throw new IllegalStateException("数据集已变化");
+            if(current.local(com.shilei.gym.training.LocalChanges.KIND,id)!=null) return current;
+            com.shilei.gym.training.LocalChanges.decide(current,preview,Collections.emptySet(),true,id,
+                    java.time.Clock.systemDefaultZone());
+            current.protection++;
+            persist(rows,current);
+            return current;
+        });
+    }
     public State replace(State seen, State restored) {
         return transaction(Objects.requireNonNull(seen), null, Objects.requireNonNull(restored));
     }

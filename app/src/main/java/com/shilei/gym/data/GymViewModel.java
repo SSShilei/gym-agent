@@ -41,6 +41,13 @@ public final class GymViewModel extends AndroidViewModel {
     public void confirm(State seen, String kind, String id, Consumer<State> command, Consumer<State> success) {
         execute(() -> repository.confirm(seen, kind, id, command), success);
     }
+    public void decideTargets(State seen,com.shilei.gym.training.LocalChanges.Preview preview,
+                              java.util.Set<String> selected,boolean decline,String id,Consumer<State> success) {
+        if(decline) execute(() -> repository.declineTargets(seen,preview,id),success);
+        else confirm(seen,com.shilei.gym.training.LocalChanges.KIND,id,s ->
+                com.shilei.gym.training.LocalChanges.decide(s,preview,selected,false,id,
+                        java.time.Clock.systemDefaultZone()),success);
+    }
     private void execute(java.util.concurrent.Callable<State> action, Consumer<State> success) {
         if (closed) return;
         worker.execute(() -> {

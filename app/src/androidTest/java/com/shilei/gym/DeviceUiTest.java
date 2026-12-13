@@ -2,7 +2,16 @@ package com.shilei.gym;
 
 import static org.junit.Assert.*;
 
-import android.os.SystemClock;
+import android.os.*;
+import android.graphics.Bitmap;
+import android.view.Window;
+import android.view.PixelCopy;
+import java.io.FileOutputStream;
+import java.math.BigDecimal;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import com.shilei.gym.body.Body;
+import com.shilei.gym.nutrition.*;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -17,7 +26,6 @@ import com.shilei.gym.data.*;
 import com.shilei.gym.training.Training;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -50,7 +58,7 @@ public class DeviceUiTest {
     }
 
     private void await(String description, Predicate<MainActivity> condition) {
-        long deadline = SystemClock.elapsedRealtime() + 25000;
+        long deadline = SystemClock.elapsedRealtime() + 12000;
         AtomicBoolean ready = new AtomicBoolean();
         do {
             scenario.onActivity(a -> ready.set(condition.test(a)));
@@ -99,11 +107,320 @@ public class DeviceUiTest {
         return new ViewModelProvider(a).get(GymViewModel.class).state().getValue();
     }
 
+    private Window screenshotWindow(MainActivity a) {
+        var fm = a.getSupportFragmentManager();
+        for (var f : fm.getFragments()) if (f instanceof androidx.fragment.app.DialogFragment d
+                && d.getDialog()!=null && d.requireDialog().getWindow().getDecorView().hasWindowFocus())
+            return d.requireDialog().getWindow();
+        var host = (NavHostFragment) fm.findFragmentById(R.id.nav_host);
+        var page = host.getChildFragmentManager().getPrimaryNavigationFragment();
+        if (page instanceof com.shilei.gym.ui.TrainingPage) try {
+            var field = com.shilei.gym.ui.TrainingPage.class.getDeclaredField("dialogs");
+            field.setAccessible(true);
+            for (Object value : (java.util.List<?>)field.get(page)) {
+                var dialog=(android.app.Dialog)value;
+                if (dialog.isShowing() && dialog.getWindow().getDecorView().hasWindowFocus()) return dialog.getWindow();
+            }
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+        return a.getWindow();
+    }
+
+    private void capture(String name) throws Exception {
+        if (Build.VERSION.SDK_INT < 26 || !"true".equals(InstrumentationRegistry.getArguments().getString("workoutShots"))) return;
+        SystemClock.sleep(550);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Bitmap> screenshot = new AtomicReference<>();
+        AtomicInteger status = new AtomicInteger(-1);
+        scenario.onActivity(a -> {
+            Window window = screenshotWindow(a);
+            View root = window.getDecorView();
+            Bitmap pixels = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+            screenshot.set(pixels);
+            PixelCopy.request(window, pixels, result -> {
+                status.set(result);
+                done.countDown();
+            }, new Handler(Looper.getMainLooper()));
+        });
+        assertTrue(done.await(4, TimeUnit.SECONDS));
+        assertEquals(PixelCopy.SUCCESS, status.get());
+        try (FileOutputStream out = InstrumentationRegistry.getInstrumentation().getTargetContext()
+                .openFileOutput(name + ".png", 0)) {
+            assertTrue(screenshot.get().compress(Bitmap.CompressFormat.PNG, 100, out));
+        } finally { screenshot.get().recycle(); }
+    }
+
+    private static void reveal(View item) {
+        item.requestRectangleOnScreen(new android.graphics.Rect(0,0,item.getWidth(),item.getHeight()),true);
+    }
+
+    private void scrollClick(String label) {
+        await(label, a -> {
+            TextView v=locate(a.findViewById(android.R.id.content),label);
+            if (v==null) {
+                androidx.recyclerview.widget.RecyclerView list = a.findViewById(R.id.list);
+                if (list!=null) list.scrollBy(0,Math.max(1,list.getHeight()/2));
+                return false;
+            }
+            if (!v.isLaidOut()) return false;
+            if (!v.getGlobalVisibleRect(new android.graphics.Rect())) { reveal(v); return false; }
+            View target=v;
+            while(!target.isClickable() && target.getParent() instanceof View parent) target=parent;
+            return target.isEnabled() && target.performClick();
+        });
+    }
+
+    private void tab(int id) {
+        scenario.onActivity(a -> assertTrue(a.findViewById(id).performClick()));
+        destination(id);
+    }
+
+    private static void history(State s, LocalDate date, int grams) {
+        var time= new Training.Time(date.atTime(10,0).atZone(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli(), 1000,1,java.time.ZoneId.systemDefault().getId());
+        var plan=Training.editPlan(s,date.toString());
+        for (String id : new String[]{"bench-press","push-up","pushdown"}) {
+            var e=Training.entry(s,id,3,id.equals("push-up")?null:Integer.valueOf(id.equals("pushdown")?15000:grams),8,90);
+            e.slotId=id;
+            plan.entries.add(e);
+        }
+        var active=Training.start(s,Training.applyPlan(s,plan),time);
+        for(var e:active.entries) for(var row:e.sets)
+            Training.complete(s,active.id,row.id,row.grams,row.count,time);
+        Training.finish(s,active.id,false,new Training.Time(time.wall()+2400000L,2401000,1,time.zone()));
+    }
+
+    private void dashboard(int rest) {
+        GymRepository repo = new GymRepository(isolated);
+        LocalDate date = LocalDate.now();
+        State seed=repo.write(repo.read(),s -> {
+            history(s,date.minusDays(5),57500);
+            history(s,date.minusDays(2),60000);
+            var plan=Training.editPlan(s,date.toString());
+            plan.title="练胸日";
+            for(String id:new String[]{"bench-press","push-up","pushdown"}) {
+                var e=Training.entry(s,id,3,id.equals("push-up")?null:Integer.valueOf(id.equals("pushdown")?15000:60000),8,rest);
+                e.progression="linear";
+                e.slotId=id;
+                plan.entries.add(e);
+            }
+            Training.applyPlan(s,plan);
+            for(int i=0;i<7;i++) {
+                LocalDate d=date.minusDays(i);
+                long at=d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+                Body.save(s,Body.create("体重",d.toString(),BigDecimal.valueOf(new int[]{725,728,726,728,731,729,731}[i],1),at));
+            }
+            var weight=new Models.Goal();
+            weight.day=date.minusDays(5).toString();
+            weight.weightGrams=70000;
+            Nutrients.saveGoal(s,weight);
+            var goal=new Models.Goal();
+            goal.day=date.toString();
+            goal.kcal=BigDecimal.valueOf(2200);
+            goal.protein=BigDecimal.valueOf(130);
+            goal.carbs=BigDecimal.valueOf(240);
+            goal.fat=BigDecimal.valueOf(75);
+            Nutrients.saveGoal(s,goal);
+            for(int i=0;i<2;i++) {
+                var meal=Nutrition.draft(date.toString(),Nutrition.TYPES.get(i));
+                for(int index : i==0 ? new int[]{1,4,7} : new int[]{0,5,10})
+                    meal.portions.add(Nutrition.portion(Nutrition.foods(s).get(index),BigDecimal.valueOf(150),"g",false));
+                Nutrition.confirm(s,meal,null,0);
+            }
+        });
+        scenario=ActivityScenario.launch(MainActivity.class);
+        destination(R.id.today);
+        scenario.onActivity(a->a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+        await("fixture loaded",a -> state(a)!=null && seed.dataset.equals(state(a).dataset)
+                && a.findViewById(R.id.primary)!=null && a.findViewById(R.id.primary).isLaidOut());
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void trainingAcrossRootsAndLastTenSeconds() throws Exception {
+        dashboard(10);
+        capture("today");
+        primary(R.id.primary,"开始训练");
+        destination(R.id.workout);
+        await("ready",a -> a.findViewById(R.id.weight)!=null);
+        capture("training-collapsed");
+        scrollClick("更多训练操作");
+        await("open",a->a.findViewById(R.id.skip_remaining)!=null);
+        scenario.onActivity(a->reveal(a.findViewById(R.id.skip_remaining)));
+        capture("training-expanded");
+        scrollClick("更多训练操作");
+        primary(R.id.record_set,"60 kg");
+        await("last seconds",a-> state(a).active().rest!=null && a.findViewById(R.id.skip_rest).isShown());
+        capture("rest-ten");
+        scenario.onActivity(a -> a.findViewById(R.id.plus).performClick());
+        await("plus",a->state(a).active().rest.seconds>10);
+        capture("rest-normal");
+        long deadline=new GymRepository(isolated).read().active().rest.elapsedEnd;
+        click("收起训练");
+        destination(R.id.today);
+        await("resume",a-> a.findViewById(R.id.primary)!=null && a.findViewById(R.id.primary).isShown());
+        capture("today-rest");
+        tab(R.id.history);
+        await("return bar",a->a.findViewById(R.id.resume_workout).isShown());
+        capture("history-resume");
+        scenario.onActivity(a->a.findViewById(R.id.resume_workout).performClick());
+        destination(R.id.workout);
+        assertEquals(deadline,new GymRepository(isolated).read().active().rest.elapsedEnd);
+        click("结束本场");
+        capture("finish-review");
+        sheet("返回训练");
+        assertEquals(Models.Status.PENDING,new GymRepository(isolated).read().active().entries.get(0).sets.get(1).status);
+        click("结束本场");
+        sheet("保存 1 组并结束");
+        destination(R.id.report);
+        capture("workout-report");
+        scenario.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+        destination(R.id.history);
+        tab(R.id.today);
+        await("saved",a -> locate(a.findViewById(android.R.id.content),"查看报告")!=null);
+        capture("today-complete");
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void editPlanViewEvidenceAndApplyTwoOfThree() throws Exception {
+        dashboard(90);
+        tab(R.id.week);
+        capture("plan");
+        scrollClick("杠铃卧推");
+        await("edit",a -> locate(screenshotWindow(a).getDecorView(),"120 秒")!=null);
+        capture("edit");
+        sheet("120 秒");
+        capture("fill");
+        sheet("一键填充 3 个工作组");
+        String today=LocalDate.now().toString();
+        await("fill saved",a->state(a).plan(today).entries.get(0).sets.get(0).restSeconds==120);
+        capture("filled");
+        scenario.onActivity(a -> assertTrue(a.findViewById(R.id.plan22_more).performClick()));
+        sheet("下次目标");
+        await("options",a->locate(screenshotWindow(a).getDecorView(),"1 · 杠铃卧推")!=null);
+        capture("choices-empty");
+        scenario.onActivity(a -> assertFalse(screenshotWindow(a).findViewById(R.id.apply).isEnabled()));
+        sheet("1 · 杠铃卧推");
+        sheet("2 · 俯卧撑");
+        capture("choices");
+        sheet("2 · 俯卧撑");
+        sheet("1 · 杠铃卧推");
+        scenario.onActivity(a -> assertFalse(screenshotWindow(a).findViewById(R.id.apply).isEnabled()));
+        sheet("1 · 杠铃卧推");
+        sheet("2 · 俯卧撑");
+        for(int i=0;i<20;i++) {
+            sheet("图表依据");
+            await("evidence",a->locate(screenshotWindow(a).getDecorView(),"建议依据")!=null);
+            if(i==0) capture("evidence");
+            sheet("×");
+            await("retained",a->locate(screenshotWindow(a).getDecorView(),"应用已选 2 项")!=null);
+        }
+        sheet("应用已选 2 项");
+        await("receipt",a->locate(screenshotWindow(a).getDecorView(),"本地调整回执")!=null);
+        capture("decision");
+        State saved=new GymRepository(isolated).read();
+        var entries=saved.plan(today).entries;
+        assertTrue(entries.get(0).sets.stream().filter(r->!r.warmup).allMatch(r->r.grams==62500 && r.restSeconds==120));
+        assertEquals(9,(int)entries.get(1).sets.get(0).count);
+        assertEquals(15000,(int)entries.get(2).sets.get(0).grams);
+    }
+
+    @Test public void profileAndMealDashboard() throws Exception {
+        dashboard(90);
+        tab(R.id.history);
+        capture("history");
+        tab(R.id.body);
+        capture("body");
+        tab(R.id.today);
+        scrollClick("饮食");
+        destination(R.id.diary);
+        capture("diary");
+    }
+
+    @Test public void declinePreservesOtherEvidenceAndBlocksStaleRestore() {
+        GymRepository repo=new GymRepository(isolated);
+        String day=LocalDate.now().toString();
+        State source=repo.write(repo.read(),s -> {
+            history(s,LocalDate.now().minusDays(1),60000);
+            var p=Training.editPlan(s,day);
+            var e=Training.entry(s,"bench-press",3,60000,8,90);
+            e.progression="linear";
+            e.slotId="bench-press";
+            p.entries.add(e);
+            Training.applyPlan(s,p);
+        });
+        var preview=com.shilei.gym.training.LocalChanges.preview(source,day,0,java.time.Clock.systemDefaultZone());
+        assertEquals(1,preview.changes().size());
+        var declined=repo.declineTargets(source,preview,"local-decline");
+        assertEquals(source.version,declined.version);
+        assertEquals(source.protection+1,declined.protection);
+        assertEquals(declined.protection,repo.declineTargets(source,preview,"local-decline").protection);
+        assertEquals(60000,(int)repo.read().plan(day).entries.get(0).sets.get(0).grams);
+        assertNotNull(declined.local(com.shilei.gym.training.LocalChanges.KIND,"local-decline"));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test public void largeTextInVerificationWindow() throws Exception {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        org.junit.Assume.assumeTrue(context.getPackageName().endsWith(".v22verify"));
+        dashboard(90);
+        var original=new android.content.res.Configuration(context.getResources().getConfiguration());
+        try {
+            scenario.onActivity(a -> {
+                var res=a.getResources();
+                var scaled=new android.content.res.Configuration(res.getConfiguration());
+                scaled.fontScale=1.45f;
+                res.updateConfiguration(scaled,res.getDisplayMetrics());
+            });
+            tab(R.id.history);
+            tab(R.id.today);
+            await("large font",a -> a.findViewById(R.id.primary) instanceof TextView t
+                    && t.getResources().getConfiguration().fontScale>1.4f && t.isLaidOut()
+                    && t.getTextSize()>19*a.getResources().getDisplayMetrics().density);
+            capture("large-today");
+            primary(R.id.primary,"开始训练");
+            destination(R.id.workout);
+            await("record available",a->a.findViewById(R.id.record_set)!=null
+                    && a.findViewById(R.id.record_set).getGlobalVisibleRect(new android.graphics.Rect()));
+            capture("large-training");
+            scrollClick("更多训练操作");
+            await("large scroll",a->a.findViewById(R.id.skip_remaining)!=null);
+        } finally {
+            scenario.onActivity(a -> a.getResources().updateConfiguration(original,a.getResources().getDisplayMetrics()));
+        }
+    }
+
+    @Test public void compactDarkWindow() throws Exception {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        org.junit.Assume.assumeTrue("Uses isolated verification settings",context.getPackageName().endsWith(".v22verify"));
+        var prefs=context.getSharedPreferences("appearance",0);
+        int old=prefs.getInt("mode",-1);
+        try {
+            assertTrue(prefs.edit().putInt("mode",androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES).commit());
+            compactWindow();
+        } finally {
+            assertTrue(prefs.edit().putInt("mode",old).commit());
+        }
+    }
+
+    private void compactWindow() throws Exception {
+        dashboard(90);
+        destination(R.id.today);
+        scenario.onActivity(a -> a.getWindow().setLayout(Math.round(320*a.getResources().getDisplayMetrics().density),
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        await("compact",a -> a.findViewById(R.id.primary)!=null && a.findViewById(R.id.primary).isShown()
+                && a.getWindow().getDecorView().getWidth() == Math.round(320*a.getResources().getDisplayMetrics().density)
+                && (a.getResources().getConfiguration().uiMode & 48)==32);
+        capture("dark-320");
+        primary(R.id.primary,"开始训练");
+        destination(R.id.workout);
+        await("ready",a->a.findViewById(R.id.record_set)!=null && a.findViewById(R.id.record_set).isShown());
+        capture("dark-training");
+    }
+
     @Test public void navigateOfflineSections() {
         scenario = ActivityScenario.launch(MainActivity.class);
         await("empty test store", a -> state(a) != null && state(a).plans.isEmpty());
         destination(R.id.today);
-        for (int id : new int[] {R.id.week, R.id.history, R.id.body, R.id.today}) {
+        for (int id : new int[] {R.id.week, R.id.coach, R.id.history, R.id.body, R.id.today}) {
             await("tab " + id, a -> {
                 View tab = a.findViewById(id);
                 return tab != null && tab.isShown() && tab.isLaidOut() && tab.isEnabled() && tab.performClick();
@@ -116,7 +433,7 @@ public class DeviceUiTest {
         destination(R.id.today);
         scenario.onActivity(a -> ((androidx.recyclerview.widget.RecyclerView) a.findViewById(R.id.list))
                 .scrollToPosition(3));
-        click("饮食日记");
+        scrollClick("饮食");
         destination(R.id.diary);
         click("记一餐");
         scenario.onActivity(a -> assertTrue(state(a).meals.isEmpty()));
@@ -128,7 +445,14 @@ public class DeviceUiTest {
             for (View root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                 if (root == a.getWindow().getDecorView() || !root.hasWindowFocus()) continue;
                 TextView button = find(root, label);
+                if(button instanceof android.widget.CompoundButton check) {
+                    boolean previous=check.isChecked();
+                    check.performClick();
+                    return previous!=check.isChecked();
+                }
                 if (button != null) return button.performClick();
+                TextView offscreen=locate(root,label);
+                if(offscreen!=null && offscreen.isLaidOut()) reveal(offscreen);
             }
             return false;
         });
@@ -153,6 +477,7 @@ public class DeviceUiTest {
         assertEquals(seed.version, repo.read().version);
         primary(R.id.record_set, "60 kg × 8 次");
         await("rest", a -> state(a).active().rest != null);
+        scrollClick("更多训练操作");
         await("scroll to skip", a -> {
             TextView skip = locate(a.findViewById(android.R.id.content), "跳过本动作剩余 2 组");
             if (skip == null || !skip.isLaidOut()) return false;
@@ -182,7 +507,7 @@ public class DeviceUiTest {
     }
 
     private static TextView locate(View v, String label) {
-        if (v instanceof TextView t && label.contentEquals(t.getText()) && t.isShown()) return t;
+        if (v instanceof TextView t && (label.contentEquals(t.getText()) || t.getText().toString().startsWith(label+"\n")) && t.isShown()) return t;
         if (v instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
             TextView match = locate(group.getChildAt(i), label);
             if (match != null) return match;

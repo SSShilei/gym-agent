@@ -1,6 +1,11 @@
 package com.shilei.gym.today;
 
-import android.view.View;
+import android.view.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.TextView;
+import android.widget.ImageView;
+import com.shilei.gym.ui.WeekStrip;
 import com.shilei.gym.body.Body;
 import android.widget.LinearLayout;
 import android.os.Bundle;
@@ -30,7 +35,7 @@ public final class TodayFragment extends TrainingPage {
     private void tick(Integer seconds) {
         if (countdown==null) return;
         countdown.setVisibility(seconds!=null && seconds>0?View.VISIBLE:View.GONE);
-        if (seconds!=null && seconds>0) countdown.setText("休息还剩 "+Hub.clock(seconds));
+        if (seconds!=null && seconds>0) countdown.setText(getString(R.string.v22_remaining,Hub.clock(seconds)));
     }
     @Override public void onDestroyView() {
         countdown=null;
@@ -55,8 +60,18 @@ public final class TodayFragment extends TrainingPage {
     @Override protected void render() {
         day = LocalDate.now().toString();
         title("今天", false);
-        button(page.top, LocalDate.now().format(DateTimeFormatter.ofPattern("M 月 d 日  E", Locale.CHINA)),
-                false, () -> datePicker(d -> Hub.plan(this,d)));
+        page.pageTitle.setVisibility(View.GONE);
+        LinearLayout header=new LinearLayout(requireContext());
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(2),0,0,0);
+        header.addView(type("今天",24,true),-2,-2);
+        header.addView(type(LocalDate.now().format(DateTimeFormatter.ofPattern("M 月 d 日 · EEEE", Locale.CHINA)),12,false),-2,-2);
+        header.setOnClickListener(v -> datePicker(d -> Hub.plan(this,d)));
+        page.top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
+        int margin=getResources().getConfiguration().screenWidthDp<=360?dp(10):getResources().getDimensionPixelSize(R.dimen.v22_gutter);
+        page.list.setPadding(margin,0,margin,dp(10));
+        var settings = com.shilei.gym.databinding.TodaySettingsBinding.inflate(getLayoutInflater(),page.top,true);
+        settings.getRoot().setOnClickListener(v -> go(R.id.settings,null,null));
         Session active = data.active();
         Plan p = data.plan(day);
         List<Session> sessions=Training.history(data).stream().filter(TrainingStats::validSession)
@@ -68,35 +83,8 @@ public final class TodayFragment extends TrainingPage {
         catch (IllegalArgumentException unavailable) { /* The plan screen explains equipment conflicts. */ }
         Plan forecast=estimate;
         countdown=null;
-        card(box -> {
-            box.setPadding(dp(4),dp(6),dp(4),dp(6));
-            LocalDate monday = LocalDate.parse(day).with(java.time.DayOfWeek.MONDAY);
-            long days=data.sessions.stream().filter(TrainingStats::validSession).map(w -> w.day)
-                    .filter(d -> d.compareTo(monday.toString())>=0 && d.compareTo(monday.plusDays(6).toString())<=0)
-                    .distinct().count();
-            LinearLayout headline=line(box);
-            label(headline,"  本周已练 "+days+" 天",16,true);
-            button(headline,"AI 排课",false,() -> Hub.coach(this,"week",null,null));
-            LinearLayout strip = line(box);
-            for (int i=0;i<7;i++) {
-                LocalDate date = monday.plusDays(i);
-                String key = date.toString();
-                boolean done = data.sessions.stream().anyMatch(w -> w.day.equals(key) && TrainingStats.validSession(w));
-                var mark = button(strip,"一二三四五六日".charAt(i) + "\n" + date.getDayOfMonth(),key.equals(day),
-                        () -> Hub.plan(this,key));
-                mark.setPadding(0,dp(6),0,dp(6));
-                mark.setMinHeight(dp(64));
-                mark.setContentDescription(key + (done ? " 已练" : data.plan(key)!=null ? " 有计划":
-                        Planning.resting(data,key)?" 休息":" 未安排"));
-                if (done || data.plan(key)!=null) {
-                    var dot = new android.graphics.drawable.GradientDrawable();
-                    dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                    dot.setColor(requireContext().getColor(done ? R.color.pink_text : R.color.pine));
-                    dot.setSize(dp(5),dp(5));
-                    mark.setCompoundDrawablesWithIntrinsicBounds(null,null,null,dot);
-                }
-            }
-        });
+        card(box -> WeekStrip.bind(box,data,day,null,null,
+                () -> Hub.coach(this,"week",null,null),key -> Hub.plan(this,key)));
         boolean completedPlan = p!=null && data.sessions.stream().anyMatch(w -> TrainingStats.validSession(w) &&
                 w.day.equals(day) && p.id.equals(w.snapshot.id));
         boolean isRest = data.restDays.stream().anyMatch(r -> day.equals(r.day));
@@ -104,7 +92,25 @@ public final class TodayFragment extends TrainingPage {
             FragmentTodayBinding hero = FragmentTodayBinding.inflate(getLayoutInflater(), frame, false);
             frame.addView(hero.getRoot());
             var config=getResources().getConfiguration();
-            if (config.screenWidthDp<=340 || config.fontScale>1.2f) hero.art.setVisibility(View.GONE);
+            boolean large=config.fontScale>1.20f;
+            if(large) {
+                hero.art.setVisibility(View.GONE);
+                hero.pair.setOrientation(LinearLayout.VERTICAL);
+                for(int i=0;i<hero.pair.getChildCount();i++)
+                    hero.pair.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+            } else if (config.screenWidthDp>360 && config.screenHeightDp>750) {
+                hero.art.getLayoutParams().height=dp(140);
+                hero.headline.setTextSize(29);
+            }
+            hero.eyebrow.setBackground(WeekStrip.round(requireContext(),18,color(R.color.card_surface)));
+            boolean complete=recent!=null && active==null;
+            icon(hero.eyebrow,complete?R.drawable.v22_check:R.drawable.v22_dumbbell,15,color(R.color.pine));
+            hero.primary.setIconResource(complete?R.drawable.v22_chart:R.drawable.v22_play);
+            hero.secondary.setText(p==null && active==null && recent==null ? "建立计划" : "查看计划");
+            hero.secondary.setOnClickListener(v -> {
+                if(p==null && active==null && recent==null) go(R.id.plan,day,null);
+                else Hub.plan(this,day);
+            });
             if (active != null) {
                 int done = sum(active.entries, Status.DONE);
                 int all = sum(active.entries, null);
@@ -120,22 +126,27 @@ public final class TodayFragment extends TrainingPage {
                     }
                     if (!"核对本场".equals(next)) break;
                 }
-                String counts = "已记录 " + done + " 组 · 待练 " + pending + " 组";
-                bind(hero, "训练中  /  " + active.day, next, counts,
+                String title=active.snapshot.title;
+                bind(hero, "训练中"+(day.equals(active.day)?"":" · "+active.day),
+                        title==null?"本场训练":title,done+" / "+all+" 组"+(pending>0?" · "+next:""),
                         pending==0?"核对本场":"继续训练", () -> go(R.id.workout, active.day, active.id));
+                hero.timer.setBackground(WeekStrip.round(requireContext(),11,0xff214ea9));
                 countdown=hero.timer;
                 tick(Hub.seconds(this).getValue());
-                hero.progress.setVisibility(View.VISIBLE);
-                hero.progress.setMax(all);
-                hero.progress.setProgress(done);
             } else if (recent!=null) {
-                bind(hero,completedPlan?"计划已完成":"今日实绩",sessions.size()+" 场训练已完成",
-                        sessions.stream().mapToInt(w -> sum(w.entries,Status.DONE)).sum()+" 组已记录",
-                        "查看本次训练",() -> selectSession(sessions,false));
+                GradientDrawable done=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{color(R.color.v22_done),color(R.color.blue_panel)});
+                done.setCornerRadius(dp(26));
+                hero.getRoot().setBackground(done);
+                long valid=sessions.stream().flatMap(w->w.entries.stream()).flatMap(e->e.sets.stream())
+                        .filter(r->!r.warmup && r.status==Status.DONE).count();
+                bind(hero,completedPlan?"今日已完成":"今日实绩",
+                        sessions.size()==1 && recent.snapshot.title!=null?recent.snapshot.title:sessions.size()+" 场已完成",
+                        valid+" 个有效工作组\n已收录至训练历史","查看报告",() -> selectSession(sessions,false));
             } else if (p!=null) {
                 int groups=p.entries.stream().mapToInt(PlanFill::groupCount).sum();
-                bind(hero,"今日计划",p.title!=null?p.title:p.entries.get(0).name,
-                        p.entries.size()+" 个动作 · "+groups+" 组 · "+duration(data,p),
+                bind(hero,"今日训练",p.title!=null?p.title:p.entries.get(0).name,
+                        p.entries.size()+" 个动作 · "+groups+" 组\n"+duration(data,p).replace("约 ","预计 "),
                         "开始训练",() -> start(p));
             } else if (forecast!=null) {
                 bind(hero,"周期预计",forecast.title==null?"预计训练":forecast.title,
@@ -145,38 +156,118 @@ public final class TodayFragment extends TrainingPage {
                         "胸、背、肩、腿或自由训练","开始训练",() -> go(R.id.choose,day,null));
             }
         });
-        card(box -> {
-            var actions = line(box);
-            button(actions,p==null?"建立计划":"编辑计划",false,() -> go(R.id.plan,day,null));
-            if (recent!=null && active==null)
-                button(actions,"再练一场",false,() -> go(R.id.choose,day,null));
-            else button(actions,"查看计划",false,() -> Hub.plan(this,day));
-            if (active!=null) return;
-            if (recent!=null) button(box,"复盘今天的训练",false,() -> selectSession(sessions,true));
-            else if (locked) label(box,"今天已开练，自动调整已关闭。仍可手动训练。",14,false);
-            else if (p!=null) button(box,"今天时间有限？",false,() -> Hub.coach(this,"duration",day,null));
-            else button(box,"训练模板",false,() -> go(R.id.week,day,"templates"));
-            if (p!=null && recent==null) button(box,"选择训练",false,() -> go(R.id.choose,day,null));
-        });
-        card(box -> {
-            var actions=line(box);
-            label(actions,"今日记录",17,true);
-            button(actions,"记一笔",false,this::quick);
-            button(box,"饮食日记",false,() -> go(R.id.diary,LocalDate.now().toString(),null));
-            label(box,Nutrients.summary(data,day),14,false);
-        });
-        card(box -> {
-            Measurement current=Body.on(data,"体重",day);
-            Goal goal=Nutrients.goal(data,day,true);
-            var row=line(box);
-            label(row,"体重 · "+(current==null?"未记录":kg(current.value)+" kg"),17,true);
-            button(row,"身体记录",false,() -> Hub.measure(this,null));
-            if (goal!=null && goal.weightGrams!=null)
-                label(box,"今日目标 "+kg(goal.weightGrams)+" kg",14,false);
+        if (active==null) {
+            if (recent!=null) prompt("复盘今天的训练","查看每个动作的完成情况",() -> selectSession(sessions,true));
+            else if (locked) prompt("今天已开练，自动调整已关闭","仍可手动选择训练",() -> go(R.id.choose,day,null));
+            else if (p!=null) prompt("今天时间有限？","让教练调整今天的训练时长",() -> Hub.coach(this,"duration",day,null));
+            else prompt("训练模板","挑选一套适合今天的训练",() -> go(R.id.week,day,"templates"));
+        }
+        row(frame -> {
+            LinearLayout section=new LinearLayout(requireContext());
+            section.setGravity(Gravity.CENTER_VERTICAL);
+            section.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout heading=line(section);
+            heading.addView(type("今日记录",16,true),new LinearLayout.LayoutParams(0,-2,1));
+            TextView quick=type("记一笔",13,true);
+            quick.setGravity(Gravity.CENTER);
+            quick.setMinHeight(dp(48));
+            quick.setTextColor(color(R.color.pine));
+            icon(quick,R.drawable.v22_plus,20,color(R.color.pine));
+            quick.setOnClickListener(v -> quick());
+            heading.addView(quick,-2,-2);
+            LinearLayout tiles=line(section);
+            boolean stack=getResources().getConfiguration().fontScale>1.2f;
+            if(stack) tiles.setOrientation(LinearLayout.VERTICAL);
+            var energy=Nutrients.day(data,day).values().get(Nutrients.Metric.ENERGY);
+            var target=Nutrients.Metric.ENERGY.target(Nutrients.goal(data,day,false));
+            String intake=energy.known()==0?"未记录":(energy.approximate()?"约 ":"")+
+                    new java.text.DecimalFormat("#,##0.#",java.text.DecimalFormatSymbols.getInstance(Locale.CHINA)).format(energy.sum());
+            tile(tiles,"饮食",intake,energy.known()==0?"":"千卡",
+                    (energy.missing()>0?"待补 "+energy.missing()+" 项 · ":"")+(target==null?"设置目标":"目标 "+target.toPlainString()+" 千卡"),
+                    new SnapshotChart(requireContext(),energy.progress(target),null),() -> go(R.id.diary,day,null));
+            View space=new View(requireContext());
+            tiles.addView(space,dp(10),dp(10));
+            var weight=Body.on(data,"体重",day);
             Body.Average mean=Body.average(data,day);
-            if (mean.days()>0) label(box,"七日均重 "+mean.kg().stripTrailingZeros().toPlainString()
-                    +" kg · "+mean.days()+" 天有记录",14,false);
+            Integer[] week=new Integer[7];
+            for(int i=0;i<7;i++) {
+                Measurement m=Body.on(data,"体重",LocalDate.parse(day).minusDays(6-i).toString());
+                if(m!=null) week[i]=m.value;
+            }
+            tile(tiles,"体重",weight==null?"未记录":kg(weight.value),weight==null?"":"kg",
+                    mean.days()>0?"7 日均值 "+mean.kg().setScale(1,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+" kg":"记录今天的体重",
+                    new SnapshotChart(requireContext(),0,week),() -> Hub.measure(this,null));
+            frame.addView(section,-1,-2);
         });
+    }
+
+    private int color(int id) { return requireContext().getColor(id); }
+    private TextView type(String text,int size,boolean bold) {
+        TextView label=WeekStrip.text(requireContext(),text,size,bold,color(bold?R.color.ink:R.color.muted));
+        label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        return label;
+    }
+    private void icon(TextView text,int id,int size,int tint) {
+        var drawable=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),id)).mutate();
+        drawable.setTint(tint);
+        drawable.setBounds(0,0,dp(size),dp(size));
+        text.setCompoundDrawablesRelative(drawable,null,null,null);
+        text.setCompoundDrawablePadding(dp(4));
+    }
+    private ImageView art(int id,int size) {
+        ImageView image=new ImageView(requireContext());
+        image.setImageResource(id);
+        image.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return image;
+    }
+    private void prompt(String title,String subtitle,Runnable open) {
+        row(frame -> {
+            LinearLayout box=new LinearLayout(requireContext());
+            box.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{color(R.color.v22_prompt),color(R.color.card_surface)});
+            bg.setCornerRadius(dp(19));
+            bg.setStroke(dp(1),color(R.color.pink_panel));
+            box.setBackground(bg);
+            box.setPadding(dp(12),dp(10),dp(10),dp(10));
+            box.setMinimumHeight(dp(66));
+            box.addView(art(R.drawable.v22_robot,44));
+            LinearLayout info=new LinearLayout(requireContext());
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setPadding(dp(12),0,0,0);
+            var text=type(title,14,true);
+            text.setPadding(0,0,0,dp(3));
+            info.addView(text);
+            info.addView(type(subtitle,12,false));
+            box.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            box.addView(art(R.drawable.v22_chevron,18));
+            box.setOnClickListener(v -> open.run());
+            frame.addView(box,-1,-2);
+        });
+    }
+    private void tile(LinearLayout parent,String title,String value,String unit,String foot,View chart,Runnable open) {
+        boolean food=title.equals("饮食");
+        LinearLayout tile=new LinearLayout(requireContext());
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(12),dp(12),dp(12),dp(12));
+        tile.setBackground(WeekStrip.round(requireContext(),20,color(R.color.card_surface)));
+        tile.setOnClickListener(v -> open.run());
+        LinearLayout header=line(tile);
+        var name=type(title,15,true);
+        icon(name,food?R.drawable.v22_food:R.drawable.v22_scale,16,color(food?R.color.pink_text:R.color.pine));
+        header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(art(R.drawable.v22_chevron,17));
+        LinearLayout measure=line(tile);
+        measure.setGravity(Gravity.BOTTOM);
+        measure.setPadding(0,dp(6),0,dp(4));
+        measure.addView(type(value,value.length()>6?18:23,true),-2,-2);
+        measure.addView(type(" "+unit,12,false),-2,-2);
+        tile.addView(chart,-1,dp(30));
+        var caption=type(foot,12,false);
+        caption.setPadding(0,dp(6),0,0);
+        tile.addView(caption);
+        add(parent,tile);
     }
     private void selectSession(List<Session> sessions,boolean review) {
         Map<String,Runnable> actions=new LinkedHashMap<>();
@@ -201,6 +292,8 @@ public final class TodayFragment extends TrainingPage {
         });
         actions.put("记体重",() -> Hub.measure(this,"体重"));
         actions.put("记腰围",() -> Hub.measure(this,"腰围"));
+        if(data.active()==null) actions.put(Training.history(data).stream().anyMatch(w -> day.equals(w.day) &&
+                TrainingStats.validSession(w))?"再练一场":"选择训练",() -> go(R.id.choose,day,null));
         menu("记一笔",actions);
     }
     private void bind(FragmentTodayBinding view, String eyebrow, String headline, String subtitle,

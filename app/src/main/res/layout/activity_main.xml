@@ -13,7 +13,7 @@
         android:accessibilityLiveRegion="none" />
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/tabs" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:background="@color/card_surface" android:minHeight="64dp" android:elevation="0dp"
+        android:background="@color/card_surface" android:minHeight="64dp" app:elevation="0dp" app:backgroundTint="@color/card_surface"
         app:itemIconSize="@dimen/v22_icon" app:itemPaddingTop="6dp" app:itemPaddingBottom="6dp"
         app:itemActiveIndicatorStyle="@style/V22Indicator" app:itemIconTint="@color/v22_tab" app:itemTextColor="@color/v22_tab"
         app:itemTextAppearanceActive="@style/V22Label" app:itemTextAppearanceInactive="@style/V22Label"

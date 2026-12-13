@@ -1,5 +1,5 @@
 <ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@id/settings" android:layout_width="48dp" android:layout_height="48dp"
-    android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/tab_settings"
+    android:background="@drawable/v22_circle" android:src="@drawable/tab_settings"
     app:tint="@color/ink" android:contentDescription="@string/settings" />
