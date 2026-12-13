@@ -3,4 +3,15 @@
     <item name="coach22_input" type="id" />
     <item name="coach22_send" type="id" />
     <string name="coach22_selected">确定 · 已选 %1$d 项</string>
+    <item name="coach22_new" type="id" />
+    <item name="coach22_history" type="id" />
+    <item name="coach22_more" type="id" />
+    <color name="coach22_primary">#3163D8</color>
+    <color name="coach22_rose">#BE316D</color>
+    <color name="coach22_mint">#DDF5F1</color>
+    <color name="coach22_green">#007D73</color>
+    <color name="coach22_lilac">#EDE8FF</color>
+    <color name="coach22_violet">#704BCE</color>
+    <color name="coach22_sky">#DFEBFF</color>
+    <color name="coach22_blush">#FFE7F0</color>
 </resources>
