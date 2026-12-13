@@ -57,6 +57,42 @@ public class HistoryPageTest {
         return find(root,prefix);
     }
 
+    @Test @Config(qualifiers="w320dp-h640dp-night")
+    public void localEvidenceDrillsIntoOriginalSetAndInvalidatesAfterDeletion() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity=controller.get();
+            GymViewModel gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor("load",() -> gym.state().getValue()!=null);
+            String day=LocalDate.now().toString();
+            gym.write(gym.state().getValue(), s -> {
+                Plan plan=Training.editPlan(s,day);
+                plan.entries.add(Training.entry(s,"bench-press",1,60000,8,0));
+                Session w=Training.start(s,Training.applyPlan(s,plan),Training.Time.now(activity));
+                Training.complete(s,w.id,w.focusSetId,60000,8,Training.Time.now(activity));
+                Training.finish(s,w.id,true,Training.Time.now(activity));
+            });
+            waitFor("save",() -> !Training.history(gym.state().getValue()).isEmpty());
+            State before=gym.state().getValue();
+            String session=Training.history(before).get(0).id;
+            android.os.Bundle args=new android.os.Bundle();
+            args.putString("dataset",before.dataset);
+            args.putLong("version",before.version);
+            args.putString("workoutId",session);
+            EvidenceSheet panel=new EvidenceSheet();
+            panel.setArguments(args);
+            panel.showNow(activity.getSupportFragmentManager(),"local-evidence");
+            root=panel.requireView();
+            visible("指定场次 · "+day);
+            assertTrue(visible(day+" · 76.0 kg").performClick());
+            visible("动作 1 · 第 1 组 · 60 kg × 8 次");
+            assertEquals(before.version,gym.state().getValue().version);
+            gym.write(before,s -> Training.deleteHistory(s,session));
+            visible("相关记录已变更");
+            assertNull(find(root,"动作 1 · 第 1 组"));
+            assertNull(find(root,"查看该场实绩"));
+        }
+    }
+
     @Test public void calendarAndReportsReachExactTrainingDetails() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();
@@ -73,6 +109,14 @@ public class HistoryPageTest {
             });
             waitFor("save",() -> !Training.history(gym.state().getValue()).isEmpty());
             assertTrue(activity.findViewById(R.id.history).performClick());
+            visible("近 7 天");
+            assertTrue(visible("近 4 周").performClick());
+            View bar = (View) visible("第 4 周").getParent();
+            assertTrue(bar.performClick());
+            visible("全部记录");
+            assertTrue(((View)visible("第 4 周").getParent()).performClick());
+            visible("查看本机四周统计");
+            assertTrue(visible("日历").performClick());
             visible("本月 1 天 · 1 组");
             assertTrue(visible("报告").performClick());
             visible("1 天 · 1 场 · 1 组");
