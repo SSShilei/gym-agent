@@ -2,7 +2,11 @@ package com.shilei.gym.ui;
 
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.View;
+import android.view.*;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import com.google.android.material.button.MaterialButton;
+import com.shilei.gym.R;
 import android.widget.*;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
@@ -43,11 +47,15 @@ final class PlanFillUi {
     private final Plan source;
     private final Entry entry;
     private final PlanFill.Draft draft;
-    private final Editor ui;
+    private final PlanSheet ui;
     private final EnumMap<Field,EditText> inputs=new EnumMap<>(Field.class);
     private final EnumSet<Field> changed=EnumSet.noneOf(Field.class);
     private EditText size;
-    private TextView save,summary;
+    private TextView save,summary,hint,toggle;
+    private final Map<Integer,MaterialButton> presets=new LinkedHashMap<>();
+    private boolean dirty;
+    private final List<Cell> cells=new ArrayList<>();
+    private record Cell(String id,Field field,EditText input) {}
     private LinearLayout rows;
     private boolean expanded;
     private PlanFillUi(TrainingPage page, Plan source, Entry entry) {
@@ -56,7 +64,7 @@ final class PlanFillUi {
         this.entry=entry;
         seen=page.data;
         draft=entry==null?null:new PlanFill.Draft(seen,source,entry.id);
-        ui=new Editor(page,entry==null?"统一当天休息时间":entry.name,true);
+        ui=new PlanSheet(page,entry==null?"统一当天休息时间":entry.name);
     }
 
     static void open(TrainingPage page,Plan plan,Entry target) {
@@ -92,84 +100,164 @@ final class PlanFillUi {
         Set<String> loads=new LinkedHashSet<>(),rests=new LinkedHashSet<>();
         for (SetRow r:e.sets) if (!r.warmup) {
             loads.add(amount(e,r.grams,r.count));
-            rests.add(r.restSeconds==0?"不计时":"休 "+r.restSeconds+" 秒");
+            rests.add(r.restSeconds==0?"不计时":r.restSeconds+" 秒");
         }
-        return text+" · "+(e.load==Load.EACH?"每手 ":e.load==Load.ASSISTED?"辅助 ":"")
+        return text+" · "+(e.load==Load.EACH?"每手 ":e.load==Load.ASSISTED?"辅助 ":e.load==Load.EXTRA?"额外负重 ":"")
                 +(loads.size()==1?loads.iterator().next():"逐组设置")
                 +" · "+(rests.size()==1?rests.iterator().next():"分组休息");
     }
 
     private void showEntry() {
         var line=page.line(ui.box);
-        page.label(line,entry.equipment+" · "+load(entry.load),15,false);
-        page.button(line,"带入上次",false,this::history);
+        page.label(line,(entry.load==Load.EACH?"单手重量":entry.equipment)+" · 每组目标",13,false);
+        PlanSheet.chip(page,line,"带入上次",0,R.drawable.plan22_history,this::history)
+                .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         SetRow first=entry.sets.stream().filter(PlanFill::ordinary).findFirst().orElseThrow();
-        page.label(ui.box,"从首个普通工作组开始，只统一改动过的列。热身和递减段单独处理。",14,false);
         counter(null,"工作组数",PlanFill.groupCount(entry));
-        if (entry.load!=Load.BODY) counter(WEIGHT,(entry.load==Load.EACH?"每手":load(entry.load))+" kg",first.grams);
+        if (entry.load!=Load.BODY) counter(WEIGHT,(entry.load==Load.EACH?"每手":entry.load==Load.TOTAL?"重量":load(entry.load))+" kg",first.grams);
         counter(COUNT,entry.timed?"时长（秒）":"次数",first.count);
         counter(REST,"休息（秒）",first.restSeconds);
         presets();
+        var divider=new View(ui.box.getContext());
+        divider.setBackgroundColor(page.requireContext().getColor(R.color.edge));
+        var lp=new LinearLayout.LayoutParams(-1,page.dp(1));
+        lp.setMargins(0,page.dp(6),0,page.dp(6));
+        ui.box.addView(divider,lp);
         var controls=page.line(ui.box);
-        page.label(controls,"工作组预览",16,true);
-        var toggle=page.button(controls,"逐组微调",false,() -> {
+        page.label(controls,"工作组预览",14,true);
+        var disclosure=PlanSheet.chip(page,controls,"逐组微调",0,R.drawable.v22_chevron,() -> {
             read();
             expanded=!expanded;
             render();
         });
-        summary=page.label(ui.box,summary(entry),14,false);
+        disclosure.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_END);
+        disclosure.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        toggle=disclosure;
+        summary=page.label(ui.box,"",14,true);
+        summary.setPadding(page.dp(12),page.dp(10),page.dp(12),page.dp(10));
+        summary.setBackground(WeekStrip.round(page.requireContext(),14,page.requireContext().getColor(R.color.fog)));
         rows=new LinearLayout(ui.box.getContext());
         rows.setOrientation(LinearLayout.VERTICAL);
         ui.box.addView(rows,-1,-2);
-        rows.setOnHierarchyChangeListener(new android.view.ViewGroup.OnHierarchyChangeListener() {
-            public void onChildViewAdded(View parent, View child) { toggle.setText("收起明细"); }
-            public void onChildViewRemoved(View parent, View child) { toggle.setText("逐组微调"); }
-        });
-        page.button(ui.box,"更多 · 排序、替换与移除",false,() -> {
-            ui.sheet.dismiss();
-            if (page instanceof PlanFragment detail) detail.options(source,entry,source.entries.indexOf(entry));
-            else page.go(com.shilei.gym.R.id.plan,source.day,null);
-        });
+        hint=page.label(ui.box,"改动哪个参数，就统一填充哪一列。",13,false);
+        hint.setPadding(0,page.dp(10),0,page.dp(6));
+        if (entry.sets.stream().anyMatch(r -> !PlanFill.ordinary(r)))
+            page.label(ui.box,"不统一热身和递减段。删组或调整自动热身时将另行核对。",13,false);
+        var actions=page.line(ui.box);
+        int index=source.entries.indexOf(entry);
+        page.button(actions,"上移",false,() -> modify(-1)).setEnabled(index>0);
+        page.button(actions,"下移",false,() -> modify(1)).setEnabled(index+1<source.entries.size());
+        page.button(actions,"移除动作",false,() -> modify(0)).setTextColor(page.requireContext().getColor(R.color.pink_text));
         save=page.button(ui.footer,"",true,() -> {
             read();
-            render();
             submit(draft.preview());
         });
+        save.setTextSize(16);
+        save.setMinHeight(page.dp(59));
         render();
         ui.show();
     }
 
+    private void modify(int delta) {
+        Runnable apply=() -> page.gym.write(seen,s -> {
+            Plan target=Training.editPlan(s,source.day);
+            Entry item=State.require(target.entries,entry.id);
+            if (delta==0 && target.entries.size()==1) { Training.deletePlan(s,source.day); return; }
+            if (delta==0) target.entries.remove(item);
+            else {
+                int index=target.entries.indexOf(item);
+                Collections.swap(target.entries,index,index+delta);
+            }
+            target.source="manual";
+            Training.editManual(s,target);
+        },s -> ui.sheet.dismiss());
+        String warning=dirty||expanded?"未保存的参数将放弃。":"";
+        if (delta==0) page.confirm("移除"+entry.name+"？",warning+
+                (source.entries.size()==1?"当天计划会一并移除。":"其余动作保留。")+"历史和已开练场次不受影响。","移除",apply);
+        else if (dirty) page.confirm("仅调整顺序？",warning,"调整顺序",apply);
+        else apply.run();
+    }
+
+    private EditText input(String label,Field field,Integer initial,int sizeSp) {
+        var c=ui.box.getContext();
+        var input=new EditText(c);
+        input.setSaveEnabled(false);
+        input.setSelectAllOnFocus(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
+                (field==WEIGHT?android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL:0));
+        input.setText(field==WEIGHT?kg(initial):String.valueOf(initial));
+        input.setHint("—");
+        input.setContentDescription(label);
+        input.setTextSize(sizeSp);
+        input.setGravity(Gravity.CENTER);
+        input.setTypeface(Typeface.DEFAULT_BOLD);
+        input.setTextColor(c.getColor(R.color.ink));
+        input.setBackground(WeekStrip.round(c,11,c.getColor(R.color.fog)));
+        input.setMinHeight(page.dp(46));
+        input.setPadding(page.dp(2),page.dp(5),page.dp(2),page.dp(5));
+        input.setSingleLine();
+        return input;
+    }
+
     private void counter(Field field,String label,Integer initial) {
         LinearLayout line=page.line(ui.box);
-        var minus=page.button(line,"−",false,() -> step(field,-1));
-        EditText input=field==WEIGHT?ui.weight(label,initial):ui.count(label,initial);
-        View wrapper=(View)input.getParent();
-        while (wrapper.getParent()!=ui.box) wrapper=(View)wrapper.getParent();
-        ui.box.removeView(wrapper);
-        line.addView(wrapper,new LinearLayout.LayoutParams(0,-2,1));
-        var plus=page.button(line,"＋",false,() -> step(field,1));
-        for (var b:new TextView[]{minus,plus}) b.setLayoutParams(new LinearLayout.LayoutParams(page.dp(48),-2));
+        line.setMinimumHeight(page.dp(52));
+        page.label(line,label,13,false);
+        var minus=PlanSheet.chip(page,line,"−",R.color.v22_chip,0,() -> step(field,-1));
+        EditText input=input(label,field,initial,22);
+        line.addView(input,page.dp(72),-2);
+        var plus=PlanSheet.chip(page,line,"＋",R.color.v22_chip,0,() -> step(field,1));
+        for (var b:new MaterialButton[]{minus,plus}) {
+            b.setLayoutParams(new LinearLayout.LayoutParams(page.dp(48),-2));
+            b.setPadding(0,0,0,0);
+            b.setTextSize(20);
+            b.setInsetTop(page.dp(2));
+            b.setInsetBottom(page.dp(2));
+        }
         minus.setContentDescription("减少"+label);
         plus.setContentDescription("增加"+label);
-        input.setContentDescription(label);
         if (field==null) size=input;
         else inputs.put(field,input);
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
             @Override public void afterTextChanged(Editable value) {
+                dirty=true;
+                if (field==REST) highlight();
+                if (summary==null) return;
                 if (field!=null) changed.add(field);
-                if (summary!=null) {
-                    String hint=changed.stream().map(k -> k==WEIGHT?"重量":k==COUNT?"目标":"休息")
-                            .collect(Collectors.joining("、"));
-                    summary.setText("将统一"+(hint.isEmpty()?"工作组数":hint)+"，其他列保留。点逐组微调预览。");
-                    save.setText("一键填充 "+Editor.value(size)+" 个工作组");
-                    rows.removeAllViews();
-                    expanded=false;
+                if (expanded && field!=null) {
+                    for (Cell cell:cells) if (cell.field==field) cell.input.setText(value.toString());
                 }
+                if (expanded && field==null) {
+                    try { read(); render(); }
+                    catch (IllegalArgumentException ignored) { hint.setText("请核对工作组数及各组输入"); }
+                }
+                if (!expanded) preview();
             }
         });
     }
+
+    private void preview() {
+        String names=changed.stream().map(k -> k==WEIGHT?"重量":k==COUNT?(entry.timed?"时长":"次数"):"休息")
+                .collect(Collectors.joining("、"));
+        hint.setText("仅修改"+(names.isEmpty()?"工作组数":names)+"，其他参数不变。");
+        try {
+            int count=Editor.number(size,1,100);
+            draft.resize(count);
+            Entry copy=draft.snapshot();
+            int ordinary=0;
+            for (SetRow r:copy.sets) if (PlanFill.ordinary(r)) {
+                ordinary++;
+                if (changed.contains(WEIGHT)) r.grams=Editor.grams(inputs.get(WEIGHT));
+                if (changed.contains(REST)) r.restSeconds=Editor.number(inputs.get(REST),0,3600);
+                if (changed.contains(COUNT)) r.count=Editor.number(inputs.get(COUNT),1,entry.timed?86400:10000);
+            }
+            summary.setText(summary(copy));
+            save.setText("一键填充 "+ordinary+" 个工作组");
+        } catch (IllegalArgumentException error) { summary.setText(error.getMessage()); }
+    }
+
     private void step(Field f,int direction) {
         EditText input=f==null?size:inputs.get(f);
         if (f==WEIGHT) {
@@ -187,12 +275,32 @@ final class PlanFillUi {
         var options=new LinearLayout(strip.getContext());
         strip.addView(options,-2,-2);
         ui.box.addView(strip,-1,-2);
-        for (int seconds:new int[]{0,60,90,120,180})
-            page.button(options,seconds==0?"不计时":seconds+" 秒",false,() ->
-                    inputs.get(REST).setText(String.valueOf(seconds))).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        for (int seconds:new int[]{0,60,90,120,180}) {
+            var b=PlanSheet.chip(page,options,seconds==0?"不计时":seconds+" 秒",R.color.fog,0,() ->
+                    inputs.get(REST).setText(String.valueOf(seconds)));
+            var lp=new LinearLayout.LayoutParams(-2,-2);
+            lp.setMarginEnd(page.dp(5));
+            b.setLayoutParams(lp);
+            b.setTextSize(13);
+            b.setPadding(page.dp(8),0,page.dp(8),0);
+            presets.put(seconds,b);
+        }
+        highlight();
     }
+
+    private void highlight() {
+        var c=page.requireContext();
+        presets.forEach((seconds,button) -> {
+            boolean selected=String.valueOf(seconds).equals(Editor.value(inputs.get(REST)));
+            button.setSelected(selected);
+            button.setTextColor(selected?android.graphics.Color.WHITE:c.getColor(R.color.muted));
+            button.setBackgroundTintList(ColorStateList.valueOf(c.getColor(selected?R.color.v22_primary:R.color.fog)));
+        });
+    }
+
     private void read() {
-        draft.resize(Editor.number(size,1,100));
+        int count=Editor.number(size,1,100);
+        if (!expanded) draft.resize(count);
         for (Field f:changed) {
             EditText input=inputs.get(f);
             try {
@@ -204,15 +312,49 @@ final class PlanFillUi {
                 throw invalid;
             }
         }
+        if (expanded) {
+            var current=draft.snapshot();
+            for (Cell cell:cells) {
+                SetRow row=State.require(current.sets,cell.id);
+                String value=switch (cell.field) {
+                    case WEIGHT -> kg(row.grams);
+                    case COUNT -> String.valueOf(row.count);
+                    case REST -> String.valueOf(row.restSeconds);
+                };
+                if (Editor.value(cell.input).equals(value)) continue;
+                try {
+                    draft.edit(cell.id,cell.field,cell.field==WEIGHT?Editor.grams(cell.input):
+                            Integer.valueOf(cell.field==REST?Editor.number(cell.input,0,3600):
+                                    Editor.number(cell.input,1,entry.timed?86400:10000)));
+                } catch (IllegalArgumentException error) {
+                    cell.input.requestFocus();
+                    cell.input.setError(error.getMessage());
+                    throw new IllegalArgumentException(cell.input.getContentDescription()+" · "+error.getMessage());
+                }
+            }
+            draft.resize(count);
+            dirty=true;
+        }
         changed.clear();
     }
     private void render() {
         Entry current=draft.snapshot();
         int editable=(int)current.sets.stream().filter(PlanFill::ordinary).count();
-        save.setText("一键填充 "+editable+" 个工作组");
+        save.setText(expanded?"保存 "+editable+" 组":"一键填充 "+editable+" 个工作组");
+        summary.setVisibility(expanded?View.GONE:View.VISIBLE);
         summary.setText(summary(current));
         rows.removeAllViews();
-        if (!expanded) return;
+        cells.clear();
+        toggle.setText(expanded?"收起明细":"逐组微调");
+        if (!expanded) {
+            hint.setText(dirty?"已保留本次调整，保存后生效。":"改动哪个参数，就统一填充哪一列。");
+            return;
+        }
+        hint.setText("微调后可直接保存。再次改上方参数会统一该列。");
+        var head=page.line(rows);
+        page.label(head,"组",13,false).setLayoutParams(new LinearLayout.LayoutParams(page.dp(32),-2));
+        for(String name:new String[]{"重量",entry.timed?"秒数":"次数","休息秒"})
+            page.label(head,name,13,false).setGravity(Gravity.CENTER);
         int index=0;
         for (SetRow row:current.sets) {
             if (row.warmup) continue;
@@ -220,28 +362,31 @@ final class PlanFillUi {
                 page.label(rows,"递减段 · "+amount(entry,row.grams,row.count)+" · 单独设置",14,false);
                 continue;
             }
-            String number="第 "+(++index)+" 组";
-            page.button(rows,number+" · "+amount(entry,row.grams,row.count)+" · "+row.restSeconds+" 秒",false,
-                    () -> Editor.set(page,entry,row,false,false,values -> {
-                        SetRow value=values.row();
-                        try {
-                            if (!Objects.equals(value.grams,row.grams)) draft.edit(row.id,WEIGHT,value.grams);
-                            draft.edit(row.id,COUNT,value.count);
-                            draft.edit(row.id,REST,value.restSeconds);
-                        } catch (IllegalArgumentException error) {
-                            throw new IllegalArgumentException(number+" · "+error.getMessage());
-                        }
-                        render();
-                    }));
+            var line=page.line(rows);
+            line.setMinimumHeight(page.dp(52));
+            page.label(line,String.valueOf(++index),14,true).setLayoutParams(new LinearLayout.LayoutParams(page.dp(32),-2));
+            String number="第 "+index+" 组";
+            if (entry.load!=Load.BODY) cell(line,row.id,number+load(entry.load)+" kg",WEIGHT,row.grams);
+            else page.label(line,"自重",13,false).setGravity(Gravity.CENTER);
+            cell(line,row.id,number+(entry.timed?"秒数":"次数"),COUNT,row.count);
+            cell(line,row.id,number+"休息秒",REST,row.restSeconds);
         }
-        page.button(rows,"应用首个普通组到其余组",false,() -> {
-            SetRow first=current.sets.stream().filter(PlanFill::ordinary).findFirst().orElseThrow();
+        page.button(rows,"按第 1 个普通组填充其余组",false,() -> {
+            read();
+            SetRow first=draft.snapshot().sets.stream().filter(PlanFill::ordinary).findFirst().orElseThrow();
             Map<String,Runnable> choices=new LinkedHashMap<>();
             if (entry.load!=Load.BODY) choices.put("只填重量",() -> applyFirst(WEIGHT,first.grams));
             choices.put(entry.timed?"只填时长":"只填次数",() -> applyFirst(COUNT,first.count));
             choices.put("只填休息",() -> applyFirst(REST,first.restSeconds));
-            page.menu("影响其余 "+(editable-1)+" 个普通组",choices);
+            PlanSheet.options(page,"影响其余 "+(editable-1)+" 个普通组",choices);
         }).setEnabled(editable>1);
+    }
+    private void cell(LinearLayout line,String id,String label,Field field,Integer value) {
+        EditText input=input(label,field,value,15);
+        cells.add(new Cell(id,field,input));
+        var lp=new LinearLayout.LayoutParams(0,-2,1);
+        lp.setMargins(page.dp(2),0,page.dp(2),0);
+        line.addView(input,lp);
     }
     private void applyFirst(Field f,Integer value) {
         draft.fill(f,value);
@@ -267,7 +412,7 @@ final class PlanFillUi {
             if (!choices.isEmpty()) break;
         }
         if (choices.isEmpty()) page.toast("暂无可比工作组");
-        else page.menu("选择上次实绩",choices);
+        else PlanSheet.options(page,"选择上次实绩",choices);
     }
     private void submit(PlanFill.Preview preview) {
         if (preview.rows==0 && !preview.warmupsChanged) throw new IllegalArgumentException("没有需要修改的组");
@@ -276,6 +421,7 @@ final class PlanFillUi {
             if (!ui.sheet.isShowing()) return;
             page.gym.write(seen,preview::apply,s -> {
                 change.preview=preview;
+                if (page.page!=null) page.toast(entry==null?"已统一休息时间":"已保存 "+entry.name+" · "+PlanFill.groupCount(draft.snapshot())+" 组");
                 ui.sheet.dismiss();
                 if (page.page!=null) page.redraw();
             });

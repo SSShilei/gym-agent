@@ -1,7 +1,11 @@
 package com.shilei.gym.ui;
 
 import android.os.Bundle;
-import android.view.View;
+import android.view.*;
+import android.widget.ImageView;
+import android.text.*;
+import android.text.style.*;
+import java.time.format.DateTimeFormatter;
 import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.ViewModel;
@@ -77,9 +81,36 @@ public final class WeekFragment extends TrainingPage {
             details.removeAllViews();
             details.setVisibility("本周".equals(planner.tab)?View.VISIBLE:View.GONE);
         }
-        button(page.top,"AI 排课",false,() -> Hub.coach(this,"week",day,null));
-        button(page.top,"更多",false,() -> options(day,data.plan(day),completed(day)));
-        card(box -> {
+        var c=requireContext();
+        boolean week="本周".equals(planner.tab);
+        var d=LocalDate.parse(day);
+        int gutter=getResources().getConfiguration().screenWidthDp<=360?dp(10):dp(15);
+        page.list.setPadding(gutter,0,gutter,dp(16));
+        page.actions.setBackgroundColor(c.getColor(R.color.fog));
+        page.actions.setPadding(dp(15),dp(3),dp(15),dp(6));
+        page.pageTitle.setVisibility(week?View.GONE:View.VISIBLE);
+        if (week) {
+            var heading=new LinearLayout(c);
+            heading.setOrientation(LinearLayout.VERTICAL);
+            heading.setPadding(dp(3),0,0,0);
+            page.top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+            label(heading,"计划",23,true).setPadding(0,0,0,0);
+            var monday=LocalDate.now().with(DayOfWeek.MONDAY);
+            long offset=java.time.temporal.ChronoUnit.WEEKS.between(monday,d.with(DayOfWeek.MONDAY));
+            String relative=offset==0?"本周":offset==1?"下周":offset==-1?"上周":d.getYear()+" 年";
+            label(heading,relative+" · "+d.format(DateTimeFormatter.ofPattern("EEEE",Locale.CHINA)),12,false)
+                    .setPadding(0,0,0,0);
+            PlanSheet.chip(this,page.top,"模板",R.color.blue_panel,0,this::showTemplates);
+        }
+        var more=PlanSheet.chip(this,page.top,"",R.color.card_surface,R.drawable.plan22_more,
+                () -> options(day,data.plan(day),completed(day)));
+        more.setId(R.id.plan22_more);
+        more.setContentDescription("更多计划操作");
+        more.setCornerRadius(dp(24));
+        more.setStrokeWidth(dp(1));
+        more.setStrokeColor(android.content.res.ColorStateList.valueOf(c.getColor(R.color.edge)));
+        more.setIconPadding(0);
+        if (!week) card(box -> {
             box.setPadding(dp(4),dp(4),dp(4),dp(4));
             var tabs=line(box);
             for (String tab:new String[]{"本周","模板","动作库"})
@@ -115,34 +146,11 @@ public final class WeekFragment extends TrainingPage {
         catch (IllegalArgumentException invalid) { warning=invalid.getMessage(); }
         Plan estimated=forecast;
         String reason=warning;
-        card(box -> {
-            box.setPadding(dp(6),dp(4),dp(6),dp(4));
-            var actions=line(box);
-            button(actions,"上一周",false,() -> select(selected.minusWeeks(1)));
-            button(actions,"回到今天",false,() -> select(LocalDate.now()));
-            button(actions,"下一周",false,() -> select(selected.plusWeeks(1)));
-            var strip=line(box);
-            for (int i=0;i<7;i++) {
-                LocalDate date=monday.plusDays(i);
-                String d=date.toString();
-                boolean done=data.sessions.stream().anyMatch(w -> d.equals(w.day)
-                        && com.shilei.gym.stats.TrainingStats.validSession(w));
-                String state=done?"已练":data.plan(d)!=null?"计划":Planning.resting(data,d)?"休息":"空白";
-                var mark=button(strip,"一二三四五六日".charAt(i)+"\n"+date.getDayOfMonth(),date.equals(selected),() -> select(date));
-                mark.setPadding(0,dp(6),0,dp(6));
-                mark.setContentDescription(d+" · "+state+(date.equals(LocalDate.now())?" · 今天":""));
-                if (!state.equals("空白")) {
-                    var dot=new android.graphics.drawable.GradientDrawable();
-                    dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                    dot.setSize(dp(5),dp(5));
-                    dot.setColor(requireContext().getColor(done?R.color.pink_text:R.color.pine));
-                    mark.setCompoundDrawablesWithIntrinsicBounds(null,null,null,dot);
-                }
-            }
-            var options=line(box);
-            button(options,key,false,() -> datePicker(d -> select(LocalDate.parse(d))));
-            button(options,"周期排课",false,() -> ScheduleUi.show(this,monday.toString()));
-        });
+        LocalDate sunday=monday.plusDays(6);
+        String range=monday.getMonthValue()+" 月 "+monday.getDayOfMonth()+" 日 – "+
+                (sunday.getMonth()==monday.getMonth()?"":sunday.getMonthValue()+" 月 ")+sunday.getDayOfMonth()+" 日";
+        card(box -> WeekStrip.bind(box,data,key,range,() -> chooseWeek(selected),
+                () -> Hub.coach(this,"week",key,null),date -> select(LocalDate.parse(date))));
         if (details!=null) {
             var item=com.shilei.gym.databinding.TrainingCardBinding.inflate(getLayoutInflater(),details,false);
             details.addView(item.getRoot());
@@ -151,7 +159,13 @@ public final class WeekFragment extends TrainingPage {
             if (!past) button(box,"编辑当天计划",false,() -> go(R.id.plan,key,null));
             detail(box,key,plan,estimated,reason,finished,past);
         } else {
-            card(box -> detail(box,key,plan,estimated,reason,finished,past));
+            row(frame -> {
+                var box=new LinearLayout(requireContext());
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(0,0,0,dp(10));
+                frame.addView(box,-1,-2);
+                detail(box,key,plan,estimated,reason,finished,past);
+            });
             if (plan!=null) for (Entry e:plan.entries) card(box -> exercise(box,plan,e,past));
         }
         if (data.active()==null) {
@@ -165,13 +179,47 @@ public final class WeekFragment extends TrainingPage {
                 button(page.actions,"开始训练 · "+count+" 组",true,() -> start(plan));
             } else button(page.actions,"复制到今天",true,() -> copyFuture(plan));
         }
-        if (!past) card(box -> {
-            button(box,"编辑计划 · 添加动作",false,() -> go(R.id.plan,key,null));
-            if (plan!=null && !Planning.locked(data,key)) {
-                button(box,"下次目标",false,() -> LocalPanels.suggestions(this,key));
-                if (selected.equals(LocalDate.now())) button(box,"调整今天",false,() -> Hub.coach(this,"duration",key,null));
+        if (!past) row(frame -> {
+            var box=new LinearLayout(requireContext());
+            box.setOrientation(LinearLayout.VERTICAL);
+            frame.addView(box,-1,-2);
+            var tools=line(box);
+            PlanSheet.chip(this,tools,"从动作库添加",R.color.blue_panel,R.drawable.plan22_plus,() -> addExercise(key));
+            if (plan!=null && !Planning.locked(data,key) && selected.equals(LocalDate.now())) {
+                var adjust=PlanSheet.chip(this,tools,"调整今天",R.color.edge,R.drawable.v22_sparkle,
+                        () -> Hub.coach(this,"duration",key,null));
+                ((LinearLayout.LayoutParams)adjust.getLayoutParams()).setMarginStart(dp(10));
             }
+            PlanFillUi.undo(this,box,key);
         });
+        if (page.actions.getChildCount()>0) {
+            var start=(android.widget.TextView)page.actions.getChildAt(0);
+            start.setTextSize(16);
+            start.setMinHeight(dp(59));
+        }
+    }
+
+    private void addExercise(String key) {
+        State seen=data;
+        Consumer<Entry> append=entry -> gym.write(seen,s -> {
+            Plan p=Training.editPlan(s,key);
+            p.entries.add(entry);
+            p.source="manual";
+            Training.applyPlan(s,p);
+        },s -> toast("已添加 "+entry.name));
+        Editor.picker(this,"添加动作",e -> Editor.configure(this,e,"加入计划",append),null);
+    }
+
+    private void chooseWeek(LocalDate date) {
+        Map<String,Runnable> choices=new LinkedHashMap<>();
+        choices.put("上一周",() -> select(date.minusWeeks(1)));
+        choices.put("回到今天",() -> select(LocalDate.now()));
+        choices.put("下一周",() -> select(date.plusWeeks(1)));
+        choices.put("选择日期",() -> datePicker(d -> select(LocalDate.parse(d))));
+        PlanSheet.options(this,"切换周计划",choices);
+    }
+
+    private void totals(LocalDate monday) {
         Map<String,Integer> muscles=new LinkedHashMap<>();
         Map<String,String> regions=new HashMap<>();
         for (Exercise x:Training.exercises(data)) regions.put(x.id,x.muscle);
@@ -180,11 +228,10 @@ public final class WeekFragment extends TrainingPage {
             if (confirmed!=null) for (Entry e:confirmed.entries)
                 muscles.merge(regions.getOrDefault(e.exerciseId,"未分类"),groups(e),Integer::sum);
         }
-        card(box -> {
-            label(box,"本周计划工作组",18,true);
-            if(muscles.isEmpty()) label(box,"还没有确认计划",15,false);
-            muscles.forEach((k,n) -> label(box,k+"    "+n+" 组",15,false));
-        });
+        var sheet=new PlanSheet(this,"本周计划工作组");
+        if(muscles.isEmpty()) label(sheet.box,"还没有确认计划",15,false);
+        muscles.forEach((k,n) -> label(sheet.box,k+"    "+n+" 组",15,false));
+        sheet.show();
     }
 
     private void showTemplates() { planner.tab="模板"; top(); }
@@ -194,13 +241,18 @@ public final class WeekFragment extends TrainingPage {
         Plan display=plan==null?estimated:plan;
         String title=display==null?Planning.resting(data,key)?"休息日":"尚未安排":
                 display.title!=null?display.title:display.entries.get(0).name+"等";
-        label(line,title,18,true);
-        if (!past && plan!=null) button(line,"统一休息",false,() -> PlanFillUi.rest(this,plan))
+        var info=new LinearLayout(requireContext());
+        info.setOrientation(LinearLayout.VERTICAL);
+        line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        label(info,title,21,true).setPadding(0,0,0,0);
+        String summary=display==null?"当天没有排课":display.entries.size()+" 个动作 · "+
+                display.entries.stream().mapToInt(WeekFragment::groups).sum()+" 个工作组";
+        label(info,summary,13,false).setPadding(0,dp(2),0,dp(1));
+        if (display!=null) info.setContentDescription(title+" · "+summary+" · "+duration(data,display));
+        if (!past && plan!=null) PlanSheet.chip(this,line,"统一休息",0,R.drawable.plan22_timer,() -> PlanFillUi.rest(this,plan))
                 .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         else if (!past) button(line,"安排",false,() -> options(key,display,finished))
                 .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-        if (display!=null) label(box,display.entries.size()+" 个动作 · "+
-                display.entries.stream().mapToInt(WeekFragment::groups).sum()+" 个工作组 · "+duration(data,display),14,false);
         if (reason!=null) label(box,reason,14,false);
         if (Planning.locked(data,key)) label(box,"已开练，计划编辑不改变本场和历史。",14,false);
         if (finished!=null && !past) button(box,"查看训练报告",false,() -> go(R.id.report,key,finished.id));
@@ -210,23 +262,44 @@ public final class WeekFragment extends TrainingPage {
             button(options,"按部位选择",false,() -> go(R.id.choose,key,null));
             button(options,"自由训练",false,() -> go(R.id.choose,key,"free"));
         }
-        PlanFillUi.undo(this,box,key);
         if (details!=null && plan!=null) for (Entry entry:plan.entries) exercise(box,plan,entry,past);
     }
 
     private void exercise(LinearLayout box,Plan p,Entry entry,boolean past) {
+        var c=requireContext();
+        if (details==null) box.setPadding(dp(13),dp(12),dp(13),dp(12));
         LinearLayout row=line(box);
-        LinearLayout icon=new LinearLayout(requireContext());
-        row.addView(icon,dp(64),dp(56));
-        ExerciseDiagram.addTo(icon,entry.exerciseId);
-        icon.getChildAt(0).getLayoutParams().height=dp(56);
-        var text=label(row,entry.name+"\n"+PlanFillUi.summary(entry),15,true);
-        text.setPadding(dp(8),dp(6),0,dp(6));
-        text.setMinHeight(dp(56));
+        ImageView icon=new ImageView(c);
+        icon.setBackground(WeekStrip.round(c,15,c.getColor(R.color.blue_panel)));
+        boolean bench=entry.exerciseId.equals("bench-press")||entry.exerciseId.equals("incline-bench")
+                ||entry.exerciseId.equals("incline-dumbbell")||entry.exerciseId.equals("dumbbell-bench");
+        icon.setImageResource(bench?R.drawable.plan22_bench:R.drawable.v22_dumbbell);
+        if (entry.exerciseId.startsWith("incline-")) icon.setImageResource(R.drawable.plan22_incline);
+        if (!bench) icon.setImageTintList(android.content.res.ColorStateList.valueOf(c.getColor(R.color.pine)));
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        row.addView(icon,dp(52),dp(52));
+        String brief=PlanFillUi.summary(entry);
+        SpannableString title=new SpannableString(entry.name+"\n"+brief);
+        title.setSpan(new StyleSpan(android.graphics.Typeface.BOLD),0,entry.name.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new ForegroundColorSpan(c.getColor(R.color.ink)),0,entry.name.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new RelativeSizeSpan(1.25f),0,entry.name.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        var text=label(row,"",13,false);
+        text.setText(title);
+        text.setLineSpacing(dp(4),1);
+        text.setGravity(Gravity.CENTER_VERTICAL);
+        text.setPadding(dp(12),0,0,0);
+        text.setMinHeight(dp(52));
         if (!past) {
-            text.setOnClickListener(v -> PlanFillUi.open(this,p,entry));
-            icon.setOnClickListener(v -> text.performClick());
-            text.setContentDescription("编辑"+entry.name+" · "+PlanFillUi.summary(entry));
+            var arrow=new ImageView(c);
+            arrow.setImageResource(R.drawable.v22_chevron);
+            row.addView(arrow,dp(18),dp(18));
+            text.setOnClickListener(v -> {
+                try { PlanFillUi.open(this,p,entry); }
+                catch (IllegalArgumentException stale) { toast(stale.getMessage()); }
+            });
+            box.setOnClickListener(v -> text.performClick());
+            box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            text.setContentDescription("编辑"+entry.name+" · "+brief);
         }
     }
 
@@ -253,14 +326,18 @@ public final class WeekFragment extends TrainingPage {
 
     private void options(String key,Plan plan,Session completed) {
         Map<String,Runnable> actions=new LinkedHashMap<>();
+        actions.put("动作库",() -> { planner.tab="动作库"; top(); });
+        actions.put("本周计划工作组",() -> totals(LocalDate.parse(key).with(DayOfWeek.MONDAY)));
         if (key.compareTo(LocalDate.now().toString())<0) {
+            int count=0;
             for(Session session:Training.history(data)) if(key.equals(session.day))
-                actions.put("训练 "+(actions.size()+1)+" · "+sum(session.entries,Status.DONE)+" 组",
+                actions.put("训练 "+(++count)+" · "+sum(session.entries,Status.DONE)+" 组",
                         () -> go(R.id.report,key,session.id));
-            if(actions.isEmpty()) { toast("这天没有训练记录"); return; }
-            menu(key+" · 只读",actions);
+            PlanSheet.options(this,key+" · 只读",actions);
             return;
         }
+        if (data.plan(key)!=null && !Planning.locked(data,key))
+            actions.put("下次目标",() -> LocalPanels.suggestions(this,key));
         actions.put("只改当天",() -> go(R.id.plan,key,null));
         if (!Planning.locked(data,key)) {
             actions.put("选用模板",() -> { day=key; planner.tab="模板"; top(); });
@@ -283,7 +360,7 @@ public final class WeekFragment extends TrainingPage {
                     "确认复制",() -> gym.write(seen,s -> Training.applyPlan(s,copied)));
         });
         if(completed!=null) actions.put("查看实绩",() -> go(R.id.report,key,completed.id));
-        menu(key+(Planning.locked(data,key)?" · 已开练，调课锁定":""),actions);
+        PlanSheet.options(this,Planning.locked(data,key)?"已开练，调课锁定":"计划操作",actions);
     }
 
     private static String description(State state,String date) {

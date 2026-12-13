@@ -241,10 +241,7 @@ public class TrainingPageTest {
             activity.findViewById(com.shilei.gym.R.id.week).performClick();
             waitFor(() -> find(root, "查看预计安排") != null);
             click("安排");
-            var menu = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
-            var list = menu.getListView();
-            assertEquals("查看预计安排", list.getItemAtPosition(2));
-            list.performItemClick(list.getChildAt(2), 2, 2);
+            sheetClick("查看预计安排");
             draw();
             assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "前往设置"));
             assertTrue(gym.state().getValue().plans.isEmpty());
@@ -258,7 +255,7 @@ public class TrainingPageTest {
             GymViewModel gym=new ViewModelProvider(activity).get(GymViewModel.class);
             waitFor(() -> gym.state().getValue()!=null);
             activity.findViewById(com.shilei.gym.R.id.week).performClick();
-            waitFor(() -> find(root,"周期排课")!=null);
+            waitFor(() -> find(root,"AI 排课")!=null);
             click("模板");
             click("预览排课");
             sheetClick("确认排课");
