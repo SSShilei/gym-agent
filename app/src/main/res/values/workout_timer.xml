@@ -1,7 +1,7 @@
 <resources>
-    <color name="workout_skip">#CFE6FF</color>
+    <color name="workout_skip">#FFFFFF</color>
     <color name="workout_ink">#1B345E</color>
-    <color name="workout_adjust">#3C5687</color>
+    <color name="workout_adjust">#29FFFFFF</color>
     <string name="rest_done">休息结束，可以继续训练</string>
     <string name="rest_prepare">即将结束 · 准备好</string>
     <string name="rest_phase">组间休息</string>
