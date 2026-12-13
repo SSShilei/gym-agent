@@ -161,14 +161,14 @@ public class CoachDeviceTest {
             capture("coach-question");
             view("增肌",true,true);
             view("规律训练",true,false);
-            view("收起",true,true);
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
             waitUntil("question dismissed",a->panel(a)==null);
             view("增肌",false,true);
             view("原答案",true,false);
             capture("coach-edit");
             view("提高力量",true,true);
             view("规律训练",true,false);
-            view("收起",true,true);
+            scenario.onActivity(a->assertTrue(panel(a).findViewById(R.id.coach22_close).performClick()));
             waitUntil("editor dismissed",a->panel(a)==null);
             assertTrue(repo.read().plans.isEmpty());
             var candidate=draft(db,s,monday);
@@ -182,6 +182,17 @@ public class CoachDeviceTest {
             view("✓ 已导入",false,false);
             capture("coach-receipt");
             assertEquals(2,repo.read().plans.size());
+            State after=repo.read();
+            String later=LocalDate.parse(monday).plusWeeks(1).toString();
+            var next=draft(db,after,later);
+            waitUntil("after first import",a->state(a).version==after.version);
+            scenario.onActivity(a->Hub.coach(root(a),"week",later,next.id(),null,next.draft().id));
+            view("一键导入",false,true);
+            view("✓ 已导入",false,false);
+            assertEquals(4,repo.read().plans.size());
+            scenario.recreate();
+            view("✓ 已导入",false,false);
+            assertEquals(4,repo.read().plans.size());
             scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_new).performClick()));
             view("今天想怎么练",false,false);
             // Synthetic transport uses the production stream assembler, never a model key.
@@ -197,7 +208,7 @@ public class CoachDeviceTest {
                     new CoachViewModel.Screen(null,false,"未完成 · 复盘连接已中断，请核对后重试","")));
             view("未完成",false,false);
             capture("coach-interrupt");
-            assertEquals(2,repo.read().plans.size());
+            assertEquals(4,repo.read().plans.size());
         } finally {
             if(scenario!=null)scenario.close();
             field.set(null,previous);

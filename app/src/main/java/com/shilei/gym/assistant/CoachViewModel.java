@@ -25,6 +25,8 @@ public final class CoachViewModel extends AndroidViewModel {
     private volatile long attachedConsent = Long.MIN_VALUE;
     private boolean running;
     private String taskId;
+    private String userTurn;
+    String userTurn(){return userTurn;}
 
     record Screen(CoachTask task, boolean busy, String message, String events) {}
 
@@ -74,6 +76,7 @@ public final class CoachViewModel extends AndroidViewModel {
             throw new IllegalStateException("已有其他教练任务在运行");
         int ticket = ++generation;
         taskId = task.id;
+        userTurn=task.goal;
         running = true;
         screen.setValue(new Screen(null, true, "正在准备…", ""));
         io.execute(() -> run(ticket, s, task));
@@ -170,6 +173,7 @@ public final class CoachViewModel extends AndroidViewModel {
         if (running || source == null || seen != source) return;
         int ticket = ++generation;
         taskId = id;
+        userTurn=null;
         screen.setValue(new Screen(null, false, "", ""));
         if (id == null) return;
         io.execute(() -> {
@@ -193,6 +197,7 @@ public final class CoachViewModel extends AndroidViewModel {
         int ticket = ++generation;
         State s = seen;
         running = true;
+        userTurn=null;
         screen.setValue(new Screen(null, true, "正在校验预览…", ""));
         io.execute(() -> {
             try {

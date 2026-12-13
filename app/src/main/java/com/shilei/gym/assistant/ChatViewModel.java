@@ -5,6 +5,8 @@ import android.os.Bundle;
 import androidx.lifecycle.*;
 import com.shilei.gym.data.*;
 import com.shilei.gym.security.Vault;
+import com.shilei.gym.training.LocalChanges;
+import com.shilei.gym.training.Planning;
 import java.time.*;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
@@ -12,7 +14,7 @@ import java.util.concurrent.*;
 
 /** Routes only explicit UI intents. Reading this model never opens a network connection. */
 public final class ChatViewModel extends AndroidViewModel {
-    record Item(String id, long revision, boolean daily, String title, String detail, long updated) {}
+    record Item(String id, long revision, boolean daily, String title, String detail, long updated, boolean pending) {}
     record Page(String dataset, String mode, String id, String day, String workout,
                 DailyThreads.Card card, List<Item> rows, String message) {}
     final MutableLiveData<Page> page = new MutableLiveData<>();
@@ -30,6 +32,12 @@ public final class ChatViewModel extends AndroidViewModel {
     String unsent = "";
     private long lastGrant = Long.MIN_VALUE;
     private Page shownPanel;
+    private volatile LocalChanges.Preview suggestion;
+    LocalChanges.Preview preview(State state,String day) {
+        var p=suggestion;
+        return p!=null && p.day().equals(day) && state.dataset.equals(p.dataset())
+                && p.version()==state.version ? p:null;
+    }
     boolean consumePanel(Page value) {
         if (value == shownPanel) return false;
         shownPanel=value;
@@ -73,6 +81,7 @@ public final class ChatViewModel extends AndroidViewModel {
         }
         String kind = s.dataset.equals(saved.get("dataset")) ? saved.get("mode") : null;
         if ("choose".equals(kind)) kind="history";
+        if ("chooseImport".equals(kind)) kind="import";
         Bundle args = route(kind == null ? "recent" : kind, kind == null ? null : saved.get("session"));
         args.putString("dayOrMonday", saved.get("day"));
         args.putString("workoutId", saved.get("workout"));
@@ -136,12 +145,12 @@ public final class ChatViewModel extends AndroidViewModel {
             rows.add(new Item(r.id(), r.revision(), false, h.title,
                     (h.archived ? "归档 · " : "") + h.status + " · "
                             + (h.monday == null ? "尚未选周" : h.monday + " 起")
-                            + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"), h.updated));
+                            + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"), h.updated,!h.archived && "待确认".equals(h.status)));
         }
         for (var r : new ConversationStore(db).list(s.dataset)) if (DailyThreads.daily(r)) {
             var h = daily.read(s, r.id, grant()).header();
             rows.add(new Item(r.id, r.sequence, true, h.title,
-                    (h.archived ? "归档 · " : "") + h.status + " · " + h.day, h.updated));
+                    (h.archived ? "归档 · " : "") + h.status + " · " + h.day, h.updated,!h.archived && "待确认".equals(h.status)));
         }
         rows.sort(Comparator.comparingLong(Item::updated).reversed());
         return rows;
@@ -149,6 +158,24 @@ public final class ChatViewModel extends AndroidViewModel {
     private Page resolve(State s, Bundle args) {
         String kind = args.getString("taskKind", "home");
         String day = args.getString("dayOrMonday"), id = args.getString("sessionId");
+        if ("suggestions".equals(kind)) {
+            var today=LocalDate.now().toString();
+            if(day==null)day=s.plans.stream().map(p->p.day).filter(d->d.compareTo(today)>=0 && !Planning.locked(s,d))
+                    .min(String::compareTo).orElse(null);
+            String reason="";
+            suggestion=null;
+            if(day!=null) {
+                try {suggestion=LocalChanges.preview(s,day,0,Clock.systemDefaultZone());}
+                catch(IllegalArgumentException | IllegalStateException bad) {reason=bad.getMessage();}
+            }
+            return new Page(s.dataset,kind,id,day,null,null,List.of(),reason==null?"":reason);
+        }
+        if ("import".equals(kind)) {
+            List<Item> candidates=rows(s).stream().filter(Item::pending).collect(java.util.stream.Collectors.toList());
+            if(candidates.isEmpty())return new Page(s.dataset,"chooseImport",null,null,null,null,List.of(),
+                    "暂无待导入的计划。完成排课后，可在对话中查看并导入。");
+            return new Page(s.dataset,"chooseImport",null,null,null,null,candidates,"选择要导入的草案");
+        }
         if ("recent".equals(kind) || "history".equals(kind)) {
             List<Item> items = rows(s);
             if ("history".equals(kind)) return new Page(s.dataset, "history", null, null, null, null, items, "");
@@ -170,7 +197,7 @@ public final class ChatViewModel extends AndroidViewModel {
                     List<Item> choices = new ArrayList<>();
                     for (var row : hits) choices.add(new Item(row.id(), row.revision(), false, row.header().title,
                             monday + " · " + row.header().status + (row.header().question == null ? "" :
-                                    " · 第 " + (row.header().question.ordinal() + 1) + " 题"),row.header().updated));
+                                    " · 第 " + (row.header().question.ordinal() + 1) + " 题"),row.header().updated,false));
                     return new Page(s.dataset,"choose",null,monday.toString(),null,null,choices,"请选择本周您要继续的会话");
                 }
                 if (hits.isEmpty()) return newWeek(s,monday.toString());

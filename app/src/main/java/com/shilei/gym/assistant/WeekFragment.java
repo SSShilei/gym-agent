@@ -279,7 +279,7 @@ public final class WeekFragment extends ToolsFragment {
             names[i]=plan.title!=null && !plan.title.isBlank() && !"周计划".equals(plan.title)
                     ?plan.title:plan.entries.isEmpty()?"待补动作":plan.entries.get(0).name;
             summary.add(DAYS[i]+" "+names[i]+(plan.entries.size()>1?"等":""));
-            for(Entry e:plan.entries)for(SetRow r:e.sets)if(!r.warmup && r.dropId==null)groups++;
+            for(Entry e:plan.entries)groups+=com.shilei.gym.stats.TrainingStats.groups(e,true);
             if(planner!=null)minutes+=(planner.seconds(draft,i)+59)/60;
         }
         var card=chat.card(R.drawable.tab_week,"七日训练计划 · 第 "+draft.preview+" 版",
@@ -348,18 +348,37 @@ public final class WeekFragment extends ToolsFragment {
         panelQuestion=question;
         expanded=!question && session.draft()!=null && !session.draft().applied;
         LinearLayout wrap=new LinearLayout(requireContext());
-        wrap.setPadding(dp(16),dp(12),dp(16),dp(12));
+        wrap.setPadding(dp(14),dp(10),dp(14),dp(12));
         wrap.setOrientation(LinearLayout.VERTICAL);
+        var background=new GradientDrawable();
+        background.setColor(requireContext().getColor(R.color.card_surface));
+        int r=dp(28);
+        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        wrap.setBackground(background);
+        View handle=new View(requireContext());
+        var grip=new GradientDrawable();
+        grip.setColor(requireContext().getColor(R.color.edge));
+        grip.setCornerRadius(dp(2));
+        handle.setBackground(grip);
+        var handleParams=new LinearLayout.LayoutParams(dp(40),dp(4));
+        handleParams.gravity=Gravity.CENTER_HORIZONTAL;
+        wrap.addView(handle,handleParams);
         LinearLayout top=new LinearLayout(requireContext());
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView label=new TextView(requireContext());
         label.setText(title);
+        label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        label.setPadding(dp(6),0,0,0);
         label.setTextSize(18);
         label.setTextColor(requireContext().getColor(R.color.ink));
         top.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        MaterialButton close=new MaterialButton(requireContext(),null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        close.setText("收起");
-        close.setMinHeight(dp(48));
+        ImageButton close=new ImageButton(requireContext());
+        close.setBackground(null);
+        close.setContentDescription("收起");
+        close.setId(R.id.coach22_close);
+        close.setImageResource(R.drawable.coach22_plus);
+        close.setRotation(45);
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));
         close.setOnClickListener(v->dialog.dismiss());
         top.addView(close);
         wrap.addView(top);
@@ -398,7 +417,9 @@ public final class WeekFragment extends ToolsFragment {
                 }
             }
         } finally {panel=fixed=null;}
-        dialog.setContentView(wrap,new ViewGroup.LayoutParams(-1,dp(Math.max(220,(int)(getResources().getConfiguration().screenHeightDp*.77)))));
+        dialog.setContentView(wrap,new ViewGroup.LayoutParams(-1,-2));
+        dialog.getBehavior().setMaxHeight(dp((int)(getResources().getConfiguration().screenHeightDp*.92)));
+        dialog.getBehavior().setSkipCollapsed(true);
         dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
         dialog.setOnDismissListener(d->{if(sheet==dialog){sheet=null;expanded=false;}});
         dialog.show();
@@ -543,8 +564,15 @@ public final class WeekFragment extends ToolsFragment {
 
     private void question(Key key) {
         int total = conflicts().isEmpty() ? 8 : 9;
-        text("问题 " + (key.ordinal() + 1) + " / " + total + "  ·  仅保存在本机");
-        heading(key.prompt);
+        if(panel==null)text("问题 " + (key.ordinal() + 1) + " / " + total + "  ·  仅保存在本机");
+        TextView title=heading(key.prompt);
+        if(panel!=null) {
+            title.setPadding(0,0,0,0);
+            title.setTextColor(requireContext().getColor(R.color.ink));
+            TextView hint=text((key==GOAL || key==EXPERIENCE || key==WEEK)?"点击一个选项继续":"仅保存在本机");
+            hint.setTextSize(13);
+            hint.setTextColor(requireContext().getColor(R.color.muted));
+        }
         Answer old = session.survey().get(key);
         if (old != null) info("原答案  " + summary(old));
         if (key == GOAL || key == EQUIPMENT) preferences(key);
@@ -636,10 +664,47 @@ public final class WeekFragment extends ToolsFragment {
                 });
             }
             case EXISTING -> existing(old);
-            default -> { for (String choice : key.choices) button(choice, false, () -> submit(new Answer(key, choice))); }
+            default -> {
+                if(panel==null)for(String choice:key.choices)button(choice,false,()->submit(new Answer(key,choice)));
+                else options(key,old);
+            }
         }
     }
 
+    private void options(Key key, Answer old) {
+        boolean pair=key.choices.size()>4 && getResources().getConfiguration().fontScale<=1.25f;
+        LinearLayout row=null;
+        int i=0;
+        for(String choice:key.choices) {
+            boolean selected=old!=null && choice.equals(old.value);
+            TextView item=new TextView(requireContext());
+            item.setText(choice);
+            item.setTextSize(15);
+            item.setTextColor(requireContext().getColor(selected?R.color.pine:R.color.ink));
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setMinHeight(dp(52));
+            item.setPadding(dp(12),dp(9),dp(12),dp(9));
+            GradientDrawable bg=new GradientDrawable();
+            bg.setCornerRadius(dp(15));
+            bg.setColor(requireContext().getColor(selected?R.color.blue_panel:R.color.card_surface));
+            bg.setStroke(dp(1),requireContext().getColor(selected?R.color.pine:R.color.edge));
+            item.setBackground(bg);
+            item.setSelected(selected);
+            var end=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),R.drawable.v22_chevron));
+            end.setBounds(0,0,dp(17),dp(17));
+            item.setCompoundDrawablesRelative(null,null,end,null);
+            item.setOnClickListener(v->submit(new Answer(key,choice)));
+            if(!pair)add(item);
+            else {
+                if(i%2==0)row=add(new LinearLayout(requireContext()));
+                var p=new LinearLayout.LayoutParams(0,-1,1);
+                if(i%2!=0)p.setMarginStart(dp(8));
+                row.addView(item,p);
+                if(++i==key.choices.size() && i%2==1)
+                    row.addView(new Space(requireContext()),new LinearLayout.LayoutParams(0,0,1));
+            }
+        }
+    }
     private CheckBox checkbox(String label, boolean checked) {
         MaterialCheckBox box = new MaterialCheckBox(requireContext());
         box.setText(label);
