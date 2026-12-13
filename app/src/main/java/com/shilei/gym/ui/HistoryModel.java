@@ -18,7 +18,7 @@ public final class HistoryModel extends ViewModel {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile Query active;
     Tab tab = Tab.OVERVIEW;
-    boolean four;
+    boolean four, shortcuts;
     String filter;
     Period period = Period.FOUR;
     String selected;

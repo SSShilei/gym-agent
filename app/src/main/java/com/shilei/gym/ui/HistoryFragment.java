@@ -36,6 +36,7 @@ public final class HistoryFragment extends TrainingPage {
             model.strength = saved.getBoolean("strength");
             model.filter = saved.getString("filter");
             model.four = saved.getBoolean("four");
+            model.shortcuts = saved.getBoolean("shortcuts");
         } else if (id != null && id.startsWith("exercise/")) {
             model.tab = Tab.EXERCISE;
             model.selected = id.substring("exercise/".length());
@@ -56,25 +57,32 @@ public final class HistoryFragment extends TrainingPage {
         out.putBoolean("strength", model.strength);
         out.putString("filter",model.filter);
         out.putBoolean("four",model.four);
+        out.putBoolean("shortcuts",model.shortcuts);
     }
 
     @Override protected void render() {
         title("历史",false);
-        if (model.tab == Tab.OVERVIEW)
-            button(page.top,"四周复盘",false,() -> Hub.coach(this,"four",null,null));
+        boolean overview = model.tab == Tab.OVERVIEW;
+        page.pageTitle.setVisibility(overview ? View.GONE : View.VISIBLE);
+        if (overview) new HistoryOverview(this,model).header();
         else button(page.top, "选日期", false, () -> datePicker(this::selectDay));
         if (model.tab == Tab.CALENDAR) button(page.top, model.allDays ? "按日看" : "全部日期", false, () -> {
             model.allDays = !model.allDays;
             top();
         });
-        card(box -> {
+        if (!overview || model.shortcuts) card(box -> {
             box.setPadding(dp(4),dp(4),dp(4),dp(4));
             var tabs = line(box);
             String[] names = {"概览","日历","动作","报告"};
             for (Tab tab : Tab.values()) button(tabs,names[tab.ordinal()],model.tab == tab,() -> {
                 model.tab = tab;
+                model.shortcuts = false;
                 top();
             });
+            if (overview) {
+                button(box,"查看本机四周统计",false,() -> LocalPanels.evidence(this,null));
+                button(box,"复盘最近四周",false,() -> Hub.coach(this,"four",null,null));
+            }
         });
         LocalDate selected = model.tab == Tab.OVERVIEW ? LocalDate.now() : LocalDate.parse(day);
         HistoryModel.Data result = model.request(data, selected);

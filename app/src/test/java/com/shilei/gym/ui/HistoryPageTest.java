@@ -43,6 +43,7 @@ public class HistoryPageTest {
     private static View find(View view, String name) {
         if (view.getVisibility()!=View.VISIBLE) return null;
         if (view instanceof TextView text && text.getText().toString().startsWith(name)) return text;
+        if (name.contentEquals(String.valueOf(view.getContentDescription()))) return view;
         if (view instanceof HistoryChart && name.equals("chart")) return view;
         if (view instanceof ViewGroup group) {
             for (int i=0; i<group.getChildCount(); i++) {
@@ -109,12 +110,15 @@ public class HistoryPageTest {
             });
             waitFor("save",() -> !Training.history(gym.state().getValue()).isEmpty());
             assertTrue(activity.findViewById(R.id.history).performClick());
+            visible("教练分析最近四周");
             visible("近 7 天");
             assertTrue(visible("近 4 周").performClick());
             View bar = (View) visible("第 4 周").getParent();
             assertTrue(bar.performClick());
             visible("全部记录");
             assertTrue(((View)visible("第 4 周").getParent()).performClick());
+            visible("复盘上次训练");
+            assertTrue(visible("历史工具与四周复盘").performClick());
             visible("查看本机四周统计");
             assertTrue(visible("日历").performClick());
             visible("本月 1 天 · 1 组");
