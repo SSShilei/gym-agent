@@ -15,13 +15,14 @@ import java.util.*;
 import java.util.function.Consumer;
 
 public final class PlanFragment extends TrainingPage {
+    private PlanDate displayed;
     @Override public void onViewCreated(@NonNull View view, Bundle saved) {
         super.onViewCreated(view,saved);
         new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP | ItemTouchHelper.DOWN,0) {
             private int start = -1, end;
             private State initial;
             @Override public int getDragDirs(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder item) {
-                return item.getBindingAdapterPosition() < 1 ? 0 : super.getDragDirs(list, item);
+                return LocalDate.parse(day).isBefore(LocalDate.now()) || item.getBindingAdapterPosition() < 1 ? 0 : super.getDragDirs(list, item);
             }
             @Override public boolean onMove(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder source,
                                             @NonNull RecyclerView.ViewHolder target) {
@@ -52,11 +53,14 @@ public final class PlanFragment extends TrainingPage {
             page.list.scrollToPosition(0);
         }));
         Plan plan = data.plan(day);
+        displayed=PlanDate.now();
+        boolean past=LocalDate.parse(day).isBefore(displayed.today());
         card(box -> {
             label(box, day, 18, true);
             label(box, plan == null ? getString(R.string.empty_plan) :
                     plan.entries.size() + " 个动作    ·    " + sum(plan.entries,null) + " 组    ·    "
                     + duration(data,plan), 15, false);
+            if (past) { label(box,"过去的日期只读",14,false); return; }
             if (data.active() != null) label(box,"编辑只影响以后开练的场次。",14,false);
             if (plan != null) {
                 label(box,"长按卡片拖动排序，点组目标修改参数。",14,false);
@@ -66,16 +70,23 @@ public final class PlanFragment extends TrainingPage {
             var actions = line(box);
             button(actions,"复制上次",false,() -> {
                 if (Training.history(data).isEmpty()) { toast("还没有已完成的训练"); return; }
-                Runnable copy = () -> {
-                    String date = day;
-                    gym.write(data, s -> Training.applyPlan(s,Training.copyLast(s,date)));
-                };
+                State seen=data;
+                String date=day;
+                var copyCommand=displayed.guard(s -> Training.applyPlan(s,Training.copyLast(s,date)),date);
+                Runnable copy=() -> gym.write(seen,copyCommand);
                 if (plan == null) copy.run();
                 else confirm("覆盖当前计划？","仅复制上次训练目标，实绩和完成状态不会带入。","覆盖",copy);
             });
             if (plan != null) button(actions,"另存模板",false,() -> TemplateUi.copy(this,plan,null));
             if (plan != null) button(actions,"删除计划",false,this::removePlan);
         });
+        if (past) {
+            if (plan!=null) for (Entry e:plan.entries) card(box -> {
+                label(box,e.name,17,true);
+                label(box,PlanFillUi.summary(e),14,false);
+            });
+            return;
+        }
         if (plan != null) for (Entry e : plan.entries) card(box -> entry(box, plan, e));
         button(page.actions, "＋ 添加动作", true, () -> Editor.picker(this, "选择动作",
                 e -> Editor.configure(this,e,"加入计划",this::addEntry),
@@ -87,29 +98,31 @@ public final class PlanFragment extends TrainingPage {
     }
     private void edit(Consumer<Plan> action) {
         String date = day;
-        gym.write(data, s -> {
+        gym.write(data, displayed.guard(s -> {
             Plan p = Training.editPlan(s,date);
             action.accept(p);
             p.source = "manual";
             Training.editManual(s,p);
-        });
+        },date));
     }
     private void change(Entry e, Consumer<Entry> action) {
         edit(p -> action.accept(State.require(p.entries,e.id)));
     }
     private void addEntry(Entry entry) {
         String date = day;
-        gym.write(data, s -> {
+        gym.write(data, displayed.guard(s -> {
             Plan p = Training.editPlan(s,date);
             p.entries.add(entry);
             p.source = "manual";
             Training.applyPlan(s,p);
-        }, s -> toast("已添加 " + entry.name));
+        },date), s -> toast("已添加 " + entry.name));
     }
     private void removePlan() {
         String date = day;
+        State seen=data;
+        var remove=displayed.guard(s -> Training.deletePlan(s,date),date);
         confirm("删除 " + date + " 的计划？","已开始或完成的训练不受影响。","删除",
-                () -> gym.write(data,s -> Training.deletePlan(s,date)));
+                () -> gym.write(seen,remove));
     }
     private void entry(LinearLayout box, Plan plan, Entry e) {
         int index = plan.entries.indexOf(e);

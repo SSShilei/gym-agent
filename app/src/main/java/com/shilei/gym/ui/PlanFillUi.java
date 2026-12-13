@@ -23,6 +23,7 @@ import static com.shilei.gym.training.PlanFill.Field.*;
 final class PlanFillUi {
     public static final class LastChange extends ViewModel {
         private PlanFill.Preview preview;
+        private PlanDate date;
     }
     private static LastChange last(TrainingPage page) {
         return new ViewModelProvider(page.requireActivity()).get(LastChange.class);
@@ -32,18 +33,20 @@ final class PlanFillUi {
         LastChange change=last(page);
         PlanFill.Preview previous=change.preview;
         if (previous==null || !day.equals(previous.day())) return;
-        if (!previous.canUndo(page.data)) {
+        PlanDate date=change.date;
+        if (!PlanDate.now().equals(date) || !previous.canUndo(page.data)) {
             change.preview=null;
             return;
         }
         State seen=page.data;
-        page.button(box,"撤销上次计划修改",false,() -> page.gym.write(seen,previous::undo,s -> {
+        page.button(box,"撤销上次计划修改",false,() -> page.gym.write(seen,date.guard(previous::undo,day),s -> {
             if (change.preview==previous) change.preview=null;
             if (page.page!=null) page.redraw();
         }));
     }
     private final TrainingPage page;
     private final State seen;
+    private final PlanDate dates=PlanDate.now();
     private final Plan source;
     private final Entry entry;
     private final PlanFill.Draft draft;
@@ -59,6 +62,7 @@ final class PlanFillUi {
     private LinearLayout rows;
     private boolean expanded;
     private PlanFillUi(TrainingPage page, Plan source, Entry entry) {
+        dates.check(java.time.Clock.systemDefaultZone(),source.day);
         this.page=page;
         this.source=source;
         this.entry=entry;
@@ -155,6 +159,7 @@ final class PlanFillUi {
         page.button(actions,"移除动作",false,() -> modify(0)).setTextColor(page.requireContext().getColor(R.color.pink_text));
         save=page.button(ui.footer,"",true,() -> {
             read();
+            if (sameTargets(draft.snapshot())) { ui.sheet.dismiss(); return; }
             submit(draft.preview());
         });
         save.setTextSize(16);
@@ -164,7 +169,7 @@ final class PlanFillUi {
     }
 
     private void modify(int delta) {
-        Runnable apply=() -> page.gym.write(seen,s -> {
+        Runnable apply=() -> page.gym.write(seen,dates.guard(s -> {
             Plan target=Training.editPlan(s,source.day);
             Entry item=State.require(target.entries,entry.id);
             if (delta==0 && target.entries.size()==1) { Training.deletePlan(s,source.day); return; }
@@ -175,7 +180,7 @@ final class PlanFillUi {
             }
             target.source="manual";
             Training.editManual(s,target);
-        },s -> ui.sheet.dismiss());
+        },source.day),s -> ui.sheet.dismiss());
         String warning=dirty||expanded?"未保存的参数将放弃。":"";
         if (delta==0) page.confirm("移除"+entry.name+"？",warning+
                 (source.entries.size()==1?"当天计划会一并移除。":"其余动作保留。")+"历史和已开练场次不受影响。","移除",apply);
@@ -264,7 +269,7 @@ final class PlanFillUi {
                 if (changed.contains(COUNT)) r.count=Editor.number(inputs.get(COUNT),1,entry.timed?86400:10000);
             }
             summary.setText(summary(copy));
-            save.setText(page.getString(R.string.plan22_fill,ordinary));
+            save.setText(page.getString(sameTargets(copy)?R.string.plan22_current:R.string.plan22_fill,ordinary));
         } catch (IllegalArgumentException error) { summary.setText(error.getMessage()); }
     }
 
@@ -348,10 +353,21 @@ final class PlanFillUi {
         }
         changed.clear();
     }
+    private boolean sameTargets(Entry candidate) {
+        if (entry.sets.size()!=candidate.sets.size()) return false;
+        for (int i=0;i<entry.sets.size();i++) {
+            SetRow a=entry.sets.get(i),b=candidate.sets.get(i);
+            if (!a.id.equals(b.id)||!Objects.equals(a.grams,b.grams)
+                    ||!Objects.equals(a.count,b.count)||a.restSeconds!=b.restSeconds) return false;
+        }
+        return true;
+    }
+
     private void render() {
         Entry current=draft.snapshot();
         int editable=(int)current.sets.stream().filter(PlanFill::ordinary).count();
-        save.setText(page.getString(expanded?R.string.plan22_save:R.string.plan22_fill,editable));
+        save.setText(page.getString(expanded?R.string.plan22_save:
+                sameTargets(current)?R.string.plan22_current:R.string.plan22_fill,editable));
         summary.setVisibility(expanded?View.GONE:View.VISIBLE);
         summary.setText(summary(current));
         rows.removeAllViews();
@@ -426,11 +442,13 @@ final class PlanFillUi {
         else PlanSheet.options(page,"选择上次实绩",choices);
     }
     private void submit(PlanFill.Preview preview) {
-        if (preview.rows==0 && !preview.warmupsChanged) throw new IllegalArgumentException("没有需要修改的组");
+        if (preview.rows==0 && !preview.warmupsChanged) { ui.sheet.dismiss(); return; }
+        dates.check(java.time.Clock.systemDefaultZone(),preview.day());
         LastChange change=last(page);
         Runnable write=() -> {
             if (!ui.sheet.isShowing()) return;
-            page.gym.write(seen,preview::apply,s -> {
+            page.gym.write(seen,dates.guard(preview::apply,preview.day()),s -> {
+                change.date=dates;
                 change.preview=preview;
                 if (page.page!=null) page.toast(entry==null?"已统一休息时间":"已保存 "+entry.name+" · "+PlanFill.groupCount(draft.snapshot())+" 组");
                 ui.sheet.dismiss();

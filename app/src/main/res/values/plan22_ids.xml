@@ -3,4 +3,5 @@
     <string name="plan22_hint">仅修改%1$s，其他参数不变。</string>
     <string name="plan22_fill">一键填充 %1$d 个工作组</string>
     <string name="plan22_save">保存 %1$d 组</string>
+    <string name="plan22_current">确认当前 %1$d 组</string>
 </resources>

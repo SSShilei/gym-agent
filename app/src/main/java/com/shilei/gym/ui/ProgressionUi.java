@@ -34,6 +34,7 @@ final class ProgressionUi {
             choose.sheet.dismiss();
             page.track(new DatePickerDialog(page.requireContext(), (picker, y, m, d) -> {
                 String day = LocalDate.of(y, m + 1, d).toString();
+                PlanDate copied=PlanDate.now();
                 if (seen.plan(day) != null || Planning.resting(seen, day) || Planning.locked(seen, day)
                         || day.compareTo(LocalDate.now().toString()) < 0) {
                     page.toast("请选择尚未安排的未来日期");
@@ -53,7 +54,7 @@ final class ProgressionUi {
                         panel.sheet.dismiss();
                         show(page, p, e);
                     });
-                    panel.save("确认复制原目标", () -> commit(page, seen, p));
+                    panel.save("确认复制原目标", () -> commit(page, seen, p,copied));
                 } catch (IllegalArgumentException invalid) { page.toast(invalid.getMessage()); }
             }, tomorrow.getYear(), tomorrow.getMonthValue() - 1, tomorrow.getDayOfMonth())).show();
         });
@@ -110,6 +111,7 @@ final class ProgressionUi {
     }
 
     private static void preview(TrainingPage page, State seen, Plan draft, Entry target, Progression.Suggestion suggestion) {
+        PlanDate dates=PlanDate.now();
         Editor editor = new Editor(page, draft.day + " · " + target.name);
         if (suggestion.sessionId() != null) {
             Session source = State.require(seen.sessions, suggestion.sessionId());
@@ -151,24 +153,24 @@ final class ProgressionUi {
         }
         if (suggestion.changed()) page.button(editor.box, "只保存规则和原目标", false, () -> {
             editor.sheet.dismiss();
-            commit(page, seen, draft);
+            commit(page, seen, draft,dates);
         });
         editor.save("确认这一天的目标", () -> {
             for (Runnable apply : changes) apply.run();
             Training.warmup(seen, suggestion.entry());
             draft.entries.set(draft.entries.indexOf(State.require(draft.entries, target.id)), suggestion.entry());
             Training.validatePlan(seen, draft);
-            commit(page, seen, draft);
+            commit(page, seen, draft,dates);
         });
     }
 
-    private static void commit(TrainingPage page, State seen, Plan draft) {
-        page.gym.write(seen, s -> {
+    private static void commit(TrainingPage page, State seen, Plan draft, PlanDate dates) {
+        page.gym.write(seen, dates.guard(s -> {
             if (Planning.locked(s, draft.day) || draft.day.compareTo(LocalDate.now().toString()) < 0)
                 throw new IllegalStateException("日期已过或已经开练");
             Training.estimateSeconds(s, draft);
             Training.applyPlan(s, draft);
-        }, s -> {
+        },draft.day), s -> {
             if (page.page != null && !draft.day.equals(page.day)) page.go(R.id.plan, draft.day, null);
             else page.toast("已更新 " + draft.day + " 的目标");
         });

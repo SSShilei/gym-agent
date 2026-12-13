@@ -42,6 +42,7 @@ final class ScheduleUi {
                     }));
         }
         page.label(panel.box, "本周预排", 18, true);
+        PlanDate dates=PlanDate.now();
         List<Plan> proposals = new ArrayList<>();
         LocalDate start = LocalDate.parse(monday);
         for (int i = 0; i < 7; i++) {
@@ -50,7 +51,7 @@ final class ScheduleUi {
             if (Planning.locked(seen, date)) label += " · 已开练，锁定";
             else if (seen.plan(date) != null) label += " · 保留已排计划";
             else if (Planning.resting(seen, date)) label += " · 已确认休息";
-            else if (date.compareTo(LocalDate.now().toString()) < 0) label += " · 已过去";
+            else if (date.compareTo(dates.today().toString()) < 0) label += " · 已过去";
             else {
                 try {
                     Plan preview = Planning.estimate(seen, date);
@@ -63,14 +64,14 @@ final class ScheduleUi {
             page.label(panel.box, label, 14, false);
         }
         if (proposals.isEmpty()) panel.show();
-        else panel.save("确认排入 " + proposals.size() + " 天", () -> page.gym.write(seen, s -> {
+        else panel.save("确认排入 " + proposals.size() + " 天", () -> page.gym.write(seen, dates.guard(s -> {
             for (Plan p : proposals) {
                 if (Planning.locked(s, p.day) || s.plan(p.day) != null || Planning.resting(s, p.day)
                         || p.day.compareTo(LocalDate.now().toString()) < 0)
                     throw new IllegalStateException(p.day + " 安排有变化，请重新预览");
                 Training.applyPlan(s, p);
             }
-        }));
+        },proposals.stream().map(p -> p.day).toArray(String[]::new))));
     }
 
     private static void setup(TrainingPage page, String monday, boolean rotation) {
