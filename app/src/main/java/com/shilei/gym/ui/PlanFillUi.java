@@ -112,6 +112,7 @@ final class PlanFillUi {
         page.label(line,(entry.load==Load.EACH?"单手重量":entry.equipment)+" · 每组目标",13,false);
         PlanSheet.chip(page,line,"带入上次",0,R.drawable.plan22_history,this::history)
                 .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        ((LinearLayout.LayoutParams)line.getLayoutParams()).bottomMargin=page.dp(9);
         SetRow first=entry.sets.stream().filter(PlanFill::ordinary).findFirst().orElseThrow();
         counter(null,"工作组数",PlanFill.groupCount(entry));
         if (entry.load!=Load.BODY) counter(WEIGHT,(entry.load==Load.EACH?"每手":entry.load==Load.TOTAL?"重量":load(entry.load))+" kg",first.grams);
@@ -121,16 +122,20 @@ final class PlanFillUi {
         var divider=new View(ui.box.getContext());
         divider.setBackgroundColor(page.requireContext().getColor(R.color.edge));
         var lp=new LinearLayout.LayoutParams(-1,page.dp(1));
-        lp.setMargins(0,page.dp(6),0,page.dp(6));
+        lp.setMargins(0,page.dp(6),0,page.dp(10));
         ui.box.addView(divider,lp);
         var controls=page.line(ui.box);
         page.label(controls,"工作组预览",14,true);
-        var disclosure=PlanSheet.chip(page,controls,"逐组微调",0,R.drawable.v22_chevron,() -> {
+        var disclosure=PlanSheet.chip(page,controls,"逐组微调",0,0,() -> {
             read();
             expanded=!expanded;
             render();
         });
         disclosure.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_END);
+        disclosure.setIconResource(R.drawable.v22_chevron);
+        disclosure.setIconSize(page.dp(17));
+        disclosure.setIconTint(ColorStateList.valueOf(page.requireContext().getColor(R.color.v22_nav)));
+        ((LinearLayout.LayoutParams)controls.getLayoutParams()).bottomMargin=page.dp(9);
         disclosure.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         toggle=disclosure;
         summary=page.label(ui.box,"",14,true);
@@ -140,7 +145,7 @@ final class PlanFillUi {
         rows.setOrientation(LinearLayout.VERTICAL);
         ui.box.addView(rows,-1,-2);
         hint=page.label(ui.box,"改动哪个参数，就统一填充哪一列。",13,false);
-        hint.setPadding(0,page.dp(10),0,page.dp(6));
+        hint.setPadding(0,page.dp(11),0,page.dp(10));
         if (entry.sets.stream().anyMatch(r -> !PlanFill.ordinary(r)))
             page.label(ui.box,"不统一热身和递减段。删组或调整自动热身时将另行核对。",13,false);
         var actions=page.line(ui.box);
@@ -174,7 +179,7 @@ final class PlanFillUi {
         String warning=dirty||expanded?"未保存的参数将放弃。":"";
         if (delta==0) page.confirm("移除"+entry.name+"？",warning+
                 (source.entries.size()==1?"当天计划会一并移除。":"其余动作保留。")+"历史和已开练场次不受影响。","移除",apply);
-        else if (dirty) page.confirm("仅调整顺序？",warning,"调整顺序",apply);
+        else if (dirty||expanded) page.confirm("仅调整顺序？",warning,"调整顺序",apply);
         else apply.run();
     }
 
@@ -193,9 +198,10 @@ final class PlanFillUi {
         input.setTypeface(Typeface.DEFAULT_BOLD);
         input.setTextColor(c.getColor(R.color.ink));
         input.setBackground(WeekStrip.round(c,11,c.getColor(R.color.fog)));
-        input.setMinHeight(page.dp(46));
+        input.setMinHeight(page.dp(48));
         input.setPadding(page.dp(2),page.dp(5),page.dp(2),page.dp(5));
         input.setSingleLine();
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         return input;
     }
 
@@ -208,7 +214,9 @@ final class PlanFillUi {
         line.addView(input,page.dp(72),-2);
         var plus=PlanSheet.chip(page,line,"＋",R.color.v22_chip,0,() -> step(field,1));
         for (var b:new MaterialButton[]{minus,plus}) {
-            b.setLayoutParams(new LinearLayout.LayoutParams(page.dp(48),-2));
+            var lp=new LinearLayout.LayoutParams(page.dp(48),-2);
+            lp.setMargins(page.dp(1),0,page.dp(1),0);
+            b.setLayoutParams(lp);
             b.setPadding(0,0,0,0);
             b.setTextSize(20);
             b.setInsetTop(page.dp(2));
@@ -241,9 +249,11 @@ final class PlanFillUi {
     private void preview() {
         String names=changed.stream().map(k -> k==WEIGHT?"重量":k==COUNT?(entry.timed?"时长":"次数"):"休息")
                 .collect(Collectors.joining("、"));
-        hint.setText("仅修改"+(names.isEmpty()?"工作组数":names)+"，其他参数不变。");
+
         try {
             int count=Editor.number(size,1,100);
+            if (count!=PlanFill.groupCount(entry)) names="工作组数"+(names.isEmpty()?"":"、"+names);
+            hint.setText(names.isEmpty()?"改动哪个参数，就统一填充哪一列。":page.getString(R.string.plan22_hint,names));
             draft.resize(count);
             Entry copy=draft.snapshot();
             int ordinary=0;
@@ -254,7 +264,7 @@ final class PlanFillUi {
                 if (changed.contains(COUNT)) r.count=Editor.number(inputs.get(COUNT),1,entry.timed?86400:10000);
             }
             summary.setText(summary(copy));
-            save.setText("一键填充 "+ordinary+" 个工作组");
+            save.setText(page.getString(R.string.plan22_fill,ordinary));
         } catch (IllegalArgumentException error) { summary.setText(error.getMessage()); }
     }
 
@@ -275,6 +285,7 @@ final class PlanFillUi {
         var options=new LinearLayout(strip.getContext());
         strip.addView(options,-2,-2);
         ui.box.addView(strip,-1,-2);
+        ((LinearLayout.LayoutParams)strip.getLayoutParams()).topMargin=page.dp(5);
         for (int seconds:new int[]{0,60,90,120,180}) {
             var b=PlanSheet.chip(page,options,seconds==0?"不计时":seconds+" 秒",R.color.fog,0,() ->
                     inputs.get(REST).setText(String.valueOf(seconds)));
@@ -282,7 +293,7 @@ final class PlanFillUi {
             lp.setMarginEnd(page.dp(5));
             b.setLayoutParams(lp);
             b.setTextSize(13);
-            b.setPadding(page.dp(8),0,page.dp(8),0);
+            b.setPadding(page.dp(11),0,page.dp(11),0);
             presets.put(seconds,b);
         }
         highlight();
@@ -340,7 +351,7 @@ final class PlanFillUi {
     private void render() {
         Entry current=draft.snapshot();
         int editable=(int)current.sets.stream().filter(PlanFill::ordinary).count();
-        save.setText(expanded?"保存 "+editable+" 组":"一键填充 "+editable+" 个工作组");
+        save.setText(page.getString(expanded?R.string.plan22_save:R.string.plan22_fill,editable));
         summary.setVisibility(expanded?View.GONE:View.VISIBLE);
         summary.setText(summary(current));
         rows.removeAllViews();

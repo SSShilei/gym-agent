@@ -100,16 +100,20 @@ public final class WeekFragment extends TrainingPage {
             String relative=offset==0?"本周":offset==1?"下周":offset==-1?"上周":d.getYear()+" 年";
             label(heading,relative+" · "+d.format(DateTimeFormatter.ofPattern("EEEE",Locale.CHINA)),12,false)
                     .setPadding(0,0,0,0);
-            PlanSheet.chip(this,page.top,"模板",R.color.blue_panel,0,this::showTemplates);
+            PlanSheet.chip(this,page.top,"模板",R.color.v22_chip,0,this::showTemplates);
         }
         var more=PlanSheet.chip(this,page.top,"",R.color.card_surface,R.drawable.plan22_more,
                 () -> options(day,data.plan(day),completed(day)));
         more.setId(R.id.plan22_more);
         more.setContentDescription("更多计划操作");
+        var size=new LinearLayout.LayoutParams(dp(44),dp(52));
+        size.setMarginStart(dp(6));
+        more.setLayoutParams(size);
         more.setCornerRadius(dp(24));
         more.setStrokeWidth(dp(1));
         more.setStrokeColor(android.content.res.ColorStateList.valueOf(c.getColor(R.color.edge)));
         more.setIconPadding(0);
+        more.setPadding(0,0,0,0);
         if (!week) card(box -> {
             box.setPadding(dp(4),dp(4),dp(4),dp(4));
             var tabs=line(box);
@@ -184,7 +188,7 @@ public final class WeekFragment extends TrainingPage {
             box.setOrientation(LinearLayout.VERTICAL);
             frame.addView(box,-1,-2);
             var tools=line(box);
-            PlanSheet.chip(this,tools,"从动作库添加",R.color.blue_panel,R.drawable.plan22_plus,() -> addExercise(key));
+            PlanSheet.chip(this,tools,"从动作库添加",R.color.v22_chip,R.drawable.plan22_plus,() -> addExercise(key));
             if (plan!=null && !Planning.locked(data,key) && selected.equals(LocalDate.now())) {
                 var adjust=PlanSheet.chip(this,tools,"调整今天",R.color.edge,R.drawable.v22_sparkle,
                         () -> Hub.coach(this,"duration",key,null));
@@ -274,7 +278,7 @@ public final class WeekFragment extends TrainingPage {
         boolean bench=entry.exerciseId.equals("bench-press")||entry.exerciseId.equals("incline-bench")
                 ||entry.exerciseId.equals("incline-dumbbell")||entry.exerciseId.equals("dumbbell-bench");
         icon.setImageResource(bench?R.drawable.plan22_bench:R.drawable.v22_dumbbell);
-        if (entry.exerciseId.startsWith("incline-")) icon.setImageResource(R.drawable.plan22_incline);
+        if (bench&&entry.exerciseId.startsWith("incline-")) icon.setImageResource(R.drawable.plan22_incline);
         if (!bench) icon.setImageTintList(android.content.res.ColorStateList.valueOf(c.getColor(R.color.pine)));
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         row.addView(icon,dp(52),dp(52));
@@ -297,8 +301,9 @@ public final class WeekFragment extends TrainingPage {
                 try { PlanFillUi.open(this,p,entry); }
                 catch (IllegalArgumentException stale) { toast(stale.getMessage()); }
             });
-            box.setOnClickListener(v -> text.performClick());
-            box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            View target=details==null?box:row;
+            target.setOnClickListener(v -> text.performClick());
+            target.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             text.setContentDescription("编辑"+entry.name+" · "+brief);
         }
     }
@@ -338,7 +343,7 @@ public final class WeekFragment extends TrainingPage {
         }
         if (data.plan(key)!=null && !Planning.locked(data,key))
             actions.put("下次目标",() -> LocalPanels.suggestions(this,key));
-        actions.put("只改当天",() -> go(R.id.plan,key,null));
+        actions.put("只改当天"+(plan==null?"":" · "+duration(data,plan)),() -> go(R.id.plan,key,null));
         if (!Planning.locked(data,key)) {
             actions.put("选用模板",() -> { day=key; planner.tab="模板"; top(); });
             if (plan!=null && data.plan(key)==null)

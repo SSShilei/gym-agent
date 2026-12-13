@@ -85,4 +85,66 @@ public class PlanFillPageTest {
             db.close();
         }
     }
+
+    private static android.widget.EditText field(View root,String tag) {
+        if (root instanceof android.widget.EditText edit && tag.equals(edit.getContentDescription())) return edit;
+        if (root instanceof ViewGroup g) for(int i=0;i<g.getChildCount();i++) {
+            var match=field(g.getChildAt(i),tag);
+            if (match!=null) return match;
+        }
+        return null;
+    }
+
+    @Test public void inlineOverridesKeepOtherColumnsAndDuplicateExercisesSeparate() throws Exception {
+        GymDatabase db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),GymDatabase.class).build();
+        ReflectionHelpers.setStaticField(GymDatabase.class,"instance",db);
+        String day=LocalDate.now().toString();
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var root=activity.getWindow().getDecorView();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> gym.state().getValue()!=null);
+            gym.write(gym.state().getValue(),s -> {
+                var plan=Training.editPlan(s,day);
+                var first=Training.entry(s,"bench-press",3,60000,8,90);
+                first.sets.get(1).count=7;
+                first.sets.get(2).grams=57500;
+                plan.entries.add(first);
+                plan.entries.add(Training.entry(s,"bench-press",1,50000,6,90));
+                Training.applyPlan(s,plan);
+            });
+            waitFor(() -> gym.state().getValue().plan(day)!=null);
+            var initial=gym.state().getValue().plan(day);
+            assertTrue(activity.findViewById(R.id.week).performClick());
+            waitFor(() -> find(root,"杠铃卧推\n3 组")!=null);
+            assertTrue(find(root,"杠铃卧推\n3 组").performClick());
+            View sheet=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertTrue(find(sheet,"逐组微调").performClick());
+            assertEquals("57.5",field(sheet,"第 3 组总重 kg").getText().toString());
+            field(sheet,"重量 kg").setText("62.5");
+            field(sheet,"第 3 组次数").setText("10");
+            assertTrue(find(sheet,"120 秒").performClick());
+            assertTrue(find(sheet,"收起明细").performClick());
+            assertTrue(find(sheet,"逐组微调").performClick());
+            assertEquals("10",field(sheet,"第 3 组次数").getText().toString());
+            assertEquals("7",field(sheet,"第 2 组次数").getText().toString());
+            assertTrue(find(sheet,"保存 3 组").performClick());
+            waitFor(() -> gym.state().getValue().plan(day).revision==initial.revision+1);
+            var result=gym.state().getValue().plan(day);
+            var rows=result.entries.get(0).sets;
+            for(int i=0;i<3;i++) {
+                assertEquals(initial.entries.get(0).sets.get(i).id,rows.get(i).id);
+                assertEquals(62500,(int)rows.get(i).grams);
+                assertEquals(120,rows.get(i).restSeconds);
+                assertEquals(new int[]{8,7,10}[i],(int)rows.get(i).count);
+            }
+            var other=result.entries.get(1).sets.get(0);
+            assertEquals(50000,(int)other.grams);
+            assertEquals(90,other.restSeconds);
+            assertEquals(6,(int)other.count);
+        } finally {
+            ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
+            db.close();
+        }
+    }
 }
