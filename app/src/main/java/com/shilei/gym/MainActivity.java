@@ -24,17 +24,28 @@ import com.shilei.gym.databinding.ActivityMainBinding;
 public final class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private State state;
-    private final Runnable timer = this::resumeLabel;
+    private final androidx.lifecycle.MutableLiveData<Integer> seconds = new androidx.lifecycle.MutableLiveData<>(0);
+    androidx.lifecycle.LiveData<Integer> remaining() { return seconds; }
+    private final Runnable timer = this::heartbeat;
+
+    private void heartbeat() {
+        binding.getRoot().removeCallbacks(timer);
+        Session active = state == null ? null : state.active();
+        int left = active == null ? 0 : Training.remaining(active.rest, Training.Time.now(this));
+        seconds.setValue(left);
+        resumeLabel();
+        if (left > 0 && getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+            binding.getRoot().postDelayed(timer, 1000);
+    }
 
     private void resumeLabel() {
-        binding.resumeWorkout.removeCallbacks(timer);
         Session active = state == null ? null : state.active();
         if (active == null || binding.tabs.getVisibility() != View.VISIBLE
                 || binding.tabs.getSelectedItemId() == R.id.today) {
             binding.resumeWorkout.setVisibility(View.GONE);
             return;
         }
-        int seconds = Training.remaining(active.rest, Training.Time.now(this));
+        int left = seconds.getValue() == null ? 0 : seconds.getValue();
         String name = getString(R.string.workout);
         String label = getString(R.string.resume_review);
         for (Entry entry : active.entries) {
@@ -49,17 +60,13 @@ public final class MainActivity extends AppCompatActivity {
             }
             break;
         }
-        if (seconds > 0) {
-            label += " · " + getString(R.string.resume_rest, seconds);
-            if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
-                binding.resumeWorkout.postDelayed(timer, 1000);
-        }
+        if (left > 0) label += " · " + getString(R.string.resume_rest, Hub.clock(left));
         binding.resumeWorkout.setText(getString(R.string.resume_workout, name, label));
         binding.resumeWorkout.setVisibility(View.VISIBLE);
     }
 
-    @Override protected void onResume() { super.onResume(); resumeLabel(); }
-    @Override protected void onStop() { binding.resumeWorkout.removeCallbacks(timer); super.onStop(); }
+    @Override protected void onResume() { super.onResume(); heartbeat(); }
+    @Override protected void onStop() { binding.getRoot().removeCallbacks(timer); super.onStop(); }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -82,7 +89,7 @@ public final class MainActivity extends AppCompatActivity {
         nav.addOnDestinationChangedListener((controller, destination, args) -> {
             android.view.MenuItem item = binding.tabs.getMenu().findItem(destination.getId());
             binding.tabs.setVisibility(item == null ? View.GONE : View.VISIBLE);
-            binding.brand.setVisibility(binding.tabs.getVisibility());
+            binding.brand.setVisibility(destination.getId() == R.id.today ? View.VISIBLE : View.GONE);
             if (item != null) item.setChecked(true);
             resumeLabel();
         });
@@ -107,7 +114,7 @@ public final class MainActivity extends AppCompatActivity {
         String[] dataset = {null};
         model.state().observe(this, value -> {
             state = value;
-            resumeLabel();
+            heartbeat();
             if (!value.dataset.equals(dataset[0])) {
                 dataset[0] = value.dataset;
                 com.shilei.gym.media.PrivateMedia.collect(this);

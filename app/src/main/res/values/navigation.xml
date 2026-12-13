@@ -14,7 +14,7 @@
     <string name="report">训练报告</string>
     <string name="weekly">安排一周</string>
     <string name="resume_workout">继续 · %1$s · %2$s</string>
-    <string name="resume_rest">休息 %1$d 秒</string>
+    <string name="resume_rest">休息 %1$s</string>
     <string name="resume_set">第 %1$d 组</string>
-    <string name="resume_review">查看本场</string>
+    <string name="resume_review">核对本场</string>
 </resources>
