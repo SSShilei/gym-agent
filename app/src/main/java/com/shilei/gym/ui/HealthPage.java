@@ -348,18 +348,20 @@ abstract class HealthPage extends ToolsFragment {
             fields.setPadding(dp(4),dp(6),dp(4),dp(2));
             scroll.addView(fields);
             panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
-            divider(panel,5);
-            MaterialButton commit = action(accept, () -> {
-                if (!dialog.isShowing()) return;
-                try {
-                    save.run();
-                    dialog.dismiss();
-                } catch (IllegalArgumentException invalid) {
-                    toast(invalid.getMessage());
-                }
-            });
-            stylePrimary(commit);
-            panel.addView(commit,-1,-2);
+            if (save!=null) {
+                divider(panel,5);
+                MaterialButton commit = action(accept, () -> {
+                    if (!dialog.isShowing()) return;
+                    try {
+                        save.run();
+                        dialog.dismiss();
+                    } catch (IllegalArgumentException invalid) {
+                        toast(invalid.getMessage());
+                    }
+                });
+                stylePrimary(commit);
+                panel.addView(commit,-1,-2);
+            }
             dialog.setContentView(panel);
             android.widget.FrameLayout frame = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (frame != null) {
@@ -367,6 +369,7 @@ abstract class HealthPage extends ToolsFragment {
                 int r = dp(28);
                 surface.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
                 frame.setBackground(surface);
+                panel.setBackground(surface.getConstantState().newDrawable().mutate());
             }
             dialog.getBehavior().setMaxHeight((int)(getResources().getDisplayMetrics().heightPixels * .93));
             dialog.getBehavior().setSkipCollapsed(true);

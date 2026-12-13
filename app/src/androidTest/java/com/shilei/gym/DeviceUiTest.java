@@ -560,6 +560,93 @@ public class DeviceUiTest {
         assertEquals(15000,(int)entries.get(2).sets.get(0).grams);
     }
 
+    private static void dragInsideDialog(android.graphics.Rect frame,float from,float to) {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();
+        long start=SystemClock.uptimeMillis();
+        for(int i=0;i<=24;i++) {
+            int action=i==0?android.view.MotionEvent.ACTION_DOWN:i==24?android.view.MotionEvent.ACTION_UP:
+                    android.view.MotionEvent.ACTION_MOVE;
+            var event=android.view.MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
+                    frame.centerX(),frame.top+frame.height()*(from+(to-from)*i/24f),0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { instrumentation.sendPointerSync(event); }
+            finally { event.recycle(); }
+            SystemClock.sleep(i==23?160:16);
+        }
+        SystemClock.sleep(650);
+    }
+
+    private static EditText firstField(View item) {
+        if(item instanceof EditText edit) return edit;
+        if(item instanceof ViewGroup box) for(int i=0;i<box.getChildCount();i++) {
+            var child=firstField(box.getChildAt(i));
+            if(child!=null) return child;
+        }
+        return null;
+    }
+
+    private android.graphics.Rect pickerBounds() {
+        var bounds=new android.graphics.Rect();
+        scenario.onActivity(a -> {
+            var sheet=screenshotWindow(a).findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            assertNotNull("picker present",sheet);
+            assertTrue(sheet.getGlobalVisibleRect(bounds));
+        });
+        return bounds;
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void pickerRestoresFullHeightAfterPullAndFiltering() throws Exception {
+        dashboard(90);
+        tab(R.id.week);
+        scrollClick("从动作库添加");
+        await("picker open",a -> locate(screenshotWindow(a).getDecorView(),"添加动作")!=null);
+        capture("picker");
+        var original=pickerBounds();
+        dragInsideDialog(original,original.top==0?.09f:.035f,.21f);
+        capture("picker-restored");
+        assertEquals("partial downward drag",original,pickerBounds());
+        dragInsideDialog(original,.81f,.42f);
+        await("search remains visible while scrolling",a -> firstField(screenshotWindow(a).getDecorView())
+                .getGlobalVisibleRect(new android.graphics.Rect()));
+        dragInsideDialog(original,.38f,.81f);
+        assertEquals("list returns without collapsing",original,pickerBounds());
+        scenario.onActivity(a -> firstField(screenshotWindow(a).getDecorView()).setText("不存在的动作"));
+        await("empty",a -> locate(screenshotWindow(a).getDecorView(),"没有匹配项，可在设置中管理器械和动作。")!=null);
+        assertEquals("empty search",original,pickerBounds());
+        scenario.onActivity(a -> firstField(screenshotWindow(a).getDecorView()).setText("杠铃卧推"));
+        capture("picker-filter");
+        assertEquals("filtered search",original,pickerBounds());
+        if (Build.VERSION.SDK_INT>=30) {
+            scenario.onActivity(a -> {
+                var input=firstField(screenshotWindow(a).getDecorView());
+                assertTrue(input.requestFocus());
+                input.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
+            });
+            await("picker IME",a->screenshotWindow(a).getDecorView().getRootWindowInsets()
+                    .isVisible(android.view.WindowInsets.Type.ime()));
+            capture("picker-keyboard");
+            scenario.onActivity(a -> firstField(screenshotWindow(a).getDecorView()).getWindowInsetsController()
+                    .hide(android.view.WindowInsets.Type.ime()));
+            await("hide IME",a->!screenshotWindow(a).getDecorView().getRootWindowInsets()
+                    .isVisible(android.view.WindowInsets.Type.ime()));
+            SystemClock.sleep(450);
+            assertEquals("after IME",original,pickerBounds());
+        }
+        scenario.onActivity(a -> {
+            var buttons=new java.util.ArrayList<View>();
+            screenshotWindow(a).getDecorView().findViewsWithText(buttons,"清空搜索",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1,buttons.size());
+            assertTrue(buttons.get(0).performClick());
+        });
+        await("results restored",a->locate(screenshotWindow(a).getDecorView(),"杠铃卧推\n杠铃 · 胸部")!=null);
+        sheet("杠铃卧推\n杠铃 · 胸部");
+        await("configuration",a->locate(screenshotWindow(a).getDecorView(),"加入计划")!=null);
+        capture("picker-configure");
+        sheet("加入计划");
+        await("added once",a->state(a).plan(LocalDate.now().toString()).entries.size()==4);
+    }
+
     @Test public void profileAndMealDashboard() throws Exception {
         dashboard(90,true,true);
         capture("today");
@@ -574,6 +661,87 @@ public class DeviceUiTest {
         scrollClick("饮食");
         destination(R.id.diary);
         capture("diary");
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void bodyTrendEditingAndOtherMetrics() throws Exception {
+        dashboard(90);
+        tab(R.id.body);
+        await("trend",a -> {
+            var charts=new java.util.ArrayList<View>();
+            a.getWindow().getDecorView().findViewsWithText(charts,"点按查看对应日期",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            if(charts.isEmpty()) return false;
+            return charts.get(0).performClick();
+        });
+        await("first sample",a -> locate(a.getWindow().getDecorView(),LocalDate.now().minusDays(6).toString())!=null);
+        capture("body-point");
+        tapTrendAtCenter();
+        await("middle sample",a -> locate(a.getWindow().getDecorView(),LocalDate.now().minusDays(3).toString())!=null);
+        tapTrendAtCenter();
+        await("return to mean",a -> locate(a.getWindow().getDecorView(),"7 日均值")!=null);
+        click("＋  记录今天的体重");
+        sheet("上次 72.5 kg");
+        sheet("−");
+        scenario.onActivity(a -> assertEquals("72.4",firstField(screenshotWindow(a).getDecorView()).getText().toString()));
+        sheet("保存");
+        await("additional sample",a -> state(a).measurements.size()==15);
+        capture("body-same-day");
+        await("open newest measurement",a -> {
+            var rows=new java.util.ArrayList<View>();
+            a.getWindow().getDecorView().findViewsWithText(rows,"72.4 kg，点按更正",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            if (rows.size()!=1) return false;
+            reveal(rows.get(0));
+            return rows.get(0).performClick();
+        });
+        await("edit measurement",a->locate(screenshotWindow(a).getDecorView(),"删除这次测量")!=null);
+        capture("body-correct");
+        sheet("＋");
+        sheet("保存");
+        await("corrected only",a->state(a).measurements.size()==15 &&
+                Body.history(state(a),"体重").get(0).revision==2 && Body.history(state(a),"体重").get(0).value==72500);
+        scrollClick("变化趋势");
+        capture("body-extended");
+        scrollClick("其他围度 ›");
+        capture("body-metrics");
+        sheet("上臂围");
+        await("other metric",a->locate(a.getWindow().getDecorView(),"＋  记录今天的上臂围")!=null);
+        capture("body-other");
+        click("腰围");
+        await("waist",a->locate(a.getWindow().getDecorView(),"目标 78 cm ›")!=null);
+        assertEquals(15,new GymRepository(isolated).read().measurements.size());
+    }
+
+    private void tapTrendAtCenter() {
+        var bounds=new android.graphics.Rect();
+        scenario.onActivity(a->{
+            var charts=new java.util.ArrayList<View>();
+            a.getWindow().getDecorView().findViewsWithText(charts,"点按查看对应日期",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1,charts.size());
+            assertTrue(charts.get(0).getGlobalVisibleRect(bounds));
+        });
+        long start=SystemClock.uptimeMillis();
+        for(int action:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}) {
+            var event=android.view.MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
+                    bounds.centerX(),bounds.centerY(),0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { InstrumentationRegistry.getInstrumentation().sendPointerSync(event); }
+            finally { event.recycle(); }
+        }
+    }
+
+    @Test public void olderMeasurementsRemainInteractiveAfterQuietWeek() {
+        GymRepository repo=new GymRepository(isolated);
+        LocalDate day=LocalDate.now().minusDays(15);
+        repo.write(repo.read(),s->Body.save(s,Body.create("体重",day.toString(),BigDecimal.valueOf(71),
+                day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())));
+        scenario=ActivityScenario.launch(MainActivity.class);
+        destination(R.id.today);
+        tab(R.id.body);
+        scrollClick("变化趋势");
+        await("older trend",a->locate(a.getWindow().getDecorView(),"点图看数值")!=null);
+        tapTrendAtCenter();
+        await("historical sample",a->locate(a.getWindow().getDecorView(),day.toString())!=null);
+        assertEquals(1,repo.read().measurements.size());
     }
 
     private void healthFields(String... fields) {
@@ -662,6 +830,9 @@ public class DeviceUiTest {
                     && t.getResources().getConfiguration().fontScale>1.4f && t.isLaidOut()
                     && t.getTextSize()>19*a.getResources().getDisplayMetrics().density);
             capture("large-today");
+            tab(R.id.body);
+            capture("body-large");
+            tab(R.id.today);
             primary(R.id.primary,"开始训练");
             destination(R.id.workout);
             await("record available",a->a.findViewById(R.id.record_set)!=null
@@ -719,6 +890,9 @@ public class DeviceUiTest {
                 && a.getWindow().getDecorView().getWidth() == Math.round(320*a.getResources().getDisplayMetrics().density)
                 && (a.getResources().getConfiguration().uiMode & 48)==32);
         capture("dark-320");
+        tab(R.id.body);
+        capture("body-compact");
+        tab(R.id.today);
         primary(R.id.primary,"开始训练");
         destination(R.id.workout);
         await("ready",a->a.findViewById(R.id.record_set)!=null && a.findViewById(R.id.record_set).isShown());

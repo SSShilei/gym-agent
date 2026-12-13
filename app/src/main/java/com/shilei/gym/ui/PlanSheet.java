@@ -14,9 +14,12 @@ import java.util.Map;
 /** Plan menus and editors: the body scrolls independently of the close and save controls. */
 final class PlanSheet {
     final BottomSheetDialog sheet;
-    final LinearLayout box,footer;
+    final LinearLayout box,footer,pinned;
+    final androidx.core.widget.NestedScrollView scroll;
 
-    PlanSheet(TrainingPage page,String title) {
+    PlanSheet(TrainingPage page,String title) { this(page,title,false); }
+
+    PlanSheet(TrainingPage page,String title,boolean stableHeight) {
         var c=page.requireContext();
         sheet=page.track(new BottomSheetDialog(c));
         var root=new LinearLayout(c);
@@ -36,7 +39,10 @@ final class PlanSheet {
         close.setLayoutParams(new LinearLayout.LayoutParams(page.dp(48),-2));
         close.setIconPadding(0);
         close.setIconTint(ColorStateList.valueOf(c.getColor(R.color.ink)));
-        var scroll=new ScrollView(c);
+        pinned=new LinearLayout(c);
+        pinned.setOrientation(LinearLayout.VERTICAL);
+        root.addView(pinned,-1,-2);
+        scroll=new androidx.core.widget.NestedScrollView(c);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
         box=new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -47,12 +53,26 @@ final class PlanSheet {
         footer.setOrientation(LinearLayout.VERTICAL);
         root.addView(footer,-1,-2);
         footer.setPadding(page.dp(10),0,page.dp(10),page.dp(4));
-        sheet.setContentView(root);
+        if (stableHeight) sheet.setContentView(root,new ViewGroup.LayoutParams(-1,-1));
+        else sheet.setContentView(root);
         var behavior=sheet.getBehavior();
         behavior.setSkipCollapsed(true);
+        if (stableHeight) {
+            // The header owns the dismiss gesture. Pulling the results back to the
+            // first row must not drag the container into its intermediate position.
+            behavior.setDraggableOnNestedScroll(false);
+            behavior.setPeekHeight(c.getResources().getDisplayMetrics().heightPixels);
+        }
         behavior.setMaxHeight(Math.round(c.getResources().getDisplayMetrics().heightPixels*.93f));
         behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
         var surface=(View)root.getParent();
+        if (stableHeight) {
+            // BottomSheetDialog wraps content in a separate, wrap-content FrameLayout.
+            // Size that frame too so filtering down to zero rows cannot shrink the sheet.
+            var params=surface.getLayoutParams();
+            params.height=ViewGroup.LayoutParams.MATCH_PARENT;
+            surface.setLayoutParams(params);
+        }
         GradientDrawable background=WeekStrip.round(c,0,c.getColor(R.color.card_surface));
         float r=page.dp(28);
         background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});

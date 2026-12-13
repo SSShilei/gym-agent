@@ -5,6 +5,7 @@ $base = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $dest = New-Item -ItemType Directory -Force (Join-Path $base 'build/compare22')
 $pairs = [ordered]@{
   'today'='today'; 'today-rest'='today-rest'; 'today-complete'='today-complete'
+  'picker'='more-picker'
   'plan'='plan'; 'edit'='edit'; 'fill'='fill'; 'filled'='filled'
   'coach-welcome-live'='welcome'; 'coach-question'='coach-q2'; 'coach-card'='coach-card'
   'coach-confirm'='coach-detail'; 'coach-receipt'='coach-receipt'; 'coach-stream'='coach-stream'

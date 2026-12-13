@@ -8,6 +8,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
 import java.math.BigDecimal;
@@ -22,6 +23,12 @@ final class Editor {
     final BottomSheetDialog sheet;
     final LinearLayout box;
     final LinearLayout footer;
+    private Editor(TrainingPage page,PlanSheet panel) {
+        this.page=page;
+        sheet=panel.sheet;
+        box=panel.box;
+        footer=panel.footer;
+    }
     Editor(TrainingPage page, String title) { this(page,title,false); }
     Editor(TrainingPage page, String title,boolean fixed) {
         this.page = page;
@@ -89,7 +96,7 @@ final class Editor {
         return menu;
     }
     void save(String label, Runnable apply) {
-        page.button(box, label, true, () -> {
+        page.button(footer, label, true, () -> {
             try { apply.run(); sheet.dismiss(); }
             catch (IllegalArgumentException ex) { page.toast(ex.getMessage()); }
         });
@@ -137,7 +144,7 @@ final class Editor {
     }
 
     static void configure(TrainingPage page, Exercise e, String action,Entry target,Consumer<Entry> apply) {
-        Editor ui = new Editor(page, e.name);
+        Editor ui = new Editor(page, new PlanSheet(page,e.name));
         page.label(ui.box, e.muscle + "    ·    " + e.equipment + "    ·    " + load(e.load), 14, false);
         page.demonstration(ui.box,e.id,false);
         page.label(ui.box, e.instructions, 16, false);
@@ -164,8 +171,33 @@ final class Editor {
     }
 
     static void picker(TrainingPage page, String title, Consumer<Exercise> choose, Consumer<Exercise> quick,Entry replacing) {
-        Editor ui = new Editor(page, title);
-        EditText query = ui.field("搜索名称或别名", "", InputType.TYPE_CLASS_TEXT);
+        PlanSheet panel=new PlanSheet(page,title,true);
+        Editor ui=new Editor(page,panel);
+        var context=page.requireContext();
+        var controls=panel.pinned;
+        // On very short displays leave space for at least one result above the keyboard.
+        if(context.getResources().getConfiguration().screenHeightDp<480) controls=ui.box;
+        else controls.setPadding(page.dp(13),0,page.dp(13),page.dp(4));
+        var searchBar=page.line(controls);
+        searchBar.setBackground(WeekStrip.round(context,14,context.getColor(R.color.fog)));
+        EditText query=new androidx.appcompat.widget.AppCompatEditText(context);
+        query.setBackground(null);
+        query.setPadding(page.dp(14),page.dp(9),page.dp(6),page.dp(9));
+        query.setMinHeight(page.dp(48));
+        query.setTextSize(15);
+        query.setHint(R.string.exercise_query);
+        query.setTextColor(context.getColor(R.color.ink));
+        query.setHintTextColor(context.getColor(R.color.muted));
+        query.setSingleLine(true);
+        query.setInputType(InputType.TYPE_CLASS_TEXT);
+        query.setSaveEnabled(false);
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        page.add(searchBar,query);
+        var clear=PlanSheet.chip(page,searchBar,"",0,R.drawable.plan22_close,() -> query.setText(""));
+        clear.setLayoutParams(new LinearLayout.LayoutParams(page.dp(48),-2));
+        clear.setContentDescription("清空搜索");
+        clear.setIconPadding(0);
+        clear.setVisibility(View.GONE);
         Set<String> muscles = new LinkedHashSet<>(), gear = new LinkedHashSet<>();
         muscles.add("全部部位");
         gear.add("全部器械");
@@ -173,7 +205,7 @@ final class Editor {
             muscles.add(e.muscle);
             gear.add(e.equipment);
         }
-        LinearLayout filters = page.line(ui.box);
+        LinearLayout filters = page.line(controls);
         Spinner region = ui.choice(filters, new ArrayList<>(muscles));
         Spinner equipment = ui.choice(filters, new ArrayList<>(gear));
         if (quick != null) page.label(ui.box, "点名称查看说明与配置。快捷添加为 3 组，每组 10 次或 30 秒。", 13, false);
@@ -182,6 +214,8 @@ final class Editor {
         ui.box.addView(items, -1, -2);
         Runnable search = () -> {
             if (page.data == null) return;
+            clear.setVisibility(query.length()==0 ? View.GONE : View.VISIBLE);
+            panel.scroll.scrollTo(0,0);
             items.removeAllViews();
             List<Exercise> found=Training.search(page.data, value(query),
                     region.getSelectedItemPosition() == 0 ? "" : region.getSelectedItem().toString(),
@@ -194,10 +228,31 @@ final class Editor {
             }
             for(Exercise e:found) {
                 LinearLayout line = page.line(items);
-                TextView name = page.label(line,e.name + "\n" + e.equipment + " · " + e.muscle,15,true);
-                name.setMinHeight(page.dp(60));
+                var card=WeekStrip.round(context,16,context.getColor(R.color.card_surface));
+                card.setStroke(page.dp(1),context.getColor(R.color.edge));
+                line.setBackground(card);
+                line.setPadding(page.dp(13),0,page.dp(10),0);
+                ((LinearLayout.LayoutParams)line.getLayoutParams()).bottomMargin=page.dp(9);
+                var titleText=new SpannableString(e.name+"\n"+e.equipment+" · "+e.muscle);
+                int end=e.name.length();
+                titleText.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                titleText.setSpan(new android.text.style.ForegroundColorSpan(context.getColor(R.color.ink)),0,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                titleText.setSpan(new android.text.style.RelativeSizeSpan(1.15f),0,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                TextView name = page.label(line,"",13,false);
+                name.setText(titleText);
+                name.setMinHeight(page.dp(67));
+                name.setLineSpacing(page.dp(4),1);
                 name.setGravity(Gravity.CENTER_VERTICAL);
                 name.setOnClickListener(v -> { ui.sheet.dismiss(); choose.accept(e); });
+                name.setFocusable(true);
+                if (quick==null) {
+                    var arrow=androidx.appcompat.content.res.AppCompatResources.getDrawable(context,R.drawable.v22_chevron);
+                    arrow.setBounds(0,0,page.dp(18),page.dp(18));
+                    name.setCompoundDrawablesRelative(null,null,arrow,null);
+                    name.setCompoundDrawablePadding(page.dp(8));
+                    line.setOnClickListener(v -> name.performClick());
+                    line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                }
                 if (quick != null) {
                     View add = page.button(line, "＋ 添加", false, () -> quick.accept(e));
                     add.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));

@@ -176,24 +176,35 @@ public final class BodyFragment extends HealthPage {
         if (current == null && recent != null)
             caption(box, "最近一次  " + recent.day + "  ·  " + value(recent), 14, color(R.color.muted));
         List<Measurement> points = extended ? trend.subList(Math.max(0,trend.size()-30),trend.size()) : week;
+        TrendChart chart = null;
         if (!points.isEmpty()) {
             String from = extended ? points.get(0).day : firstDay;
             String until = extended ? points.get(points.size()-1).day : today;
-            TrendChart chart = new TrendChart(points, state, from, until);
+            chart = new TrendChart(points, state, from, until);
             box.addView(chart,-1,dp(152));
             if (extended) caption(box, from + " 至 " + until +
                     (chart.targets.isEmpty() ? "" : "\n虚线为当时"+metric+"目标"), 14, color(R.color.muted));
         }
         divider(box,10);
-        if (week.isEmpty()) caption(box, "最近 7 天无有效记录，可补录往日测量。", 14, color(R.color.muted));
-        else {
+        if (week.isEmpty()) {
+            if (chart==null) caption(box, "最近 7 天无有效记录，可补录往日测量。", 14, color(R.color.muted));
+            else {
+                LinearLayout summary=line(box);
+                TextView titleHint=caption(summary,"近 7 天无记录",14,color(R.color.muted));
+                flex(titleHint);
+                chart.linkSummary(titleHint,caption(summary,"点图看数值",14,color(R.color.v22_active)));
+            }
+        } else {
             BigDecimal total = BigDecimal.ZERO;
             for (Measurement m : week) total = total.add(Body.display(m));
             String average = total.divide(BigDecimal.valueOf(week.size()), 1,
                     java.math.RoundingMode.HALF_UP).toPlainString();
             LinearLayout summary = line(box);
-            flex(caption(summary, "7 日均值" + (week.size() == 7 ? "" : " · " + week.size() + "/7 天"), 14, color(R.color.muted)));
-            caption(summary,average + " " + Body.unit(metric),16,color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
+            TextView mean=caption(summary, "7 日均值" + (week.size() == 7 ? "" : " · " + week.size() + "/7 天"), 14, color(R.color.muted));
+            flex(mean);
+            TextView amount=caption(summary,average + " " + Body.unit(metric),16,color(R.color.ink));
+            amount.setTypeface(Typeface.DEFAULT_BOLD);
+            if (chart!=null) chart.linkSummary(mean,amount);
         }
         primary("＋  记录今天的" + metric, () -> edit(state, null));
         LinearLayout subhead = line(null);
@@ -201,7 +212,7 @@ public final class BodyFragment extends HealthPage {
         recentTitle.setTypeface(Typeface.DEFAULT_BOLD);
         flex(recentTitle);
         TextView other = caption(subhead, "其他围度 ›",14,color(R.color.pine));
-        other.setOnClickListener(v -> choose("测量项目", Body.METRICS, index -> select(state, Body.METRICS.get(index))));
+        other.setOnClickListener(v -> chooseMetric(state));
         other.setMinHeight(dp(32));
         other.setGravity(android.view.Gravity.CENTER_VERTICAL);
         other.setFocusable(true);
@@ -214,32 +225,81 @@ public final class BodyFragment extends HealthPage {
                 LocalDate recorded = LocalDate.parse(m.day);
                 String titleDay = date.getYear() == recorded.getYear() ? recorded.format(DAY) : m.day;
                 String full = m.day + "   " + localTime(m).format(CLOCK) + "     " + value(m);
-                MaterialButton event = row(list, titleDay + "    " + value(m), () ->
-                        choose(full + "\n" + m.zone, Arrays.asList("更正", "删除"), index -> {
-                            if (index == 0) edit(state, m);
-                            else confirm("删除这次测量？", full, "删除",
-                                    () -> gym.write(state, s -> Body.delete(s, m.id, m.revision)));
-                        }));
-                event.setContentDescription(full);
-                event.setTypeface(Typeface.DEFAULT_BOLD);
-                event.setTextSize(15);
-                event.setIconSize(dp(17));
-                event.setPadding(0,dp(7),0,dp(7));
-                event.setIconResource(R.drawable.v22_chevron);
-                event.setIconGravity(MaterialButton.ICON_GRAVITY_END);
-                event.setIconTint(null);
+                boolean sameDay=(i>0 && history.get(i-1).day.equals(m.day)) ||
+                        (i+1<history.size() && history.get(i+1).day.equals(m.day));
+                LinearLayout event=line(list);
+                event.setMinimumHeight(dp(55));
+                event.setFocusable(true);
+                event.setContentDescription(full+"，点按更正");
+                event.setOnClickListener(v -> edit(state,m));
+                LinearLayout stamp=column();
+                event.addView(stamp);
+                flex(stamp);
+                caption(stamp,titleDay,15,color(R.color.ink));
+                if (sameDay) caption(stamp,localTime(m).format(CLOCK),12,color(R.color.muted));
+                TextView reading=caption(event,value(m),16,color(R.color.ink));
+                reading.setTypeface(Typeface.DEFAULT_BOLD);
+                reading.setFontFeatureSettings("tnum");
+                reading.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,R.drawable.v22_chevron,0);
+                reading.setCompoundDrawablePadding(dp(12));
             }
             if (history.size() > limit) button("显示更多", false, () -> { limit += 25; render(state); });
         } else detail("还没有" + metric + "记录");
-        LinearLayout tools = card();
-        if (!trend.isEmpty()) row(tools, extended ? "返回最近 7 天" : "变化趋势", () -> {
-            extended = !extended;
-            render(state);
-            top();
-        });
-        if ("体重".equals(metric)) row(tools, "快速记体重", () -> quick(state));
+        if (!trend.isEmpty() || "体重".equals(metric)) {
+            LinearLayout tools=card();
+            tools.setPadding(dp(6),dp(2),dp(6),dp(2));
+            if (!trend.isEmpty()) tool(tools,extended ? "返回最近 7 天" : "变化趋势", () -> {
+                extended = !extended;
+                render(state);
+                top();
+            });
+            if ("体重".equals(metric)) tool(tools,"快速记体重", () -> quick(state));
+        }
         compare(state);
         if (quick.metric != null && !quick.saving && quickDialog == null) quickEntry(state);
+    }
+
+    private void tool(LinearLayout box,String title,Runnable click) {
+        if (box.getChildCount()>0) divider(box,0);
+        var button=row(box,title,click);
+        button.setIconResource(R.drawable.v22_chevron);
+        button.setIconSize(dp(18));
+        button.setIconTint(null);
+        button.setIconGravity(MaterialButton.ICON_GRAVITY_END);
+    }
+
+    private MaterialButton softButton(String title,Runnable run) {
+        MaterialButton b=action(title,run);
+        b.setStrokeWidth(0);
+        b.setCornerRadius(dp(14));
+        b.setTextColor(color(R.color.v22_active));
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color(R.color.v22_chip)));
+        return b;
+    }
+
+    private void chooseMetric(State seen) {
+        Sheet sheet=new Sheet();
+        var config=getResources().getConfiguration();
+        int columns=config.fontScale>1.35f ? 1 : 2;
+        LinearLayout row=null;
+        for (int i=0;i<Body.METRICS.size();i++) {
+            String key=Body.METRICS.get(i);
+            if (i%columns==0) row=line(sheet.fields);
+            MaterialButton choice=softButton(key,() -> {
+                sheet.dialog.dismiss();
+                State latest=gym.state().getValue();
+                if (latest!=null && seen.dataset.equals(latest.dataset)) select(latest,key);
+            });
+            choice.setSelected(key.equals(metric));
+            if (!choice.isSelected()) {
+                choice.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color(R.color.fog)));
+                choice.setTextColor(color(R.color.ink));
+            }
+            var p=new LinearLayout.LayoutParams(0,-2,1);
+            p.setMargins(dp(4),0,dp(4),0);
+            row.addView(choice,p);
+        }
+        sheet.open("测量项目",null,null);
     }
 
     private void select(State state, String item) {
@@ -281,10 +341,6 @@ public final class BodyFragment extends HealthPage {
         quickInput = value;
     }
 
-    private static String kg(int grams) {
-        return BigDecimal.valueOf(grams, 3).stripTrailingZeros().toPlainString();
-    }
-
     private void quick(State seen) {
         Sheet form = new Sheet();
         EditText input = form.amount("体重 kg", null);
@@ -304,10 +360,12 @@ public final class BodyFragment extends HealthPage {
         final String key=metric;
         Sheet form = new Sheet();
         Goal original = effectiveGoal(seen,day,key);
-        EditText amount = form.amount("目标"+key+" "+Body.unit(key), original==null?null:goalAmount(original,key));
-        var dateButton = action(day, null);
+        EditText amount = measurementInput(form,"目标"+key+" "+Body.unit(key), original==null?null:goalAmount(original,key),null);
+        var effective=line(form.fields);
+        flex(caption(effective,"生效日期",14,color(R.color.muted)));
+        var dateButton = softButton(day, null);
         dateButton.setOnClickListener(v -> date(dateButton.getText().toString(), dateButton::setText));
-        form.fields.addView(dateButton, -1, -2);
+        effective.addView(dateButton,-2,-2);
         form.open("修改"+key+"目标", "保存", () -> {
             Goal target = new Goal();
             target.day = dateButton.getText().toString();
@@ -319,8 +377,16 @@ public final class BodyFragment extends HealthPage {
     }
 
     private void compare(State state) {
-        heading("对照两天");
-        pair(dates[0], () -> changeDate(state, 0), dates[1], () -> changeDate(state, 1));
+        LinearLayout comparison=card();
+        caption(comparison,"对照两天",16,color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout days=line(comparison);
+        var first=softButton(dates[0],() -> changeDate(state,0));
+        var second=softButton(dates[1],() -> changeDate(state,1));
+        days.addView(first);
+        flex(first);
+        days.addView(second);
+        flex(second);
+        ((LinearLayout.LayoutParams)first.getLayoutParams()).setMarginEnd(dp(8));
         Measurement a = Body.on(state, metric, dates[0]);
         Measurement b = Body.on(state, metric, dates[1]);
         String difference = "";
@@ -328,8 +394,9 @@ public final class BodyFragment extends HealthPage {
             BigDecimal delta = Body.display(b).subtract(Body.display(a));
             difference = "  ·  " + (delta.signum() > 0 ? "+" : "") + delta.toPlainString() + " " + Body.unit(metric);
         }
-        detail((a == null ? "未测量" : value(a)) + "  →  " + (b == null ? "未测量" : value(b)) + difference);
-        button(visible ? "收起私有对比照" : "展开私有对比照", false, () -> {
+        caption(comparison,(a == null ? "未测量" : value(a)) + "  →  " + (b == null ? "未测量" : value(b))
+                + difference,14,color(R.color.ink)).setGravity(android.view.Gravity.CENTER);
+        tool(comparison,visible ? "收起私有对比照" : "展开私有对比照", () -> {
             visible = !visible;
             render(state);
         });
@@ -388,18 +455,73 @@ public final class BodyFragment extends HealthPage {
         return Instant.ofEpochMilli(m.measuredAt).atZone(ZoneId.of(m.zone));
     }
 
+    private EditText measurementInput(Sheet form,String title,BigDecimal initial,Measurement previous) {
+        LinearLayout header=line(form.fields);
+        TextView label=caption(header,title,14,color(R.color.muted));
+        flex(label);
+        LinearLayout editor=line(form.fields);
+        editor.setBackground(rounded(color(R.color.fog),18));
+        editor.setPadding(dp(6),dp(6),dp(6),dp(6));
+        EditText input=new androidx.appcompat.widget.AppCompatEditText(requireContext());
+        input.setId(View.generateViewId());
+        label.setLabelFor(input.getId());
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setTextColor(color(R.color.ink));
+        input.setTypeface(Typeface.DEFAULT_BOLD);
+        input.setTextSize(26);
+        input.setBackground(null);
+        input.setSaveEnabled(false);
+        input.setGravity(android.view.Gravity.CENTER);
+        input.setMinHeight(dp(56));
+        input.setSelectAllOnFocus(true);
+        input.setHint("—");
+        if(initial!=null) input.setText(initial.stripTrailingZeros().toPlainString());
+        if(previous!=null) {
+            var use=row(header,"上次 "+value(previous),() -> input.setText(Body.display(previous).toPlainString()));
+            use.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+            use.setTextColor(color(R.color.v22_active));
+            use.setTextSize(13);
+            use.setContentDescription("带入上次 "+value(previous));
+        }
+        editor.addView(step(input,-1,previous),dp(48),dp(56));
+        editor.addView(input);
+        flex(input);
+        editor.addView(step(input,1,previous),dp(48),dp(56));
+        ((LinearLayout.LayoutParams)editor.getLayoutParams()).bottomMargin=dp(12);
+        return input;
+    }
+
+    private MaterialButton step(EditText input,int direction,Measurement previous) {
+        var button=softButton(direction>0?"＋":"−",() -> {
+            try {
+                BigDecimal number=number(input);
+                if (number==null && previous!=null) number=Body.display(previous);
+                if (number==null) { input.requestFocus(); toast("请先输入数值"); return; }
+                BigDecimal next=number.add(BigDecimal.valueOf(direction,1));
+                if(next.signum()<=0) return;
+                input.setText(next.stripTrailingZeros().toPlainString());
+                input.setSelection(input.length());
+            } catch(IllegalArgumentException invalid) { toast(invalid.getMessage()); }
+        });
+        button.setTextSize(20);
+        button.setContentDescription((direction>0?"增加":"减少")+" 0.1 "+Body.unit(metric));
+        return button;
+    }
+
     private void edit(State seen, Measurement original) {
         Sheet form = new Sheet();
         ZonedDateTime start = original == null ? ZonedDateTime.now() : localTime(original);
-        EditText input = form.amount(metric + " · " + Body.unit(metric),
-                original == null ? null : Body.display(original));
-        MaterialButton day = action(original == null ? start.toLocalDate().toString() : original.day, null);
+        var history=Body.history(seen,metric);
+        Measurement previous=original==null && !history.isEmpty() ? history.get(0) : null;
+        EditText input = measurementInput(form,metric + " · " + Body.unit(metric),
+                original == null ? null : Body.display(original),previous);
+        MaterialButton day = softButton(original == null ? start.toLocalDate().toString() : original.day, null);
         day.setOnClickListener(v -> date(day.getText().toString(), day::setText));
         LinearLayout stamp = line(form.fields);
         stamp.addView(day);
         flex(day);
-        day.setStrokeWidth(0);
-        MaterialButton time = action(start.format(CLOCK), null);
+        ((LinearLayout.LayoutParams)day.getLayoutParams()).setMarginEnd(dp(8));
+        MaterialButton time = softButton(start.format(CLOCK), null);
         time.setOnClickListener(v -> {
             LocalTime current = LocalTime.parse(time.getText(), CLOCK);
             show(new TimePickerDialog(requireContext(),
@@ -411,6 +533,15 @@ public final class BodyFragment extends HealthPage {
         time.setContentDescription(start.getZone().getId() + " " + time.getText());
         if (original != null || !start.getZone().equals(ZoneId.systemDefault()))
             caption(form.fields,start.getZone().getId(),13,color(R.color.muted));
+        if (original!=null) {
+            var remove=row(form.fields,"删除这次测量",() -> confirm("删除这次测量？",
+                    original.day+"  "+start.format(CLOCK)+"  "+value(original),"删除",() -> {
+                        form.dialog.dismiss();
+                        gym.write(seen,s -> Body.delete(s,original.id,original.revision));
+                    }));
+            remove.setTextColor(color(R.color.pink_text));
+            remove.setGravity(android.view.Gravity.CENTER);
+        }
         form.open(original == null ? "记录" + metric : "更正" + metric, "保存", () -> {
             String date = day.getText().toString();
             LocalTime chosen = LocalTime.parse(time.getText(), CLOCK);
@@ -488,6 +619,54 @@ public final class BodyFragment extends HealthPage {
             paint.setStrokeWidth(dp(2));
         }
 
+        private int selected=-1;
+        private float touchedX=Float.NaN;
+        private TextView summaryTitle,summaryAmount;
+        private CharSequence meanTitle,meanValue;
+
+        void linkSummary(TextView title,TextView amount) {
+            summaryTitle=title;
+            summaryAmount=amount;
+            meanTitle=title.getText();
+            meanValue=amount.getText();
+            setClickable(true);
+            setFocusable(true);
+            setContentDescription(getContentDescription()+"。点按查看对应日期，再点恢复均值");
+        }
+
+        // Preserve the system click and accessibility handling. Only retain the pointer
+        // position for a tap, letting vertical gestures stay with the page scroller.
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            if (event.getActionMasked()==android.view.MotionEvent.ACTION_UP) touchedX=event.getX();
+            else touchedX=Float.NaN;
+            return super.dispatchTouchEvent(event);
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            if (summaryTitle==null) return false;
+            int hit=selected+1;
+            if(!Float.isNaN(touchedX)) {
+                double offset=(touchedX-dp(10))*(to-from)/Math.max(1d,getWidth()-dp(20));
+                touchedX=Float.NaN;
+                hit=0;
+                for (int i=1;i<days.length;i++) {
+                    if (Math.abs(days[i]-from-offset)<Math.abs(days[hit]-from-offset)) hit=i;
+                }
+            }
+            selected=(hit==selected || hit>=days.length)?-1:hit;
+            if (selected<0) {
+                summaryTitle.setText(meanTitle);
+                summaryAmount.setText(meanValue);
+            } else {
+                var m=points.get(selected);
+                summaryTitle.setText(m.day);
+                summaryAmount.setText(value(m));
+            }
+            invalidate();
+            return true;
+        }
+
         @Override protected void onDraw(@NonNull Canvas canvas) {
             super.onDraw(canvas);
             float baseline = getHeight() - dp(22);
@@ -534,7 +713,12 @@ public final class BodyFragment extends HealthPage {
             for (int i = 0; i < points.size(); i++) {
                 float x = dp(10) + (to == from ? width / 2 : (days[i] - from) * width / span);
                 float y = dp(21) + (top == bottom ? height / 2 : (top - points.get(i).value) * height / range);
-                int radius = i == points.size()-1 ? 6 : 5;
+                int radius = i == selected ? 7 : i == points.size()-1 ? 6 : 5;
+                if(i==selected) {
+                    paint.setColor((blue & 0x00ffffff)|0x30000000);
+                    canvas.drawLine(x,dp(8),x,baseline,paint);
+                    canvas.drawCircle(x,y,dp(10),paint);
+                }
                 paint.setColor(blue);
                 canvas.drawCircle(x,y,dp(radius),paint);
                 paint.setColor(color(R.color.card_surface));
