@@ -67,7 +67,7 @@ public final class WeekSessions {
     }
     List<Summary> list(String dataset) {
         List<Summary> result = new ArrayList<>();
-        for (ThreadRow row : store.list(dataset))
+        for (ThreadRow row : store.list(dataset)) if (!DailyThreads.daily(row))
             result.add(new Summary(row.id, row.sequence, JSON.fromJson(row.payload, Header.class)));
         result.sort(Comparator.comparingLong((Summary row) -> row.header.updated).reversed());
         return result;
@@ -86,7 +86,7 @@ public final class WeekSessions {
     }
     View open(String dataset, String id) {
         Conversation c = store.read(dataset, id);
-        check(c != null, "会话已删除");
+        check(c != null && !DailyThreads.daily(c.thread), "会话已删除或类型不符");
         long consent = permission.getAsLong();
         if (c.runs.stream().anyMatch(row -> JSON.fromJson(row.payload, Run.class).consent != consent)
                 || c.drafts.stream().anyMatch(row -> {
@@ -190,7 +190,7 @@ public final class WeekSessions {
     View answer(View v, State s, Answer answer, String visible) {
         check(s.dataset.equals(v.dataset), "数据集已变化");
         return edit(v, (c, h) -> {
-            check(h.run == null, "请先取消生成");
+            check(h.run == null && !"已应用".equals(h.status), "会话已处理，请沿用并重新核对");
             WeekSurvey form = survey(c);
             LocalDate today = LocalDate.now(clock);
             boolean modified = form.get(answer.key) != null;
@@ -218,6 +218,14 @@ public final class WeekSessions {
             h.question = form.next(!WeekPlanner.conflicts(s, form, today).isEmpty());
             h.status = h.question == null ? "核对" : "答题";
             append(c, "教练", h.question == null ? "请核对条件。你也可以手动排课。" : h.question.prompt, null);
+        });
+    }
+
+    View reject(View v) {
+        return edit(v, (c,h) -> {
+            check(h.run == null && h.current != null && "待确认".equals(h.status), "此版本已处理");
+            h.status = "已拒绝";
+            append(c, "我", "暂不采用本次计划，原安排不变", v.draft);
         });
     }
 
@@ -307,7 +315,16 @@ public final class WeekSessions {
                     && draft.target == displayed.target && !draft.selected.isEmpty(), "预览已失效或未选择日期");
             check(draft.consent == 0 || draft.consent == permission.getAsLong(), "本次授权已撤销");
             WeekPlanner planner = new WeekPlanner(s, survey(c), clock);
+            int moves = 0, training = 0;
+            for (int i : draft.selected) {
+                if (planner.moves.containsKey(i)) moves++;
+                if (draft.plans[i] != null) training++;
+            }
             planner.apply(draft);
+            draft.appliedAt = clock.millis();
+            draft.receipt = (moves > 0 ? "已移动 " + moves + " 项 · 涉及 " + (moves * 2) + " 天\n" : "")
+                    + "已导入 " + training + " 个训练日、" + (draft.selected.size() - training)
+                    + " 个休息日 · 保留 " + (7 - draft.selected.size()) + " 天";
             draft.applied = true;
             row.payload = JSON.toJson(draft);
             h.status = "已应用";
@@ -321,6 +338,10 @@ public final class WeekSessions {
     public static void invalidateHistory(GymDatabase db, String dataset, Set<String> changed) {
         ConversationStore store = new ConversationStore(db);
         for (ThreadRow thread : store.list(dataset)) {
+            if (DailyThreads.daily(thread)) {
+                DailyThreads.invalidate(store, thread, changed, -1);
+                continue;
+            }
             Set<String> expired = new HashSet<>();
             for (DraftRow row : db.dao().readDraftRow(dataset, thread.id)) {
                 Draft draft = JSON.fromJson(row.payload, Draft.class);
@@ -346,6 +367,8 @@ public final class WeekSessions {
         db.runInTransaction(() -> {
             WeekSessions service = new WeekSessions(db, Clock.systemDefaultZone(), () -> currentConsent);
             String dataset = new GymRepository(db).read().dataset;
+            for (ThreadRow row : service.store.list(dataset))
+                if (DailyThreads.daily(row)) DailyThreads.invalidate(service.store, row, null, currentConsent);
             for (Summary summary : service.list(dataset)) {
                 Conversation c = service.store.read(dataset, summary.id);
                 if (c.runs.isEmpty() && c.drafts.isEmpty()) continue;
