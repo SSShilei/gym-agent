@@ -71,6 +71,7 @@ public final class CoachFragment extends ToolsFragment {
         center.addView(title);
         TextView status=new TextView(requireContext());
         status.setTextSize(11);
+        status.setGravity(Gravity.CENTER);
         status.setTextColor(requireContext().getColor(R.color.muted));
         status.setText(vm.vault.enabled()?"确认后才发送":"本地模式 · 未联网");
         center.addView(status);
@@ -306,8 +307,10 @@ public final class CoachFragment extends ToolsFragment {
         item.setTextColor(requireContext().getColor(R.color.ink));
         item.setTextSize(15);
         item.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        item.setMinHeight(dp(56));
-        item.setPadding(dp(15),dp(9),dp(14),dp(9));
+        boolean compact=getResources().getConfiguration().screenHeightDp<850;
+        item.setMinHeight(dp(compact?50:56));
+        item.setPadding(dp(13),dp(compact?5:9),dp(13),dp(compact?5:9));
+        if(compact)((LinearLayout.LayoutParams)item.getLayoutParams()).topMargin=dp(7);
         item.setCompoundDrawablePadding(dp(12));
         var square=rounded(tile);
         square.setCornerRadius(dp(14));
@@ -325,7 +328,7 @@ public final class CoachFragment extends ToolsFragment {
         item.setOnClickListener(v->go(mode));
     }
     private void welcome() {
-        boolean compact=getResources().getConfiguration().screenHeightDp<700;
+        boolean compact=getResources().getConfiguration().screenHeightDp<850;
         binding.content.addView(new Space(requireContext()),-1,dp(5));
         ImageView logo=new ImageView(requireContext());
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -335,12 +338,14 @@ public final class CoachFragment extends ToolsFragment {
         TextView title=heading("今天想怎么练？");
         title.setGravity(Gravity.CENTER);
         title.setTextSize(22);
+        if(compact)((LinearLayout.LayoutParams)title.getLayoutParams()).topMargin=dp(5);
         title.setPadding(0,0,0,0);
         title.setTextColor(requireContext().getColor(R.color.ink));
         TextView subtitle=text("从一个目标开始，或聊聊上次训练。");
         subtitle.setGravity(Gravity.CENTER);
         subtitle.setTextSize(13);
-        subtitle.setPadding(0,0,0,dp(compact?4:14));
+        if(compact)((LinearLayout.LayoutParams)subtitle.getLayoutParams()).topMargin=dp(4);
+        subtitle.setPadding(0,0,0,dp(compact?4:12));
         subtitle.setTextColor(requireContext().getColor(R.color.muted));
         action("导入训练计划",R.drawable.tab_week,R.color.coach22_green,R.color.coach22_mint,"import");
         action("查看调整建议",R.drawable.v22_sparkle,R.color.coach22_rose,R.color.coach22_blush,"suggestions");
