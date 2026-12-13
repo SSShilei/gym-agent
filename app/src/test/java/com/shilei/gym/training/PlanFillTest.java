@@ -58,6 +58,36 @@ public class PlanFillTest {
         assertEquals(7,(int)first().sets.get(2).count);
         assertThrows(IllegalArgumentException.class,() -> preview.undo(s));
     }
+    @Test public void importedRangeTracksOnlyFinalExplicitCountAndUndoRestoresIt() {
+        Plan p=fixture();
+        SetRow row=first().sets.get(1);
+        row.minCount=8;
+        row.maxCount=10;
+        var initial=Training.estimateSeconds(s,p);
+        var d=draft();
+        d.edit(row.id,COUNT,20);
+        var larger=d.preview();
+        assertEquals(initial+10*Training.profile(s).secondsPerRep,larger.seconds);
+        assertEquals(10,(int)row.maxCount);
+        d.edit(row.id,COUNT,6);
+        var lower=d.preview().result().entries.get(0).sets.get(1);
+        assertEquals(6,(int)lower.minCount);
+        assertEquals(10,(int)lower.maxCount);
+        d.fill(COUNT,9);
+        var within=d.preview().result().entries.get(0).sets.get(1);
+        assertEquals(8,(int)within.minCount);
+        assertEquals(10,(int)within.maxCount);
+        var onlyRest=draft();
+        onlyRest.fill(REST,120);
+        var untouched=onlyRest.preview().result().entries.get(0).sets.get(1);
+        assertEquals(8,(int)untouched.minCount);
+        assertEquals(10,(int)untouched.maxCount);
+        commit(larger);
+        assertEquals(20,(int)first().sets.get(1).maxCount);
+        larger.undo(s);
+        assertEquals(10,(int)first().sets.get(1).maxCount);
+    }
+
     @Test public void dailyRestExcludesWarmupSupersetsAndDropSeries() {
         Plan p=fixture();
         first().sets.get(2).dropId=first().sets.get(3).dropId="d";

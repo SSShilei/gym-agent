@@ -123,7 +123,6 @@ public final class CoachFragment extends ToolsFragment {
         input.setContentDescription("教练消息");
         input.setId(R.id.coach22_input);
         input.setSaveEnabled(false);
-        input.setText(chat.unsent);
         input.setSingleLine(true);
         input.setTextColor(requireContext().getColor(R.color.ink));
         input.setHintTextColor(requireContext().getColor(R.color.muted));
@@ -179,12 +178,12 @@ public final class CoachFragment extends ToolsFragment {
     }
     @Override public void onViewCreated(@NonNull View view, Bundle state) {
         gym.state().observe(getViewLifecycleOwner(), s -> {
-            if (seen != null && !seen.dataset.equals(s.dataset)) {
-                input.setText("");
-                active = null;
-            }
+            boolean bindDraft=seen==null || !seen.dataset.equals(s.dataset);
+            if (bindDraft) active=null;
             seen = s;
+            // attach clears the old draft if a backup was restored while the coach tab was detached.
             chat.attach(s);
+            if (bindDraft) input.setText(chat.unsent);
             vm.attach(s);
         });
         Hub.receive(this, this::entry);

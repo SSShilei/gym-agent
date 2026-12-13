@@ -117,6 +117,16 @@ public final class PlanFill {
             Plan next=Training.copy(plan,Plan.class);
             Entry old=State.require(before.entries,entry.id);
             Entry edited=State.require(next.entries,entry.id);
+            // Reconcile the final count with the imported range once, after all tentative edits.
+            // Doing this on every +/- tap would retain a temporary overshoot after the user goes back.
+            Map<String,Integer> previousCounts=new HashMap<>();
+            for(SetRow original:old.sets) previousCounts.put(original.id,original.count);
+            for(SetRow row:edited.sets) {
+                if(!ordinary(row) || row.minCount==null || row.maxCount==null
+                        || Objects.equals(previousCounts.get(row.id),row.count)) continue;
+                row.minCount=Math.min(row.minCount,row.count);
+                row.maxCount=Math.max(row.maxCount,row.count);
+            }
             SetRow was=groups(old).get(0).get(0), now=groups(edited).get(0).get(0);
             if ((!Objects.equals(was.grams,now.grams)||!Objects.equals(was.count,now.count))
                     && (Boolean.TRUE.equals(old.warmupEnabled) || old.sets.stream().anyMatch(r -> r.automatic)))

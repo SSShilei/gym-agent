@@ -56,6 +56,30 @@ public class WeekPageTest {
         fail(description);
     }
 
+    @Test public void unsentTextSurvivesReturnOnlyInOriginalDataset() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            root=activity.getWindow().getDecorView();
+            await(()->gym.state().getValue()!=null,"loaded");
+            State original=gym.state().getValue();
+            for(int pass=0;pass<2;pass++) {
+                root.findViewById(R.id.coach).performClick();
+                await(()->find(root,"今天想怎么练")!=null,"coach attached");
+                var input=(android.widget.EditText)root.findViewById(R.id.coach22_input);
+                if(pass==1) assertEquals("临时草稿",input.getText().toString());
+                input.setText("临时草稿");
+                root.findViewById(R.id.today).performClick();
+                await(()->root.findViewById(R.id.coach22_input)==null,"coach detached");
+            }
+            gym.replace(original,com.shilei.gym.ValidArchive.empty(),null);
+            await(()->!original.dataset.equals(gym.state().getValue().dataset),"restore finished");
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"今天想怎么练")!=null,"new dataset loaded");
+            assertEquals("",((TextView)root.findViewById(R.id.coach22_input)).getText().toString());
+        }
+    }
+
     @Test public void unifiedCoachReopensByMondayFromAnotherRootWithoutDuplicateThread() throws Exception {
         try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             var activity=controller.get();

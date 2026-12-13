@@ -352,6 +352,7 @@ public class DeviceUiTest {
         var declined=repo.declineTargets(source,preview,"local-decline");
         assertEquals(source.version,declined.version);
         assertEquals(source.protection+1,declined.protection);
+        assertThrows(IllegalStateException.class,() -> repo.replace(source,ValidArchive.empty()));
         assertEquals(declined.protection,repo.declineTargets(source,preview,"local-decline").protection);
         assertEquals(60000,(int)repo.read().plan(day).entries.get(0).sets.get(0).grams);
         assertNotNull(declined.local(com.shilei.gym.training.LocalChanges.KIND,"local-decline"));
@@ -386,6 +387,29 @@ public class DeviceUiTest {
         } finally {
             scenario.onActivity(a -> a.getResources().updateConfiguration(original,a.getResources().getDisplayMetrics()));
         }
+    }
+
+    @Test public void rotateWorkoutKeepsEditedTargetAndFocus() throws Exception {
+        dashboard(90);
+        primary(R.id.primary,"开始训练");
+        destination(R.id.workout);
+        await("count visible",a -> a.findViewById(R.id.count)!=null);
+        String focus=new GymRepository(isolated).read().active().focusSetId;
+        scenario.onActivity(a->{
+            ((EditText)a.findViewById(R.id.count)).setText("9");
+            a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        });
+        try {
+            await("landscape",a -> a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    && a.findViewById(R.id.record_set) instanceof TextView button && button.isLaidOut()
+                    && button.getText().toString().contains("9 次"));
+            capture("landscape");
+        } finally {
+            scenario.onActivity(a->a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        }
+        await("portrait",a -> a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT
+                && a.findViewById(R.id.count) instanceof TextView count && "9".contentEquals(count.getText()));
+        assertEquals(focus,new GymRepository(isolated).read().active().focusSetId);
     }
 
     @Test public void compactDarkWindow() throws Exception {
