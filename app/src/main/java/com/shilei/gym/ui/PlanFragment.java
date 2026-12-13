@@ -58,7 +58,11 @@ public final class PlanFragment extends TrainingPage {
                     plan.entries.size() + " 个动作    ·    " + sum(plan.entries,null) + " 组    ·    "
                     + duration(data,plan), 15, false);
             if (data.active() != null) label(box,"编辑只影响以后开练的场次。",14,false);
-            if (plan != null) label(box, "长按卡片拖动排序，点组目标修改参数。", 13,false);
+            if (plan != null) {
+                label(box,"长按卡片拖动排序，点组目标修改参数。",14,false);
+                button(box,"统一休息",false,() -> PlanFillUi.rest(this,plan));
+                PlanFillUi.undo(this,box,day);
+            }
             var actions = line(box);
             button(actions,"复制上次",false,() -> {
                 if (Training.history(data).isEmpty()) { toast("还没有已完成的训练"); return; }
@@ -114,6 +118,7 @@ public final class PlanFragment extends TrainingPage {
         var options = button(header, "更多", false, () -> options(plan,e,index));
         options.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         label(box, e.equipment + "    ·    " + load(e.load)+(e.supersetId!=null?" · 超级组":""), 14,false);
+        button(box,"一键填充 · "+PlanFillUi.summary(e),false,() -> PlanFillUi.open(this,plan,e));
         int n = 0;
         for (SetRow r : e.sets) {
             String name = r.warmup ? "热身" : "第 " + (++n) + " 组";
@@ -125,7 +130,7 @@ public final class PlanFragment extends TrainingPage {
         button(actions,"＋ 工作组",false,() -> addRow(e,false));
         button(actions,"＋ 热身",false,() -> addRow(e,true));
     }
-    private void options(Plan plan, Entry e, int index) {
+    void options(Plan plan, Entry e, int index) {
         Map<String,Runnable> menu = new LinkedHashMap<>();
         if (index > 0) menu.put("上移",() -> move(e,-1));
         if (index+1 < plan.entries.size()) menu.put("下移",() -> move(e,1));
@@ -204,7 +209,11 @@ public final class PlanFragment extends TrainingPage {
             if(r.dropId!=null) choices.put("拆分递减组",() -> change(e,entry ->
                     entry.sets.stream().filter(row -> r.dropId.equals(row.dropId)).forEach(row -> row.dropId=null)));
         }
-        if (r.warmup || e.sets.stream().filter(x -> !x.warmup).count() > 1)
+        if (r.dropId!=null) {
+            if (com.shilei.gym.training.PlanFill.groupCount(e)>1)
+                choices.put("删除整组递减",() -> confirm("删除整组递减？","该组和全部递减段将一起移除。","删除",() ->
+                        change(e,entry -> entry.sets.removeIf(row -> r.dropId.equals(row.dropId)))));
+        } else if (r.warmup || com.shilei.gym.training.PlanFill.groupCount(e)>1)
             choices.put("删除此组", () -> change(e, entry -> entry.sets.remove(State.require(entry.sets,r.id))));
         menu(e.name, choices);
     }

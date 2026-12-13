@@ -31,6 +31,10 @@ public final class ChooseFragment extends TrainingPage {
             selection.selected=saved.getBoolean("selected");
             selection.library=saved.getBoolean("library");
         }
+        if (saved==null && "free".equals(id)) {
+            selection.key="free";
+            id=null;
+        }
         super.onViewCreated(view,saved);
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
