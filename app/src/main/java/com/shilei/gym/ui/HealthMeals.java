@@ -30,16 +30,18 @@ abstract class HealthMeals extends HealthFoodEditor {
         LinearLayout main = new LinearLayout(requireContext());
         main.setGravity(android.view.Gravity.CENTER_VERTICAL);
         main.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        main.setPadding(0,dp(8),0,dp(8));
+        main.setPadding(0,dp(1),0,dp(5));
         box.addView(main,-1,-2);
         FrameLayout ring = new FrameLayout(requireContext());
-        int size = dp(112);
+        int size = dp(getResources().getConfiguration().screenWidthDp < 355 ? 86 : 100);
         var arc = new com.google.android.material.progressindicator.CircularProgressIndicator(requireContext());
         arc.setIndicatorSize(size);
         arc.setIndicatorInset(0);
         arc.setTrackThickness(dp(9));
-        arc.setIndicatorColor(dark() ? 0xffffa9cf : 0xffed80af);
-        arc.setTrackColor(color(R.color.blue_panel));
+        arc.setIndicatorColor(dark() ? 0xff9dbbff : 0xff527fdd);
+        arc.setTrackCornerRadius(0);
+        arc.setIndicatorTrackGapSize(0);
+        arc.setTrackColor(dark() ? color(R.color.edge) : 0xffe7eefb);
         arc.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         arc.setMax(1000);
         arc.setProgressCompat(energy.progress(Nutrients.Metric.ENERGY.target(goal)), false);
@@ -53,37 +55,47 @@ abstract class HealthMeals extends HealthFoodEditor {
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(amount,9,22,1,
                 android.util.TypedValue.COMPLEX_UNIT_SP);
         amount.setGravity(android.view.Gravity.CENTER);
-        TextView unit = caption(center,"已记千卡",13,color(R.color.muted));
+        TextView unit = caption(center,"已记千卡",12,color(R.color.muted));
         unit.setGravity(android.view.Gravity.CENTER);
-        ring.addView(center,new FrameLayout.LayoutParams(dp(86),-2,android.view.Gravity.CENTER));
+        ring.addView(center,new FrameLayout.LayoutParams(size-dp(20),-2,android.view.Gravity.CENTER));
         LinearLayout.LayoutParams ringParams = new LinearLayout.LayoutParams(size,size);
         ringParams.gravity = android.view.Gravity.CENTER;
         main.addView(ring,ringParams);
         LinearLayout meta = column();
-        meta.setPadding(stack ? 0 : dp(14),0,0,0);
+        meta.setPadding(stack ? 0 : dp(18),0,0,0);
         main.addView(meta,stack ? new LinearLayout.LayoutParams(-1,-2) : new LinearLayout.LayoutParams(0,-2,1));
         if (goal == null || goal.kcal == null) caption(meta, "未设能量目标", 16,color(R.color.ink));
         else {
             if (energy.complete()) {
                 BigDecimal delta = goal.kcal.subtract(energy.sum());
-                caption(meta, delta.signum()<0 ? "超出目标" : "当日剩余", 14,color(R.color.muted));
-                caption(meta,(energy.approximate() ? "约 " : "")+decimal(delta.abs())+" 千卡",21,
-                        color(delta.signum()<0 ? R.color.pink_text : R.color.ink)).setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                caption(meta, delta.signum()<0 ? "超出目标" :
+                        (day.equals(java.time.LocalDate.now().toString()) ? "今日剩余" : "当日剩余"),13,color(R.color.muted));
+                String text = (energy.approximate() ? "约 " : "")+decimal(delta.abs())+" 千卡";
+                var remaining = caption(meta,text,text.length() > 9 ? 23 : 33,
+                        color(delta.signum()<0 ? R.color.pink_text : R.color.ink));
+                remaining.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                remaining.setIncludeFontPadding(false);
+                remaining.setPadding(0,0,0,0);
+                android.text.SpannableString styled = new android.text.SpannableString(text);
+                styled.setSpan(new android.text.style.RelativeSizeSpan(.48f),text.length()-2,text.length(),0);
+                remaining.setText(styled);
             }
-            caption(meta,"目标 "+decimal(goal.kcal)+" 千卡",15,color(R.color.ink));
+            caption(meta,"目标 "+new java.text.DecimalFormat("#,##0.#",
+                    java.text.DecimalFormatSymbols.getInstance(Locale.CHINA)).format(goal.kcal)+" 千卡",13,color(R.color.muted))
+                    .setContentDescription("目标 " + decimal(goal.kcal) + " 千卡，" + goal.day + " 起生效");
         }
         if (energy.missing()>0) caption(meta,(energy.known()>0 ? "部分统计 · " : "") + energy.missing()+" 项待补",
                 14,color(R.color.pink_text));
-        if (goal!=null) caption(meta,goal.day+" 起生效",14,color(R.color.muted));
+
         divider(box,10);
         for (var metric : Nutrients.Metric.values()) {
             if (metric==Nutrients.Metric.ENERGY) continue;
             var total = totals.get(metric);
             var row = line(box);
             row.setPadding(0,dp(4),0,dp(4));
-            var name = caption(row,metric.title,15,color(R.color.ink));
+            var name = caption(row,metric.title,13,color(R.color.ink));
             name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            String label = total.label(metric,goal).substring(metric.title.length()).trim();
+            String label = total.label(metric,goal).substring(metric.title.length()).trim().replace(" g / ", " / ");
             var value = caption(row,label,13,color(R.color.muted));
             value.setGravity(android.view.Gravity.END);
             flex(value);
@@ -91,8 +103,10 @@ abstract class HealthMeals extends HealthFoodEditor {
             if (target!=null && total.known()>0) {
                 var track = new com.google.android.material.progressindicator.LinearProgressIndicator(requireContext());
                 track.setTrackThickness(dp(6));
+                track.setIndicatorTrackGapSize(0);
+                track.setTrackStopIndicatorSize(0);
                 track.setTrackCornerRadius(dp(3));
-                track.setTrackColor(color(R.color.edge));
+                track.setTrackColor(dark() ? color(R.color.edge) : 0xffedf1f8);
                 track.setIndicatorColor(metric == Nutrients.Metric.PROTEIN ? 0xff5886eb :
                         metric == Nutrients.Metric.CARBS ? 0xffdd86b1 : 0xffe9b457);
                 track.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -101,7 +115,9 @@ abstract class HealthMeals extends HealthFoodEditor {
                 box.addView(track,-1,dp(6));
             }
         }
-        caption(box, comparison,14,color(R.color.muted)).setPadding(0,dp(12),0,0);
+        if (!comparison.isEmpty()) caption(box, comparison,13,color(R.color.muted)).setPadding(0,dp(10),0,0);
+        meta.setOnClickListener(v -> goals(state,day));
+        meta.setFocusable(true);
     }
 
     private static String decimal(BigDecimal value) {
@@ -115,7 +131,7 @@ abstract class HealthMeals extends HealthFoodEditor {
 
     private void goals(State seen, String day) {
         Goal before = Nutrients.goal(seen, day, false);
-        Form form = new Form();
+        Sheet form = new Sheet();
         EditText kcal = form.amount("能量 · 千卡", before == null ? null : before.kcal);
         EditText protein = form.amount("蛋白质 · g", before == null ? null : before.protein);
         EditText carbs = form.amount("碳水 · g", before == null ? null : before.carbs);

@@ -135,14 +135,13 @@ public final class DiaryFragment extends HealthMeals {
         binding.bar.setTitle(R.string.diary);
         String day = editor.day;
         LocalDate date = LocalDate.parse(day);
-        Runnable create = () -> choose("选择餐次", Nutrition.TYPES, index ->
-                begin(Nutrition.draft(day, Nutrition.TYPES.get(index)), false, null));
+        Runnable create = () -> mealSheet(day);
         pageTitle("饮食日记", date.format(java.time.format.DateTimeFormatter.ofPattern(
                 date.getYear() == LocalDate.now().getYear() ? "M 月 d 日 · EEEE" : "yyyy 年 M 月 d 日 · EEEE",
                 Locale.CHINA)), "记一餐", create, this::back);
         Nutrition.Total today = Nutrition.total(state, day, null);
         Nutrition.Total yesterday = Nutrition.total(state, date.minusDays(1).toString(), null);
-        String hint = "仅汇总已确认的记录";
+        String hint = "";
         if (today.known > 0 && yesterday.known > 0) {
             BigDecimal difference = today.kcal.subtract(yesterday.kcal).setScale(1, RoundingMode.HALF_UP);
             hint = "已知热量较前一日 " + (today.estimated || yesterday.estimated ? "约 " : "")
@@ -150,7 +149,23 @@ public final class DiaryFragment extends HealthMeals {
                     + (today.missing + yesterday.missing > 0 ? "（部分统计）" : "");
         }
         nutritionCard(state, day, hint);
-        primary("记一餐", create);
+        var record = primary("记一餐", create);
+        record.setIcon(new android.graphics.drawable.Drawable() {
+            final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(android.graphics.Canvas canvas) {
+                stroke.setColor(color(R.color.ink));
+                stroke.setStrokeWidth(dp(1));
+                float x = getBounds().exactCenterX(), y = getBounds().exactCenterY();
+                canvas.drawLine(x-dp(6),y,x+dp(6),y,stroke);
+                canvas.drawLine(x,y-dp(6),x,y+dp(6),stroke);
+            }
+            @Override public void setAlpha(int alpha) { stroke.setAlpha(alpha); }
+            @Override public void setColorFilter(android.graphics.ColorFilter filter) { stroke.setColorFilter(filter); }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        });
+        record.setIconSize(dp(18));
+        record.setIconTint(null);
+        record.setIconGravity(com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START);
         List<Meal> meals = Nutrition.meals(state, day);
         var title = line(null);
         var heading = caption(title, "当天餐次",16,color(R.color.ink));
@@ -171,10 +186,14 @@ public final class DiaryFragment extends HealthMeals {
                 event.addView(text);
                 flex(text);
                 event.setPadding(0,dp(9),0,dp(9));
-                caption(text, type + " · " + describe(meal),15,color(R.color.ink))
-                        .setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                StringJoiner names = new StringJoiner("、");
+                for (Portion p : meal.portions) names.add(p.food.name);
+                var titleLine = caption(text, type + " · " + names,14,color(R.color.ink));
+                titleLine.setMaxLines(1);
+                titleLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                titleLine.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 caption(text, Nutrition.total(meal).label() + " · "
-                        + Nutrients.total(meal.portions,protein).label(protein,null),13,color(R.color.muted));
+                        + Nutrients.total(meal.portions,protein).label(protein,null),12,color(R.color.muted));
                 var chevron = new android.widget.ImageView(requireContext());
                 chevron.setImageResource(R.drawable.v22_chevron);
                 event.addView(chevron,dp(18),dp(18));
@@ -193,6 +212,53 @@ public final class DiaryFragment extends HealthMeals {
         });
         dailyActions(state, day);
         button("管理自建食物", false, () -> search(state, null));
+    }
+
+    /** The sheet confirms a single whole serving. Itemized drafts retain the full editor. */
+    private void mealSheet(String day) {
+        State seen = state;
+        Sheet sheet = new Sheet();
+        int hour = LocalTime.now().getHour();
+        String type = hour < 10 ? "早餐" : hour < 15 ? "午餐" : hour < 21 ? "晚餐" : "加餐";
+        var name = sheet.input("餐次名称","",false);
+        name.setHint("例如 鸡蛋面");
+        var energy = sheet.amount("热量 · 千卡",null);
+        var protein = sheet.amount("蛋白质 · g",null);
+        var carbs = sheet.amount("碳水 · g",null);
+        var fat = sheet.amount("脂肪 · g",null);
+        for (var macro : Arrays.asList(protein,carbs,fat)) macro.setHint("未知可留空");
+        var controls = line(sheet.fields);
+        var mealType = action(type, null);
+        mealType.setOnClickListener(v -> choose("选择餐次",Nutrition.TYPES,i -> mealType.setText(Nutrition.TYPES.get(i))));
+        controls.addView(mealType);
+        var detailed = action("食物、餐照与条码", () -> {
+            if (state == null || !state.dataset.equals(seen.dataset)) return;
+            sheet.dialog.dismiss();
+            begin(Nutrition.draft(day,mealType.getText().toString()),false,null);
+        });
+        controls.addView(detailed);
+        flex(detailed);
+        sheet.open("记一餐","保存餐次", () -> {
+            if (state == null || !state.dataset.equals(seen.dataset))
+                throw new IllegalArgumentException("记录已切换，请重新打开");
+            Food label = new Food();
+            label.name = name.getText().toString().trim();
+            label.unit = "份";
+            label.basis = BigDecimal.ONE;
+            label.energy = number(energy);
+            label.protein = number(protein);
+            label.carbs = number(carbs);
+            label.fat = number(fat);
+            if (label.name.isEmpty() || label.energy == null)
+                throw new IllegalArgumentException("请填写餐次名称和热量");
+            Meal draft = Nutrition.draft(day,mealType.getText().toString());
+            draft.whole = true;
+            Portion total = Nutrition.portion(label,BigDecimal.ONE,"份",false);
+            total.method = "label";
+            draft.portions.add(total);
+            gym.confirm(seen,Nutrition.RECEIPT,draft.id,s -> Nutrition.confirm(s,draft,null,0),
+                    updated -> toast("已更新当天饮食"));
+        });
     }
 
     private void change(String day) {

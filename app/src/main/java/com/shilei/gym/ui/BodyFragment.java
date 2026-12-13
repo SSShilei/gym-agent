@@ -30,7 +30,7 @@ public final class BodyFragment extends HealthPage {
     private int limit = 5;
     private boolean extended;
     private QuickEntry quick;
-    private androidx.appcompat.app.AlertDialog quickDialog;
+    private android.app.Dialog quickDialog;
     private EditText quickInput;
     private final MediaPicker photos = new MediaPicker(this);
     private final String[] dates = {LocalDate.now().minusDays(7).toString(), LocalDate.now().toString()};
@@ -116,7 +116,7 @@ public final class BodyFragment extends HealthPage {
             tab.setStrokeWidth(0);
             tab.setCornerRadius(dp(12));
             tab.setTextSize(14);
-            tab.setMinHeight(dp(48));
+            tab.setMinHeight(dp(44));
             tab.setTypeface(Typeface.DEFAULT_BOLD);
             tab.setTextColor(color(active ? R.color.ink : R.color.muted));
             tab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
@@ -145,13 +145,13 @@ public final class BodyFragment extends HealthPage {
             TextView editGoal = caption(title, target + " ›",14,dark() ? color(R.color.pine) : 0xff285bd1);
             editGoal.setGravity(android.view.Gravity.CENTER_VERTICAL);
             editGoal.setTypeface(Typeface.DEFAULT_BOLD);
-            editGoal.setMinHeight(dp(48));
+            editGoal.setMinHeight(dp(40));
             editGoal.setFocusable(true);
             editGoal.setOnClickListener(v -> goal(state,today));
             if (goal != null) editGoal.setContentDescription(target + "，" + goal.day + " 起生效，点按编辑");
         }
         LinearLayout values = line(box);
-        TextView actual = caption(values, current == null ? "未记录" : value(current), current == null ? 26 : 35, color(R.color.ink));
+        TextView actual = caption(values, current == null ? "未记录" : value(current), current == null ? 26 : 33, color(R.color.ink));
         actual.setTypeface(Typeface.DEFAULT_BOLD);
         actual.setFontFeatureSettings("tnum");
         actual.setPadding(0,0,0,0);
@@ -188,8 +188,8 @@ public final class BodyFragment extends HealthPage {
         else {
             BigDecimal total = BigDecimal.ZERO;
             for (Measurement m : week) total = total.add(Body.display(m));
-            String average = total.divide(BigDecimal.valueOf(week.size()), metric.equals("体重") ? 3 : 1,
-                    java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            String average = total.divide(BigDecimal.valueOf(week.size()), 1,
+                    java.math.RoundingMode.HALF_UP).toPlainString();
             LinearLayout summary = line(box);
             flex(caption(summary, "7 日均值" + (week.size() == 7 ? "" : " · " + week.size() + "/7 天"), 14, color(R.color.muted)));
             caption(summary,average + " " + Body.unit(metric),16,color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
@@ -201,7 +201,7 @@ public final class BodyFragment extends HealthPage {
         flex(recentTitle);
         TextView other = caption(subhead, "其他围度 ›",14,color(R.color.pine));
         other.setOnClickListener(v -> choose("测量项目", Body.METRICS, index -> select(state, Body.METRICS.get(index))));
-        other.setMinHeight(dp(42));
+        other.setMinHeight(dp(32));
         other.setGravity(android.view.Gravity.CENTER_VERTICAL);
         other.setFocusable(true);
         if (!history.isEmpty()) {
@@ -221,11 +221,12 @@ public final class BodyFragment extends HealthPage {
                         }));
                 event.setContentDescription(full);
                 event.setTypeface(Typeface.DEFAULT_BOLD);
-                event.setTextSize(16);
+                event.setTextSize(15);
+                event.setIconSize(dp(17));
                 event.setPadding(0,dp(7),0,dp(7));
                 event.setIconResource(R.drawable.v22_chevron);
                 event.setIconGravity(MaterialButton.ICON_GRAVITY_END);
-                event.setIconTint(android.content.res.ColorStateList.valueOf(color(R.color.outline)));
+                event.setIconTint(null);
             }
             if (history.size() > limit) button("显示更多", false, () -> { limit += 25; render(state); });
         } else detail("还没有" + metric + "记录");
@@ -259,11 +260,11 @@ public final class BodyFragment extends HealthPage {
         if (quick.dataset != null && !quick.dataset.equals(state.dataset)) { quick.reset(); return; }
         quick.dataset = state.dataset;
         String item = quick.metric;
-        Form form = new Form();
+        Sheet form = new Sheet();
         EditText value = form.amount(item + " · " + Body.unit(item), null);
         value.setText(quick.input);
         QuickEntry entry = quick;
-        quickDialog = form.open("记" + item, "保存", () -> {
+        quickDialog = form.open("记录" + item, "保存", () -> {
             if (entry.saving || !item.equals(entry.metric)) return;
             Measurement measurement = Body.create(item, LocalDate.now().toString(), number(value), System.currentTimeMillis());
             entry.saving = true;
@@ -275,8 +276,7 @@ public final class BodyFragment extends HealthPage {
             });
         });
         quickDialog.setOnCancelListener(dialog -> { entry.reset(); quickDialog = null; quickInput = null; });
-        quickDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
-                .setOnClickListener(v -> quickDialog.cancel());
+
         quickInput = value;
     }
 
@@ -285,7 +285,7 @@ public final class BodyFragment extends HealthPage {
     }
 
     private void quick(State seen) {
-        Form form = new Form();
+        Sheet form = new Sheet();
         EditText input = form.amount("体重 kg", null);
         form.open("现在的体重", "保存", () -> {
             Measurement value = Body.create("体重", LocalDate.now().toString(), number(input), System.currentTimeMillis());
@@ -294,13 +294,13 @@ public final class BodyFragment extends HealthPage {
     }
 
     private void goal(State seen, String day) {
-        Form form = new Form();
+        Sheet form = new Sheet();
         Goal original = Nutrients.goal(seen, day, true);
         EditText weight = form.amount("目标体重 kg", original == null ? null : BigDecimal.valueOf(original.weightGrams, 3));
         var dateButton = action(day, null);
         dateButton.setOnClickListener(v -> date(dateButton.getText().toString(), dateButton::setText));
         form.fields.addView(dateButton, -1, -2);
-        form.open("体重目标与生效日", "保存目标", () -> {
+        form.open("修改体重目标", "保存", () -> {
             Goal target = new Goal();
             target.day = dateButton.getText().toString();
             target.weightGrams = Body.create("体重", target.day, number(weight), System.currentTimeMillis()).value;
@@ -379,13 +379,16 @@ public final class BodyFragment extends HealthPage {
     }
 
     private void edit(State seen, Measurement original) {
-        Form form = new Form();
+        Sheet form = new Sheet();
         ZonedDateTime start = original == null ? ZonedDateTime.now() : localTime(original);
-        EditText input = form.amount(metric + "（" + Body.unit(metric) + "）",
+        EditText input = form.amount(metric + " · " + Body.unit(metric),
                 original == null ? null : Body.display(original));
         MaterialButton day = action(original == null ? start.toLocalDate().toString() : original.day, null);
         day.setOnClickListener(v -> date(day.getText().toString(), day::setText));
-        form.fields.addView(day, -1, -2);
+        LinearLayout stamp = line(form.fields);
+        stamp.addView(day);
+        flex(day);
+        day.setStrokeWidth(0);
         MaterialButton time = action(start.format(CLOCK), null);
         time.setOnClickListener(v -> {
             LocalTime current = LocalTime.parse(time.getText(), CLOCK);
@@ -393,11 +396,12 @@ public final class BodyFragment extends HealthPage {
                     (picker,h,m) -> time.setText(LocalTime.of(h,m).format(CLOCK)),
                     current.getHour(), current.getMinute(), true));
         });
-        form.fields.addView(time, -1, -2);
-        TextView zone = new TextView(requireContext());
-        zone.setText(start.getZone().getId());
-        form.fields.addView(zone);
-        form.open(original == null ? "新增测量" : "更正测量", "保存", () -> {
+        stamp.addView(time);
+        time.setStrokeWidth(0);
+        time.setContentDescription(start.getZone().getId() + " " + time.getText());
+        if (original != null || !start.getZone().equals(ZoneId.systemDefault()))
+            caption(form.fields,start.getZone().getId(),13,color(R.color.muted));
+        form.open(original == null ? "记录" + metric : "更正" + metric, "保存", () -> {
             String date = day.getText().toString();
             LocalTime chosen = LocalTime.parse(time.getText(), CLOCK);
             long at = LocalDate.parse(date).atTime(chosen.withSecond(start.getSecond()).withNano(start.getNano()))
