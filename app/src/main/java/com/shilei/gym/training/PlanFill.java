@@ -33,6 +33,8 @@ public final class PlanFill {
         private final Plan before, plan;
         private final Entry entry;
         private final Profile equipment;
+        // A resize can be reversed before confirmation, including complete drop series.
+        private final Deque<List<SetRow>> removed=new ArrayDeque<>();
 
         public Draft(State state, Plan source, String entryId) {
             seen = state;
@@ -53,11 +55,26 @@ public final class PlanFill {
             List<List<SetRow>> work=groups(entry);
             check(count>=1 && count<=MAX_SETS,"工作组数应为 1 至 "+MAX_SETS);
             if (count<work.size()) {
-                for (int i=count;i<work.size();i++) entry.sets.removeAll(work.get(i));
+                for (int i=work.size()-1;i>=count;i--) {
+                    removed.push(work.get(i));
+                    entry.sets.removeAll(work.get(i));
+                }
             } else if (count>work.size()) {
-                check(entry.sets.size()+count-work.size()<=MAX_SETS,"包含热身和递减段后组数超限");
+                int required=entry.sets.size()+count-work.size();
+                int restore=count-work.size();
+                for (List<SetRow> group:removed) {
+                    if (restore--<=0) break;
+                    required+=group.size()-1;
+                }
+                check(required<=MAX_SETS,"包含热身和递减段后组数超限");
                 SetRow source=work.get(work.size()-1).get(0);
                 for (int i=work.size();i<count;i++) {
+                    if (!removed.isEmpty()) {
+                        List<SetRow> group=removed.pop();
+                        entry.sets.addAll(group);
+                        source=group.get(0);
+                        continue;
+                    }
                     SetRow added=Training.target(source.grams,source.count,source.restSeconds,false);
                     added.minCount=source.minCount;
                     added.maxCount=source.maxCount;
@@ -88,7 +105,7 @@ public final class PlanFill {
                     if (value!=null) {
                         Gear g=gear(equipment,entry.equipment);
                         check(g.enabled && (g.levels.isEmpty()
-                                ? g.stepGrams>0 && value>=g.minGrams && (value-g.minGrams)%g.stepGrams==0
+                                ? value>=g.minGrams && (g.stepGrams==0 || (value-g.minGrams)%g.stepGrams==0)
                                 : value>=g.minGrams && g.levels.contains(value)),
                                 "该重量不在当前器械档位，请用加减按钮选择");
                     }
@@ -157,7 +174,7 @@ public final class PlanFill {
                     if (row==null || !Objects.equals(old.grams,row.grams)
                             || !Objects.equals(old.count,row.count) || old.restSeconds!=row.restSeconds) {
                         if (old.warmup) warm=true;
-                        else changes++;
+                        else if (old.dropId==null || groups.stream().anyMatch(g -> g.get(0)==old)) changes++;
                     }
                 }
                 for (SetRow row : remaining.values()) if (row.warmup) warm=true; else changes++;

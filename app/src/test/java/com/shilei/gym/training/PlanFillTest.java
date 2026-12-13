@@ -110,6 +110,30 @@ public class PlanFillTest {
         assertEquals(20000,(int)first().sets.get(0).grams);
         assertTrue(first().sets.get(0).edited);
     }
+    @Test public void reversingResizeBeforeCommitRestoresOriginalRowsAndDrops() {
+        fixture();
+        first().sets.get(2).dropId=first().sets.get(3).dropId="drops";
+        var draft=draft();
+        draft.resize(1);
+        assertEquals(1,draft.preview().rows);
+        draft.resize(2);
+        assertEquals(0,draft.preview().rows);
+        assertEquals(first().sets.get(3).id,draft.snapshot().sets.get(3).id);
+        assertEquals(57500,(int)draft.snapshot().sets.get(3).grams);
+    }
+
+    @Test public void unknownAndZeroOnExtraLoadRemainDistinct() {
+        Plan p=Training.editPlan(s,DAY);
+        p.entries.add(Training.entry(s,"pull-up",2,2500,6,0));
+        Training.applyPlan(s,p);
+        var d=draft();
+        d.fill(WEIGHT,0);
+        d.edit(first().sets.get(1).id,WEIGHT,null);
+        commit(d.preview());
+        assertEquals(0,(int)first().sets.get(0).grams);
+        assertNull(first().sets.get(1).grams);
+    }
+
     @Test public void futureCopyDoesNotLinkOrConsumeRotation() {
         Plan source=fixture();
         source.scheduleId="cycle";
