@@ -336,6 +336,7 @@ public class TrainingPageTest {
             var gym=startBench(controller.get(),2,9);
             assertNull(find(root,"全表"));
             assertNull(find(root,"上次  暂无可比记录"));
+            assertNotNull(find(root,"查看要点 ›"));
             assertNull(find(root,"移除此组"));
             click("本组设置");
             assertNotNull(find(root,"移除此组"));
@@ -345,6 +346,8 @@ public class TrainingPageTest {
             record();
             waitFor(() -> find(root,"即将结束 · 准备好")!=null);
             assertTrue(((TextView)root.findViewById(R.id.clock)).getText().toString().matches("00:0[1-9]"));
+            assertNull(find(root,"查看要点 ›"));
+            assertTrue(root.findViewById(R.id.rest_glyph).isShown());
             assertNull(find(root,"纠错"));
             click("已完成 1 组");
             assertNotNull(find(root,"纠错"));
@@ -353,6 +356,7 @@ public class TrainingPageTest {
             assertNotNull(find(root,"跳过本动作剩余 1 组"));
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(10,TimeUnit.SECONDS);
             assertTrue(find(root,"休息结束，可以继续训练").isShown());
+            assertNotNull(find(root,"查看要点 ›"));
             assertNotNull(find(root,"记录第 2 组    64 kg × 8 次"));
             assertTrue(find(root,"全表").isShown());
             assertEquals(1,TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE));
@@ -376,6 +380,7 @@ public class TrainingPageTest {
             draw();
             assertNotNull(gym.state().getValue().active());
             click("结束本场");
+            assertNotNull(find(sheet(),"已完成 1 个工作组"));
             assertNotNull(find(sheet(),"总重实际容量 500 kg·次"));
             assertNotNull(find(sheet(),"将跳过 第 1 组、第 2 组"));
             assertNull(find(sheet(),"放弃本场"));

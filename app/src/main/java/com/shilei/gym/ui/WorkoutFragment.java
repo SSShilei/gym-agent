@@ -567,30 +567,78 @@ public final class WorkoutFragment extends TrainingPage {
         State seen=data;
         int done=sum(w.entries,Status.DONE), pending=sum(w.entries,Status.PENDING);
         int work=WorkoutReview.work(w);
-        Editor ui=new Editor(this,work>0?"核对本场训练":"还没有记录工作组");
-        label(ui.box,"有效工作组 "+work+" 组 · 待练 "+pending+" 组 · 已跳过 "+sum(w.entries,Status.SKIPPED)+" 组",15,true);
-        label(ui.box,work>0?"将保存 "+done+" 组实绩，其余待练组将标为跳过。容量按负荷口径分别统计，热身不计入。":
-                "放弃后不生成训练历史，已保存的称重会保留。",15,false);
+        var dialog=track(new com.google.android.material.bottomsheet.BottomSheetDialog(requireContext()));
+        var ui=com.shilei.gym.databinding.WorkoutEndBinding.inflate(getLayoutInflater());
+        ui.close.setOnClickListener(v -> dialog.dismiss());
+        ui.heading.setText(work>0?"核对本场训练":"还没有记录工作组");
+        androidx.core.view.ViewCompat.setAccessibilityHeading(ui.heading,true);
+        var box=ui.content;
+        label(box,"已完成 "+work+" 个工作组",21,true);
+        label(box,"待练 "+pending+" 组 · 已跳过 "+sum(w.entries,Status.SKIPPED)+" 组"
+                +(done>work?" · 热身 "+(done-work)+" 组":""),13,false);
         for (Entry e:w.entries) {
-            label(ui.box,(w.entries.indexOf(e)+1)+" · "+e.name,17,true);
-            label(ui.box,WorkoutReview.counts(e),14,false);
-            label(ui.box,WorkoutReview.summary(e),15,true);
-            if (work>0 && count(e,Status.PENDING)>0)
-                label(ui.box,"将跳过 "+WorkoutReview.skipped(e),14,false);
+            var line=line(box);
+            line.setMinimumHeight(dp(33));
+            String title=identity(w,e);
+            label(line,title,14,true);
+            var summary=label(line,"完成 "+count(e,Status.DONE)+" / "+e.sets.size()+" 组",13,false);
+            summary.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            if (work>0 && count(e,Status.PENDING)>0) {
+                var skipped=label(box,"将跳过 "+WorkoutReview.skipped(e),13,false);
+                // Show exact indices for ambiguous duplicate names or mixed skipped/unfinished groups.
+                if (title.equals(e.name) && count(e,Status.SKIPPED)==0) skipped.setVisibility(View.GONE);
+                summary.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,
+                        skipped.getVisibility()==View.VISIBLE?R.drawable.workout_up:R.drawable.workout_down,0);
+                summary.setCompoundDrawableTintList(summary.getTextColors());
+                line.setMinimumHeight(dp(48));
+                line.setContentDescription(title+" · "+summary.getText()+" · 查看待跳过的组");
+                line.setOnClickListener(v -> {
+                    boolean expand=skipped.getVisibility()!=View.VISIBLE;
+                    skipped.setVisibility(expand?View.VISIBLE:View.GONE);
+                    summary.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,
+                            expand?R.drawable.workout_up:R.drawable.workout_down,0);
+                });
+            }
         }
-        var actions=stacked()?ui.box:line(ui.box);
-        button(actions,"返回训练",false,ui.sheet::dismiss);
+        var divider=new View(requireContext());
+        divider.setBackgroundColor(color(R.color.edge));
+        box.addView(divider,-1,dp(1));
+        gap(divider,5);
+        if (work>0) {
+            var performed=w.entries.stream().filter(e -> e.sets.stream().anyMatch(r ->
+                    !r.warmup && r.status==Status.DONE)).collect(Collectors.toList());
+            for (Entry e:performed) {
+                String prefix=performed.size()>1?identity(w,e)+" · ":"";
+                label(box,prefix+WorkoutReview.summary(e),14,false).setTextColor(color(R.color.ink));
+            }
+        }
+        label(box,work>0?"只保存已完成的 "+done+" 组实绩，其余待练组记为跳过。":
+                "放弃后不生成训练历史，已保存的称重会保留。",13,false);
+        var back=button(ui.buttons,"返回训练",false,dialog::dismiss);
+        tint(back,R.color.fog,R.color.pine);
         Runnable submit=() -> {
-            if (!ui.sheet.isShowing()) return;
-            ui.sheet.dismiss();
+            if (!dialog.isShowing()) return;
+            dialog.dismiss();
             if (valid(w)) {
                 saving=true;
                 finish(seen,work>0);
             }
         };
-        if (work>0) main(button(actions,"保存 "+done+" 组并结束",true,submit));
-        else soft(actions,"放弃本场",submit);
-        ui.show();
+        var finish=work>0?button(ui.buttons,"保存 "+done+" 组并结束",true,submit):
+                soft(ui.buttons,"放弃本场",submit);
+        if (work>0) main(finish);
+        gap(finish,6);
+        dialog.setContentView(ui.getRoot());
+        var behavior=dialog.getBehavior();
+        behavior.setSkipCollapsed(true);
+        if (page.getRoot().getHeight()>0) behavior.setMaxHeight(Math.round(page.getRoot().getHeight()*.93f));
+        behavior.setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        var shape=new GradientDrawable();
+        float r=dp(28);
+        shape.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        shape.setColor(color(R.color.card_surface));
+        ((View)ui.getRoot().getParent()).setBackground(shape);
+        dialog.show();
     }
     private void finish(State seen,boolean complete) {
         Time now = Time.now(requireContext());
@@ -714,6 +762,7 @@ public final class WorkoutFragment extends TrainingPage {
         boolean narrow=getResources().getConfiguration().screenWidthDp<=320 ||
                 getResources().getConfiguration().fontScale>1.2f;
         page.restRing.setIndicatorSize(dp(narrow?42:compactWidth()?58:70));
+        page.rest.setClipToOutline(true);
         page.clock.setTextSize(narrow?27:compactWidth()?36:42);
         page.restSound.setTextSize(11);
         page.restSound.setMinWidth(dp(48));
