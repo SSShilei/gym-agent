@@ -386,7 +386,19 @@ public class CoachDeviceTest {
             capture("coach-card");
             view("查看全部",false,true);
             view("确认新增",true,false);
+            for(String dayName:List.of("周一","周二","周三","周四","周五","周六","周日"))
+                view(dayName,true,false);
             capture("coach-confirm");
+            view("周一",true,true);
+            view("训练场地",true,false);
+            view("编辑周一",true,false);
+            view("周一",true,true);
+            scenario.onActivity(a->assertNull(match(panel(a).getWindow().getDecorView(),"训练场地")));
+            view("更多操作",true,true);
+            view("暂不采用",true,false);
+            view("返回核对并重做草案",true,false);
+            view("更多操作",true,true);
+            assertTrue(repo.read().plans.isEmpty());
             view("确认新增",true,true);
             view("✓ 已导入",false,false);
             capture("coach-receipt");

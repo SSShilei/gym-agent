@@ -680,9 +680,6 @@ public final class WeekFragment extends ToolsFragment {
     }
 
     private void options(Key key, Answer old) {
-        boolean pair=key.choices.size()>4 && getResources().getConfiguration().fontScale<=1.25f;
-        LinearLayout row=null;
-        int i=0;
         for(String choice:key.choices) {
             boolean selected=old!=null && choice.equals(old.value);
             TextView item=new TextView(requireContext());
@@ -702,15 +699,7 @@ public final class WeekFragment extends ToolsFragment {
             end.setBounds(0,0,dp(17),dp(17));
             item.setCompoundDrawablesRelative(null,null,end,null);
             item.setOnClickListener(v->submit(new Answer(key,choice)));
-            if(!pair)add(item);
-            else {
-                if(i%2==0)row=add(new LinearLayout(requireContext()));
-                var p=new LinearLayout.LayoutParams(0,-2,1);
-                if(i%2!=0)p.setMarginStart(dp(8));
-                row.addView(item,p);
-                if(++i==key.choices.size() && i%2==1)
-                    row.addView(new Space(requireContext()),new LinearLayout.LayoutParams(0,0,1));
-            }
+            add(item);
         }
     }
     private CheckBox checkbox(String label, boolean checked) {
@@ -871,33 +860,112 @@ public final class WeekFragment extends ToolsFragment {
         }
         return out.toString();
     }
+    /** Group already-built detail controls, retaining the original callbacks and approval state. */
+    private void fold(int start,String title,String summary,boolean open) {
+        LinearLayout body=new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        while(panel.getChildCount()>start) {
+            View child=panel.getChildAt(start);
+            panel.removeViewAt(start);
+            body.addView(child);
+        }
+        TextView row=add(new TextView(requireContext()));
+        ((LinearLayout.LayoutParams)row.getLayoutParams()).topMargin=dp(8);
+        var label=new android.text.SpannableStringBuilder(title);
+        label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,title.length(),0);
+        if(!summary.isEmpty()) {
+            label.append("\n").append(summary);
+            label.setSpan(new android.text.style.RelativeSizeSpan(.93f),title.length()+1,label.length(),0);
+            label.setSpan(new android.text.style.ForegroundColorSpan(requireContext().getColor(R.color.muted)),
+                    title.length()+1,label.length(),0);
+        }
+        row.setText(label);
+        row.setTextSize(14);
+        row.setIncludeFontPadding(false);
+        row.setLineSpacing(dp(4),1);
+        row.setTextColor(requireContext().getColor(R.color.ink));
+        row.setMinHeight(dp(summary.isEmpty()?48:61));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12),dp(9),dp(10),dp(9));
+        row.setCompoundDrawablePadding(dp(4));
+        var arrow=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources
+                .getDrawable(requireContext(),R.drawable.v22_chevron));
+        arrow.setBounds(0,0,dp(17),dp(17));
+        var bg=new GradientDrawable();
+        bg.setCornerRadius(dp(15));
+        bg.setStroke(dp(1),requireContext().getColor(R.color.edge));
+        row.setBackground(bg);
+        panel.addView(body,-1,-2);
+        Consumer<Boolean> toggle=expanded->{
+            body.setVisibility(expanded?View.VISIBLE:View.GONE);
+            bg.setColor(requireContext().getColor(expanded?R.color.blue_panel:R.color.card_surface));
+            row.setCompoundDrawablesRelative(null,null,expanded?null:arrow,null);
+            row.setContentDescription(label.toString()+(expanded?"，收起详情":"，展开详情"));
+        };
+        toggle.accept(open);
+        row.setOnClickListener(v->toggle.accept(body.getVisibility()!=View.VISIBLE));
+    }
+    private void foldDay(int start,Draft draft,WeekPlanner planner,int index,Plan plan,String status,boolean risk) {
+        String title=DAYS[index]+"  "+status;
+        String summary;
+        if(plan==null) {
+            summary=draft.selected.contains(index)?"休息":
+                    draft.applied?"未导入，保留原安排":WeekPlanner.rest(seen,planner.day(index))?"休息":"未安排";
+        } else {
+            if(plan.title!=null && !plan.title.isBlank() && !"周计划".equals(plan.title))title+=" · "+plan.title;
+            StringJoiner names=new StringJoiner("、");
+            int n=0;
+            for(Entry e:plan.entries) {
+                if(n++<3)names.add(e.name);
+            }
+            summary=names+(n>3?"等 "+n+" 项":"");
+            if(planner!=null && draft.selected.contains(index)) {
+                try {summary+=" · "+((planner.seconds(draft,index)+59)/60)+" 分钟";}
+                catch(IllegalArgumentException | IllegalStateException invalid) {summary+=" · 待核对";}
+            }
+        }
+        fold(start,title,summary,risk);
+    }
+    private void range(Draft draft) {
+        LocalDate begin=LocalDate.parse(draft.monday);
+        var fmt=java.time.format.DateTimeFormatter.ofPattern("M 月 d 日");
+        TextView sub=text(begin.format(fmt)+" – "+begin.plusDays(6).format(fmt)+" · 点日期查看详情");
+        sub.setTextSize(13);
+        sub.setTextColor(requireContext().getColor(R.color.muted));
+        ((LinearLayout.LayoutParams)sub.getLayoutParams()).topMargin=dp(3);
+    }
     private void preview(Draft draft) {
-        heading((draft.applied ? "已应用" : "七日草案") + " · 版本 " + draft.preview);
+        if(panel!=null)range(draft);
+        else heading((draft.applied ? "已应用" : "七日草案") + " · 版本 " + draft.preview);
         if (draft.applied) {
             text(draft.receipt==null ? "本次写入 " + draft.selected.size() + " 天，已确认记录独立保留。"
                     : draft.receipt+"\n"+Instant.ofEpochMilli(draft.appliedAt).atZone(ZoneId.systemDefault()).toLocalDateTime().withNano(0));
             button("查看训练周历", true, () -> {
                 Hub.plan(this,LocalDate.parse(draft.monday).plusDays(Collections.min(draft.selected)).toString());
             });
-            for (int i : draft.selected) {
-                heading(day(i) + " · 已写入");
-                text(describe(draft.plans[i]));
+            for (int i=0;i<7;i++) {
+                boolean selected=draft.selected.contains(i);
+                if(panel==null && !selected)continue;
+                int start=panel==null?0:panel.getChildCount();
+                if(panel==null)heading(day(i) + " · 已写入");
+                text(selected?describe(draft.plans[i]):"未修改当天安排");
+                if(panel!=null)foldDay(start,draft,null,i,selected?draft.plans[i]:null,selected?"已写入":"保留",false);
             }
             button("沿用并检查 · 另排下周", false, () -> vm.reuse(session));
             return;
         }
         if(!Objects.equals(approvedDraft,draft.id)) {approvedDraft=draft.id;approvals.clear();}
-        button("返回核对并重做草案", false, () -> vm.review(session));
-        if(host()!=null)button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
+        if(panel==null)button("返回核对并重做草案", false, () -> vm.review(session));
         WeekPlanner p;
         try {
             p = planner();
             p.current(draft);
         } catch (RuntimeException changed) {
             info("日期、来源或条件已变化。旧版可在会话记录中查看，请重新核对后再提交。");
+            if(panel!=null)button("返回核对并重做草案",false,()->vm.review(session));
             return;
         }
-        info(draft.monday + " 起  ·  训练 " + p.planned(draft) + " / " + draft.target + " 天");
+        if(panel==null)info(draft.monday + " 起  ·  训练 " + p.planned(draft) + " / " + draft.target + " 天");
         int added = 0, replaced = 0, rest = 0;
         Map<Integer,CheckBox> removalApprovals = new HashMap<>();
         StringBuilder removals = new StringBuilder();
@@ -918,11 +986,15 @@ public final class WeekFragment extends ToolsFragment {
                 else if ("新增".equals(status)) added++; else replaced++;
                 if (old != null && plan == null && !p.linked(i)) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
             }
-            heading(day(i) + " · " + status);
+            int start=panel==null?0:panel.getChildCount();
+            if(panel==null)heading(day(i) + " · " + status);
             if (p.locked.contains(i) && !p.retainedTraining(i))
                 text("无计入本周目标的训练，保留原安排。");
             text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
-            if (!p.editable.contains(i)) continue;
+            if (!p.editable.contains(i)) {
+                if(panel!=null)foldDay(start,draft,p,i,plan,status,false);
+                continue;
+            }
             if (selected && old != null) {
                 info("原安排\n" + describe(old));
                 if (plan==null && !p.linked(i)) {
@@ -964,6 +1036,12 @@ public final class WeekFragment extends ToolsFragment {
                 check(before == session && p.state == seen, "草案已更新，请重新核对");
                 vm.save(before, p, p.toggle(draft, index), DAYS[index] + " · " + action);
             }));
+            if(panel!=null) {
+                boolean risk=selected && (old!=null || p.linked(i) || WeekPlanner.rest(seen,p.day(i)));
+                if(p.linked(i))status=selected?"换日":"保留";
+                else if(selected && plan==null && old!=null)status="移除训练，改为休息";
+                foldDay(start,draft,p,i,plan,status,risk);
+            }
         }
         if (p.split()) {
             Set<String> missing = p.missing(draft);
@@ -971,10 +1049,16 @@ public final class WeekFragment extends ToolsFragment {
         }
         String explanation = "本周按" + session.survey().value(STYLE) + "安排，保留已锁定及未授权修改的日期。"
                 + "仅新排 " + names(draft.selected) + " 范围内的训练或休息，按可用器械、排除项和较短的时长上限校验。";
+        int extra=panel==null?0:panel.getChildCount();
         button("为什么这样安排？", false, () -> {
             vm.explain(session, explanation);
             toast(explanation);
         });
+        if(panel!=null) {
+            button("返回核对并重做草案",false,()->vm.review(session));
+            button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
+            fold(extra,"更多操作 · 草案第 "+draft.preview+" 版","",false);
+        }
         if (p.planned(draft) != draft.target) {
             int target = p.planned(draft);
             if (target > 0) button("改为本周练 " + target + " 天", false, () -> confirm("修改这份草案的目标？",
@@ -1012,8 +1096,12 @@ public final class WeekFragment extends ToolsFragment {
             apply.setEnabled(approvals.containsAll(removalApprovals.keySet()));
         }));
         if(fixed!=null) {
-            apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.coach22_primary)));
-            apply.setTextColor(android.graphics.Color.WHITE);
+            boolean pure=rest==0 && replaced==0 && moved==0;
+            if(pure)apply.setText("确认新增 "+added+" 天");
+            apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(pure?R.color.lime:R.color.coach22_primary)));
+            apply.setTextColor(pure?requireContext().getColor(R.color.ink):android.graphics.Color.WHITE);
+            apply.setMinHeight(dp(58));
+            apply.setTextSize(15);
             apply.setCornerRadius(dp(16));
             pin(apply);
         }

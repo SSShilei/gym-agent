@@ -181,6 +181,33 @@ public class CoachTaskTest {
         assertEquals("",stale.body());
     }
 
+    @Test public void fourWeekAnswerKeepsOriginalWindowWhenTimeOrSourceChanges() {
+        var threads=new DailyThreads(db);
+        CoachTask task=CoachTask.create(initial,7,"复盘四周",true,false,false,0,Collections.emptyList());
+        task.fourWeeks=true;
+        threads.begin(initial,task,()->true);
+        task.result=new Coach.Result();
+        task.result.text="当时的复盘正文";
+        threads.finish(initial,task,()->true);
+        var h=threads.read(initial,task.id,7).header();
+        var end=java.time.LocalDate.parse(h.day);
+        var same=CoachFragment.period(h.day,true,h.sourceVersion,initial,end);
+        assertEquals("原复盘时段 · "+end.minusDays(27)+" 至 "+end,same.label());
+        assertTrue(same.current());
+        var tomorrow=CoachFragment.period(h.day,true,h.sourceVersion,initial,end.plusDays(1));
+        assertFalse(tomorrow.current());
+        assertEquals(same.label(),tomorrow.label());
+        var changed=repo.write(initial,s->{
+            var plan=Training.editPlan(s,task.day);
+            plan.entries.add(Training.entry(s,"push-up",3,null,8,60));
+            Training.applyPlan(s,plan);
+        });
+        var reread=threads.read(changed,task.id,7);
+        assertEquals("当时的复盘正文",reread.body());
+        assertFalse(CoachFragment.period(h.day,true,reread.header().sourceVersion,changed,end).current());
+        assertFalse(CoachFragment.period(null,true,h.sourceVersion,initial,end).current());
+    }
+
     @Test public void weightIsOptInAndExclusionsAndTimeLimitsAreEnforced() {
         Measurement measure = new Measurement();
         measure.metric = "体重"; measure.value = 71357; measure.day = "2026-05-02";
