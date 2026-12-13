@@ -87,7 +87,8 @@ public final class WeekFragment extends ToolsFragment {
         vm = new ViewModelProvider(this).get(WeekViewModel.class);
         if (host()!=null) {
             binding.bar.setVisibility(View.GONE);
-            binding.content.setPadding(dp(16),dp(2),dp(16),dp(24));
+            int margin=dp(getResources().getConfiguration().screenWidthDp<=360?10:15);
+            binding.content.setPadding(margin,0,margin,dp(10));
             if(saved!=null) {
                 autoQuestion=saved.getBoolean("question",false);
                 expanded=saved.getBoolean("expanded");
@@ -207,79 +208,123 @@ public final class WeekFragment extends ToolsFragment {
         var h=session.header();
         var d=session.draft();
         boolean readOnly="已应用".equals(h.status)||"已拒绝".equals(h.status);
-        button("查看条件与会话记录",false,()->{details=true;render();});
+        ChatCards chat=new ChatCards(binding.content);
+        TextView link=text("查看条件与会话记录  ›");
+        link.setTextColor(requireContext().getColor(R.color.pine));
+        link.setTextSize(13);
+        link.setGravity(Gravity.CENTER);
+        link.setMinHeight(dp(48));
+        link.setOnClickListener(v->{ details=true; render(); });
         for(Answer a:session.survey().all()) {
-            text(a.key.prompt);
-            TextView answer=text(summary(a)+(readOnly?"":"   ›"));
-            GradientDrawable bg=new GradientDrawable();
-            bg.setColor(requireContext().getColor(R.color.blue_panel));
-            bg.setCornerRadius(dp(16));
-            answer.setBackground(bg);
-            answer.setTextColor(requireContext().getColor(R.color.ink));
-            answer.setPadding(dp(16),dp(12),dp(16),dp(12));
-            answer.setMinHeight(dp(48));
-            answer.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
-            var params=(LinearLayout.LayoutParams)answer.getLayoutParams();
-            params.width=ViewGroup.LayoutParams.WRAP_CONTENT;
-            params.gravity=Gravity.END;
-            answer.setMaxWidth(dp(Math.max(128,getResources().getConfiguration().screenWidthDp-72)));
-            answer.setLayoutParams(params);
+            chat.message(a.key.prompt,false);
+            TextView answer=chat.message(summary(a)+(readOnly?"":"   ›"),true);
             if(!readOnly) {
                 answer.setContentDescription("修改 · "+summary(a));
+                answer.setMinHeight(dp(48));
+                answer.setGravity(Gravity.CENTER_VERTICAL);
                 answer.setOnClickListener(v->edit(a.key));
             }
         }
         if(!session.messages().isEmpty()) {
             var m=session.messages().get(session.messages().size()-1);
-            if(!"我".equals(m.role()))info(m.text());
+            if(!"我".equals(m.role()))chat.message(m.text(),false);
         }
         Key next=session.survey().next(!conflicts().isEmpty());
         if("已拒绝".equals(h.status)) {
-            heading("已拒绝 · 原安排未修改");
+            chat.message("已拒绝，原安排未修改。",false);
             button("沿用并检查",false,()->vm.reuse(session));
         } else if(d!=null && d.applied) {
-            heading("✓ 已导入 · "+d.monday+" 起");
-            text(d.receipt==null?"已写入 "+d.selected.size()+" 天":d.receipt);
-            button("查看计划",true,()->Hub.plan(this,LocalDate.parse(d.monday)
-                    .plusDays(Collections.min(d.selected)).toString()));
-            button("查看当时安排",false,()->openPanel("导入回执",false,()->preview(d)));
+            weekCard(chat,d,null);
         } else if(next!=null) {
+            chat.message(next.prompt,false);
             button("选择答案 · "+(next.ordinal()+1)+" / "+(conflicts().isEmpty()?8:9),true,()->ask(next));
             if(autoQuestion) {
                 autoQuestion=false;
                 ask(next);
             }
         } else if(d==null) {
-            heading("条件已收齐");
+            chat.message("条件已收齐，点蓝色答案可修改。核对后可以选择手动排课或请求云端。",false);
             button("核对条件与排课方式",true,()->openPanel("发送前核对",false,this::review));
         } else {
-            heading("七日草案 · 版本 "+d.preview);
-            text(d.monday+" 至 "+LocalDate.parse(d.monday).plusDays(6)+" · 目标 "+d.target+" 天");
             try {
-                var p=planner();
+                WeekPlanner p=planner();
                 p.current(d);
-                int add=0,replace=0,rest=0,moved=0,seconds=0,exercises=0;
-                for(int i:d.selected) {
-                    if(p.moves.containsKey(i))moved++;
-                    if(d.plans[i]==null)rest++;
-                    else {
-                        if(seen.plan(p.day(i))==null && !WeekPlanner.rest(seen,p.day(i)))add++;else replace++;
-                        exercises+=d.plans[i].entries.size();
-                        seconds+=p.seconds(d,i);
-                    }
-                }
-                text("新增 "+(add-moved)+" · 替换 "+replace+" · 休息 "+(rest-moved)+" · 移动 "+moved+
-                        " · 锁定 "+p.locked.size()+"\n"+exercises+" 项动作 · 预计 "+((seconds+59)/60)+" 分钟");
-                button("核对并导入 · "+d.selected.size()+" 天",true,()->openPanel("核对本周变更",false,()->preview(d)));
-                button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
-                if(expanded) openPanel("核对本周变更",false,()->preview(d));
-            } catch(RuntimeException error) {
+                weekCard(chat,d,p);
+                if(expanded) openPanel("核对导入范围",false,()->preview(d));
+            } catch(IllegalArgumentException | IllegalStateException error) {
                 info("日期、来源或约束已变化，旧草案只能查看。");
                 button("返回核对",true,()->vm.review(session));
             }
         }
         View scroll=(View)binding.content.getParent();
         scroll.post(()->{if(binding!=null)scroll.scrollTo(0,binding.content.getHeight());});
+    }
+    private void weekCard(ChatCards chat,Draft draft,WeekPlanner planner) {
+        var shown=session;
+        LocalDate monday=LocalDate.parse(draft.monday);
+        LocalDate thisWeek=LocalDate.now().with(DayOfWeek.MONDAY);
+        String prefix=monday.equals(thisWeek)?"本周":monday.equals(thisWeek.plusWeeks(1))?"下周":"本次";
+        int count=0,groups=0,minutes=0,replace=0,moved=0,exercises=0;
+        String[] names=new String[7];
+        StringJoiner summary=new StringJoiner(" · ");
+        for(int i:draft.selected) {
+            var plan=draft.plans[i];
+            if(planner!=null) {
+                if(planner.moves.containsKey(i))moved++;
+                if(seen.plan(planner.day(i))!=null || WeekPlanner.rest(seen,planner.day(i))) replace++;
+            }
+            if(plan==null)continue;
+            count++;
+            exercises+=plan.entries.size();
+            names[i]=plan.title!=null && !plan.title.isBlank() && !"周计划".equals(plan.title)
+                    ?plan.title:plan.entries.isEmpty()?"待补动作":plan.entries.get(0).name;
+            summary.add(DAYS[i]+" "+names[i]+(plan.entries.size()>1?"等":""));
+            for(Entry e:plan.entries)for(SetRow r:e.sets)if(!r.warmup && r.dropId==null)groups++;
+            if(planner!=null)minutes+=(planner.seconds(draft,i)+59)/60;
+        }
+        var card=chat.card(R.drawable.tab_week,"七日训练计划 · 第 "+draft.preview+" 版",
+                draft.applied?"✓ 已导入":"待确认",draft.applied,false);
+        var fmt=java.time.format.DateTimeFormatter.ofPattern("M 月 d 日");
+        chat.title(card,count>0?prefix+"练 "+count+" 天":"本次安排休息",
+                fmt.format(monday)+" – "+fmt.format(monday.plusDays(6))+" · "+groups+" 个工作组");
+        chat.dates(card,monday,names,i->openPanel(DAYS[i]+" · "+monday.plusDays(i),false,()->{
+            if(!draft.selected.contains(i))text("保留原安排");
+            else text(describe(draft.plans[i]));
+            if(planner!=null && draft.selected.contains(i) && !planner.linked(i)
+                    && session.survey().get(AVAILABILITY).days.contains(i))
+                button("编辑当天动作",false,()->editDay(planner,draft,i));
+        }));
+        if(summary.length()>0)chat.detail(card,summary.toString());
+        Runnable details=()->openPanel(draft.applied?"导入时的安排":"七日计划明细",false,()->preview(draft));
+        if(draft.applied) {
+            chat.actions(card,"查看全部",details,"查看计划",false,()->Hub.plan(this,
+                    monday.plusDays(Collections.min(draft.selected)).toString()));
+            String receipt=draft.receipt==null?"已写入 "+draft.selected.size()+" 天":draft.receipt;
+            if(draft.appliedAt>0)receipt+="\n"+Instant.ofEpochMilli(draft.appliedAt).atZone(ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+            chat.message(receipt,false);
+            return;
+        }
+        int rest=draft.selected.size()-count;
+        boolean fast=count>0 && replace==0 && rest==0 && moved==0 && planner.locked.isEmpty()
+                && planner.target==draft.target && draft.target==count;
+        if(fast) {
+            try {planner.validate(draft);}
+            catch(IllegalArgumentException | IllegalStateException invalid) {fast=false;}
+        }
+        chat.detail(card,exercises+" 项动作 · 约 "+minutes+" 分钟 · 目标 "+draft.target+" 天");
+        if(fast) {
+            chat.actions(card,"查看全部",details,"一键导入 "+count+" 天",true,()->safely(()->{
+                check(shown==session && planner.state==seen,"请重新核对草案");
+                planner.current(draft);
+                planner.validate(draft);
+                vm.confirm(shown);
+            }));
+        } else {
+            chat.detail(card,"替换 "+(replace-moved)+" · 休息 "+rest+" · 移动 "+moved+" · 锁定 "+planner.locked.size());
+            chat.actions(card,"查看全部",details,"核对并导入",true,
+                    ()->openPanel("核对导入范围",false,()->preview(draft)));
+        }
     }
     private void ask(Key key) {
         openPanel("问题 "+(key.ordinal()+1)+" / "+(conflicts().isEmpty()?8:9),true,()->question(key));
@@ -770,6 +815,7 @@ public final class WeekFragment extends ToolsFragment {
         }
         if(!Objects.equals(approvedDraft,draft.id)) {approvedDraft=draft.id;approvals.clear();}
         button("返回核对并重做草案", false, () -> vm.review(session));
+        if(host()!=null)button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
         WeekPlanner p;
         try {
             p = planner();

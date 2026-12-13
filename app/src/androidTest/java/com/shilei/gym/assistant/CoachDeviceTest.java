@@ -173,9 +173,9 @@ public class CoachDeviceTest {
             assertTrue(repo.read().plans.isEmpty());
             var candidate=draft(db,s,monday);
             scenario.onActivity(a->Hub.coach(root(a),"week",monday,candidate.id(),null,candidate.draft().id));
-            view("核对并导入",false,false);
+            view("一键导入",false,false);
             capture("coach-card");
-            view("核对并导入",false,true);
+            view("查看全部",false,true);
             view("确认新增",true,false);
             capture("coach-confirm");
             view("确认新增",true,true);
