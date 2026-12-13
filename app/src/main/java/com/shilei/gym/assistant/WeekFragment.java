@@ -55,6 +55,14 @@ public final class WeekFragment extends ToolsFragment {
     boolean boundTo(String id) { return session==null ? Objects.equals(requireArguments().getString("sessionId"),id)
             : session.id().equals(id); }
     WeekSessions.View current() { return session; }
+    void continueSurvey() {
+        if(sheet!=null && sheet.isShowing())return;
+        if(session==null) {autoQuestion=true;return;}
+        if(session.header().archived || session.header().question==null || busy())return;
+        details=false;
+        autoQuestion=true;
+        render();
+    }
     boolean busy() { return screen!=null && screen.busy(); }
     void stop() { vm.cancel(); }
     boolean adjust(String instruction) {
@@ -106,7 +114,7 @@ public final class WeekFragment extends ToolsFragment {
         vm.screen.observe(getViewLifecycleOwner(), value -> {
             boolean answered = session!=null && value.current()!=null && session.id().equals(value.current().id())
                     && value.current().header().answers>session.header().answers;
-            if (answered) autoQuestion=true;
+            if (answered || (sheet!=null && sheet.isShowing() && panelQuestion && editing==null)) autoQuestion=true;
             screen = value;
             session = value.current();
             vm.remember(session);
@@ -225,11 +233,11 @@ public final class WeekFragment extends ToolsFragment {
                 answer.setOnClickListener(v->edit(a.key));
             }
         }
+        Key next=session.survey().next(!conflicts().isEmpty());
         if(!session.messages().isEmpty()) {
             var m=session.messages().get(session.messages().size()-1);
-            if(!"我".equals(m.role()))chat.message(m.text(),false);
+            if(!"我".equals(m.role()) && (next==null || !next.prompt.equals(m.text())))chat.message(m.text(),false);
         }
-        Key next=session.survey().next(!conflicts().isEmpty());
         if("已拒绝".equals(h.status)) {
             chat.message("已拒绝，原安排未修改。",false);
             button("沿用并检查",false,()->vm.reuse(session));

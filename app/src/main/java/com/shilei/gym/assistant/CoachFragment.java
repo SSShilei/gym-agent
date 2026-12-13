@@ -43,6 +43,7 @@ public final class CoachFragment extends ToolsFragment {
     private final List<String> excluded = new ArrayList<>();
     private boolean weeklyBusy;
     private CoachMenu menu;
+    private String requestedMonday;
 
     public CoachFragment() { super(R.string.coach); }
 
@@ -204,6 +205,8 @@ public final class CoachFragment extends ToolsFragment {
     }
     private void entry(Bundle args) {
         if (busy()) { toast("先停止当前任务再切换会话"); return; }
+        requestedMonday="week".equals(args.getString("taskKind")) && args.getString("sessionId")==null
+                ? args.getString("dayOrMonday",LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(DayOfWeek.MONDAY)).toString()) : null;
         vm.select(seen,null);
         chat.request(args);
     }
@@ -241,13 +244,18 @@ public final class CoachFragment extends ToolsFragment {
             return;
         }
         if (embedded) {
+            boolean resume=requestedMonday!=null && requestedMonday.equals(page.day());
+            if(resume)requestedMonday=null;
             if (old == null || !old.boundTo(page.id())) {
                 WeekFragment fragment = new WeekFragment();
                 Bundle args = new Bundle();
                 args.putString("sessionId",page.id());
                 fragment.setArguments(args);
                 getChildFragmentManager().beginTransaction().replace(R.id.coach22_week,fragment).commit();
-            } else weekChanged(old.current(),old.busy());
+            } else {
+                weekChanged(old.current(),old.busy());
+                if(resume)old.continueSurvey();
+            }
             return;
         }
         if (old!=null) getChildFragmentManager().beginTransaction().remove(old).commit();
