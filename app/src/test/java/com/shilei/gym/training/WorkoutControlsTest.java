@@ -28,6 +28,32 @@ public class WorkoutControlsTest {
         assertEquals(Long.valueOf(w.revision), w.undoRevision);
     }
 
+    @Test public void liveCombinationsNeverMutatePlanOrRegroupCompletedEvidence() {
+        Session w=startSameName(2,2,90);
+        Entry a=w.entries.get(0), b=w.entries.get(1);
+        SetRow row=a.sets.get(0);
+        Workout.pair(s,w.id,a.id,b.id);
+        assertNotNull(a.supersetId);
+        assertEquals(a.supersetId,b.supersetId);
+        assertNull(w.snapshot.entries.get(0).supersetId);
+        Workout.pair(s,w.id,b.id,null);
+        assertNull(a.supersetId);
+        Workout.addDrop(s,w.id,a.id,row.id,target(55000,6,60,false));
+        assertEquals(3,a.sets.size());
+        assertEquals(row.dropId,a.sets.get(1).dropId);
+        assertEquals(2,w.snapshot.entries.get(0).sets.size());
+        Workout.splitDrop(s,w.id,a.id,row.id);
+        assertNull(row.dropId);
+        Workout.addDrop(s,w.id,a.id,row.id,target(52500,6,60,false));
+        complete(s,w.id,row.id,60000,8,NOW);
+        assertNull(w.rest);
+        assertEquals(a.sets.get(1).id,w.focusSetId);
+        assertThrows(IllegalArgumentException.class,() -> Workout.pair(s,w.id,a.id,b.id));
+        assertThrows(IllegalArgumentException.class,() -> Workout.splitDrop(s,w.id,a.id,row.id));
+        assertThrows(IllegalArgumentException.class,() -> Workout.addDrop(s,w.id,a.id,row.id,target(50000,6,60,false)));
+        receipt(w,row);
+    }
+
     @Test public void switchingBetweenDuplicateEntriesReissuesOnlyTheLastReceipt() {
         Session w = startSameName(2, 3, 90);
         Entry a = w.entries.get(0), b = w.entries.get(1);

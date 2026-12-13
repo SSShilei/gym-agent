@@ -1,0 +1,14 @@
+<resources>
+    <color name="workout_skip">#CFE6FF</color>
+    <color name="workout_ink">#1B345E</color>
+    <color name="workout_adjust">#3C5687</color>
+    <string name="rest_done">休息结束，可以继续训练</string>
+    <string name="rest_prepare">即将结束 · 准备好</string>
+    <string name="rest_phase">组间休息</string>
+    <string name="rest_check">时间变化 · 点按核对</string>
+    <string name="rest_voice_on">有声</string>
+    <string name="rest_voice_off">静音</string>
+    <string name="rest_voice_toggle">切换休息提示音，当前%1$s</string>
+    <string name="rest_voice_denied">通知未开启</string>
+    <string name="rest_clock_read">休息还剩 %1$d 分 %2$d 秒</string>
+</resources>

@@ -236,6 +236,56 @@ public final class Workout {
         w.revision++;
     }
 
+    /** A change to grouping must not reinterpret already recorded performances. */
+    private static void requireUnstarted(Entry e) {
+        check(e.sets.stream().anyMatch(r -> !r.warmup && r.status==Status.PENDING)
+                && e.sets.stream().noneMatch(r -> !r.warmup && r.status!=Status.PENDING),
+                "仅可组合尚未开始的工作组");
+    }
+
+    public static void pair(State s,String sessionId,String entryId,String nextId) {
+        Session w=Training.active(s,sessionId);
+        Entry first=State.require(w.entries,entryId);
+        requireUnstarted(first);
+        if (nextId==null) {
+            String group=first.supersetId;
+            check(group!=null,"该动作没有超级组");
+            for (Entry e:w.entries) if (group.equals(e.supersetId)) requireUnstarted(e);
+            for (Entry e:w.entries) if (group.equals(e.supersetId)) e.supersetId=null;
+        } else {
+            Entry other=State.require(w.entries,nextId);
+            check(first.supersetId==null && other.supersetId==null &&
+                    w.entries.indexOf(other)==w.entries.indexOf(first)+1,"请先解除已有组合或重新确认动作顺序");
+            requireUnstarted(other);
+            first.supersetId=other.supersetId=id();
+        }
+        w.revision++;
+    }
+
+    public static void addDrop(State s,String sessionId,String entryId,String rowId,SetRow input) {
+        Session w=Training.active(s,sessionId);
+        Entry e=State.require(w.entries,entryId);
+        SetRow source=State.require(e.sets,rowId);
+        check(!source.warmup && source.status==Status.PENDING && !input.warmup,"请选择待练工作组");
+        check(e.sets.size()<MAX_SETS,"本动作组数已达上限");
+        checkRow(e,input,false);
+        if (source.dropId==null) source.dropId=id();
+        SetRow segment=Training.target(input.grams,input.count,input.restSeconds,false);
+        segment.dropId=source.dropId;
+        e.sets.add(e.sets.indexOf(source)+1,segment);
+        w.revision++;
+    }
+
+    public static void splitDrop(State s,String sessionId,String entryId,String rowId) {
+        Session w=Training.active(s,sessionId);
+        Entry e=State.require(w.entries,entryId);
+        String group=State.require(e.sets,rowId).dropId;
+        check(group!=null && e.sets.stream().filter(row -> group.equals(row.dropId))
+                .allMatch(row -> row.status==Status.PENDING),"只能拆分尚未开始的递减组");
+        for (SetRow row:e.sets) if (group.equals(row.dropId)) row.dropId=null;
+        w.revision++;
+    }
+
     public static void note(State s, String sessionId, String setId, String text) {
         Session w = Training.active(s, sessionId);
         check(text == null || text.length() <= 500, "备注请控制在 500 字内");

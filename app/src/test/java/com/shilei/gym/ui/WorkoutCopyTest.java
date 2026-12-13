@@ -141,7 +141,8 @@ public class WorkoutCopyTest {
             });
             waitFor(() -> gym.state().getValue().plan(day)!=null);
             click(root,"开始训练");
-            waitFor(() -> find(root,"全表")!=null);
+            waitFor(() -> find(root,"更多训练操作")!=null);
+            click(root,"更多训练操作");
             click(root,"全表");
             waitFor(() -> find(root,"杠铃卧推  ·  第 1 组")!=null);
             LinearLayout row=(LinearLayout)root.findViewById(R.id.confirm_set).getParent();
