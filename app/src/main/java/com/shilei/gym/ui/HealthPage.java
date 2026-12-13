@@ -73,7 +73,10 @@ abstract class HealthPage extends ToolsFragment {
     }
 
     void formatPage() {
-        binding.content.setPadding(dp(16), 0, dp(16), dp(32));
+        int margin = dp(getResources().getConfiguration().screenWidthDp <= 360 ? 10 : 15);
+        binding.content.setPadding(margin, 0, margin, dp(32));
+        binding.content.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{dark() ? color(R.color.fog) : 0xffeaf2ff, color(R.color.fog),color(R.color.fog)}));
         binding.bar.setTitleTextColor(color(R.color.ink));
     }
 
@@ -112,12 +115,15 @@ abstract class HealthPage extends ToolsFragment {
     void pageTitle(String title, String subtitle, String addLabel, Runnable create, Runnable close) {
         binding.bar.setVisibility(View.GONE);
         LinearLayout head = line(null);
-        head.setPadding(0,dp(3),0,0);
+        head.setPadding(dp(4),0,0,0);
         LinearLayout text = column();
         head.addView(text,0,-2);
         flex(text);
-        caption(text,title,25,color(R.color.ink)).setTypeface(Typeface.DEFAULT_BOLD);
-        caption(text,subtitle,13,color(R.color.muted)).setPadding(0,0,0,dp(3));
+        TextView heading = caption(text,title,getResources().getConfiguration().screenHeightDp <= 755 ? 22 : 25,color(R.color.ink));
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setPadding(0,0,0,0);
+        heading.setIncludeFontPadding(false);
+        caption(text,subtitle,12,color(R.color.muted)).setPadding(0,dp(2),0,dp(2));
         head.addView(roundAction("＋",addLabel,create,true));
         if (close != null) head.addView(roundAction("×","返回",close,false));
     }
@@ -138,7 +144,14 @@ abstract class HealthPage extends ToolsFragment {
     }
 
     MaterialButton primary(String title, Runnable run) {
-        MaterialButton button = button(title,true,run);
+        MaterialButton button = add(action(title,run));
+        stylePrimary(button);
+        return button;
+    }
+
+    private void stylePrimary(MaterialButton button) {
+        button.setStrokeWidth(0);
+        button.setMinHeight(dp(51));
         button.setInsetTop(0);
         button.setInsetBottom(0);
         button.setTextSize(16);
@@ -147,7 +160,6 @@ abstract class HealthPage extends ToolsFragment {
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color(R.color.lime)));
         button.setCornerRadius(dp(17));
         button.setElevation(0);
-        return button;
     }
 
     MaterialButton row(LinearLayout box, String title, Runnable click) {
@@ -278,6 +290,88 @@ abstract class HealthPage extends ToolsFragment {
                     toast(ex.getMessage());
                 }
             });
+            return dialog;
+        }
+    }
+
+    /** Editable local values in a scrollable sheet with a fixed action dock. */
+    final class Sheet {
+        final LinearLayout fields = column();
+        final com.google.android.material.bottomsheet.BottomSheetDialog dialog =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(requireContext());
+
+        EditText input(String title, String value, boolean decimal) {
+            LinearLayout pair = line(fields);
+            boolean stacked = getResources().getConfiguration().fontScale > 1.3f;
+            if (stacked) pair.setOrientation(LinearLayout.VERTICAL);
+            TextView name = caption(pair,title,14,color(R.color.ink));
+            if (!stacked) name.setLayoutParams(new LinearLayout.LayoutParams(dp(112),-2));
+            EditText field = new androidx.appcompat.widget.AppCompatEditText(requireContext());
+            field.setBackground(rounded(dark() ? color(R.color.edge) : 0xfff2f5fc,10));
+            field.setPadding(dp(13),dp(11),dp(13),dp(11));
+            field.setMinHeight(dp(50));
+            field.setTextSize(16);
+            field.setTextColor(color(R.color.ink));
+            field.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            field.setInputType(decimal ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    : InputType.TYPE_CLASS_TEXT);
+            field.setSaveEnabled(false);
+            field.setText(value);
+            field.setSelectAllOnFocus(true);
+            field.setId(View.generateViewId());
+            name.setLabelFor(field.getId());
+            pair.addView(field,-1,-2);
+            if (!stacked) flex(field);
+            pair.setPadding(0,0,0,dp(11));
+            return field;
+        }
+
+        EditText amount(String title, BigDecimal value) {
+            return input(title, value == null ? "" : value.toPlainString(),true);
+        }
+
+        Dialog open(String title, String accept, Runnable save) {
+            LinearLayout panel = column();
+            panel.setPadding(dp(10),dp(10),dp(10),dp(8));
+            View grip = new View(requireContext());
+            grip.setBackground(rounded(color(R.color.edge),2));
+            LinearLayout.LayoutParams gripSize = new LinearLayout.LayoutParams(dp(40),dp(4));
+            gripSize.gravity = Gravity.CENTER;
+            panel.addView(grip,gripSize);
+            LinearLayout head = line(panel);
+            head.setPadding(dp(10),0,0,0);
+            TextView heading = caption(head,title,18,color(R.color.ink));
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            flex(heading);
+            head.addView(roundAction("×","收起",dialog::cancel,false));
+            androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(requireContext());
+            fields.setPadding(dp(4),dp(6),dp(4),dp(2));
+            scroll.addView(fields);
+            panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
+            divider(panel,5);
+            MaterialButton commit = action(accept, () -> {
+                if (!dialog.isShowing()) return;
+                try {
+                    save.run();
+                    dialog.dismiss();
+                } catch (IllegalArgumentException invalid) {
+                    toast(invalid.getMessage());
+                }
+            });
+            stylePrimary(commit);
+            panel.addView(commit,-1,-2);
+            dialog.setContentView(panel);
+            android.widget.FrameLayout frame = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (frame != null) {
+                GradientDrawable surface = rounded(color(R.color.card_surface),28);
+                int r = dp(28);
+                surface.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+                frame.setBackground(surface);
+            }
+            dialog.getBehavior().setMaxHeight((int)(getResources().getDisplayMetrics().heightPixels * .93));
+            dialog.getBehavior().setSkipCollapsed(true);
+            dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+            show(dialog);
             return dialog;
         }
     }

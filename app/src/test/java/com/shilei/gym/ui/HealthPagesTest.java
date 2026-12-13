@@ -54,11 +54,11 @@ public class HealthPagesTest {
             View root = activity.getWindow().getDecorView();
             await(() -> find(root, "＋  记录今天的体重") != null);
             find(root, "＋  记录今天的体重").performClick();
-            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            var dialog = ShadowDialog.getLatestDialog();
             android.widget.EditText input = firstInput(dialog.getWindow().getDecorView());
             assertNotNull(input);
             input.setText("75.125");
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            find(dialog.getWindow().getDecorView(),"保存").performClick();
             await(() -> gym.state().getValue().measurements.size() == before + 1);
             assertNotNull(find(root, "变化趋势"));
             assertNotNull(find(root, "75.125 kg"));
@@ -145,9 +145,9 @@ public class HealthPagesTest {
             nav.navigate(R.id.diary);
             await(() -> find(root, "设置目标") != null);
             find(root, "设置目标").performClick();
-            AlertDialog goals = (AlertDialog) ShadowDialog.getLatestDialog();
+            var goals = ShadowDialog.getLatestDialog();
             firstInput(goals.getWindow().getDecorView()).setText("1500");
-            goals.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            find(goals.getWindow().getDecorView(),"保存目标").performClick();
             await(() -> gym.state().getValue().goals.size() == 1);
             find(root, "本周饮食").performClick();
             AlertDialog weekly = (AlertDialog) ShadowDialog.getLatestDialog();
@@ -197,13 +197,13 @@ public class HealthPagesTest {
             var current = host(activity).getChildFragmentManager().getPrimaryNavigationFragment();
             com.shilei.gym.Hub.measure(current,"腰围");
             await(() -> ShadowDialog.getLatestDialog() != null && ShadowDialog.getLatestDialog().isShowing());
-            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            var dialog = ShadowDialog.getLatestDialog();
             firstInput(dialog.getWindow().getDecorView()).setText("80.5");
             controller.recreate();
             await(() -> ShadowDialog.getLatestDialog() != dialog && ShadowDialog.getLatestDialog().isShowing());
-            AlertDialog restored = (AlertDialog) ShadowDialog.getLatestDialog();
+            var restored = ShadowDialog.getLatestDialog();
             assertEquals("80.5", firstInput(restored.getWindow().getDecorView()).getText().toString());
-            restored.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            find(restored.getWindow().getDecorView(),"保存").performClick();
             await(() -> gym.state().getValue().measurements.size() == 1 &&
                     host(controller.get()).getNavController().getCurrentDestination().getId() == R.id.today);
             var result = gym.state().getValue().measurements.get(0);
@@ -243,6 +243,36 @@ public class HealthPagesTest {
             find(root,"前一天").performClick();
             await(() -> find(root,"0 条记录") != null);
             assertEquals("2026-01-02",gym.state().getValue().meals.get(0).day);
+        }
+    }
+
+    @Test public void wholeMealSheetPreservesUnknownsAndSavesOnce() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity = controller.get();
+            var gym = new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue() != null);
+            host(activity).getNavController().navigate(R.id.diary);
+            View root = activity.getWindow().getDecorView();
+            await(() -> find(root,"记一餐") != null);
+            find(root,"记一餐").performClick();
+            var dialog = ShadowDialog.getLatestDialog();
+            assertTrue(dialog instanceof com.google.android.material.bottomsheet.BottomSheetDialog);
+            var panel = dialog.getWindow().getDecorView();
+            firstInput(panel).setText("合成测试餐");
+            find(panel,"保存餐次").performClick();
+            assertTrue(dialog.isShowing());
+            assertTrue(gym.state().getValue().meals.isEmpty());
+            var energy = (android.widget.EditText) panel.findViewById(find(panel,"热量 · 千卡").getLabelFor());
+            energy.setText("330");
+            var commit = find(panel,"保存餐次");
+            commit.performClick();
+            commit.performClick();
+            await(() -> gym.state().getValue().meals.size() == 1);
+            var actual = gym.state().getValue().meals.get(0);
+            assertTrue(actual.whole);
+            assertEquals("合成测试餐", actual.portions.get(0).food.name);
+            assertEquals(0,BigDecimal.valueOf(330).compareTo(actual.portions.get(0).food.energy));
+            assertNull(actual.portions.get(0).food.protein);
         }
     }
 
