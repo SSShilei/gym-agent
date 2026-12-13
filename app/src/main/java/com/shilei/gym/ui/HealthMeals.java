@@ -25,7 +25,6 @@ abstract class HealthMeals extends HealthFoodEditor {
         var totals = Nutrients.day(state, day).values();
         var energy = totals.get(Nutrients.Metric.ENERGY);
         LinearLayout box = card();
-        caption(box, day + (day.equals(java.time.LocalDate.now().toString()) ? " · 今天" : " · 饮食记录"), 15, color(R.color.muted));
         boolean stack = getResources().getConfiguration().fontScale > 1.25f ||
                 getResources().getConfiguration().screenWidthDp <= 320;
         LinearLayout main = new LinearLayout(requireContext());
@@ -39,7 +38,7 @@ abstract class HealthMeals extends HealthFoodEditor {
         arc.setIndicatorSize(size);
         arc.setIndicatorInset(0);
         arc.setTrackThickness(dp(9));
-        arc.setIndicatorColor(color(R.color.pine));
+        arc.setIndicatorColor(dark() ? 0xffffa9cf : 0xffed80af);
         arc.setTrackColor(color(R.color.blue_panel));
         arc.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         arc.setMax(1000);
@@ -54,7 +53,7 @@ abstract class HealthMeals extends HealthFoodEditor {
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(amount,9,22,1,
                 android.util.TypedValue.COMPLEX_UNIT_SP);
         amount.setGravity(android.view.Gravity.CENTER);
-        TextView unit = caption(center,"千卡",14,color(R.color.muted));
+        TextView unit = caption(center,"已记千卡",13,color(R.color.muted));
         unit.setGravity(android.view.Gravity.CENTER);
         ring.addView(center,new FrameLayout.LayoutParams(dp(86),-2,android.view.Gravity.CENTER));
         LinearLayout.LayoutParams ringParams = new LinearLayout.LayoutParams(size,size);
@@ -76,18 +75,26 @@ abstract class HealthMeals extends HealthFoodEditor {
         if (energy.missing()>0) caption(meta,(energy.known()>0 ? "部分统计 · " : "") + energy.missing()+" 项待补",
                 14,color(R.color.pink_text));
         if (goal!=null) caption(meta,goal.day+" 起生效",14,color(R.color.muted));
+        divider(box,10);
         for (var metric : Nutrients.Metric.values()) {
             if (metric==Nutrients.Metric.ENERGY) continue;
             var total = totals.get(metric);
-            caption(box,total.label(metric,goal),15,color(R.color.ink)).setPadding(0,dp(9),0,dp(5));
+            var row = line(box);
+            row.setPadding(0,dp(4),0,dp(4));
+            var name = caption(row,metric.title,15,color(R.color.ink));
+            name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            String label = total.label(metric,goal).substring(metric.title.length()).trim();
+            var value = caption(row,label,13,color(R.color.muted));
+            value.setGravity(android.view.Gravity.END);
+            flex(value);
             BigDecimal target = metric.target(goal);
             if (target!=null && total.known()>0) {
                 var track = new com.google.android.material.progressindicator.LinearProgressIndicator(requireContext());
                 track.setTrackThickness(dp(6));
                 track.setTrackCornerRadius(dp(3));
                 track.setTrackColor(color(R.color.edge));
-                track.setIndicatorColor(color(metric == Nutrients.Metric.PROTEIN ? R.color.pine :
-                        metric == Nutrients.Metric.CARBS ? R.color.pink_text : R.color.muted));
+                track.setIndicatorColor(metric == Nutrients.Metric.PROTEIN ? 0xff5886eb :
+                        metric == Nutrients.Metric.CARBS ? 0xffdd86b1 : 0xffe9b457);
                 track.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 track.setMax(1000);
                 track.setProgressCompat(total.progress(target),false);
