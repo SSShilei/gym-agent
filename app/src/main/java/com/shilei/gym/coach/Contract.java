@@ -102,7 +102,7 @@ final class Contract implements Tools {
         define(tools, "validate_plan_draft", "在副本上验证完整计划草案对象 draft 的约束与用时", "draft:object");
         return tools;
     }
-    private static void define(JsonArray tools, String name, String description, String spec) {
+    static void define(JsonArray tools, String name, String description, String spec) {
         JsonObject function = new JsonObject(), parameters = new JsonObject(), properties = new JsonObject();
         JsonArray required = new JsonArray();
         function.addProperty("name", name);

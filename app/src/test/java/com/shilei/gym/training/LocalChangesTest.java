@@ -83,4 +83,22 @@ public class LocalChangesTest {
         assertEquals(2,state.plan(today).entries.size());
         assertEquals(p.after(),estimateSeconds(state,state.plan(today)));
     }
+
+    @Test public void disabledWarmupsAndVenueRevisionAreHonoredEvenForAnUnboundPlan() {
+        Plan plan = editPlan(state,today);
+        Entry e = entry(state,"bench-press",4,null,10,120);
+        e.warmupEnabled = false;
+        plan.entries.add(e);
+        applyPlan(state,plan);
+        assertEquals(estimateSeconds(state,plan),coachSeconds(state,plan));
+        Venue venue = new Venue();
+        venue.active = true;
+        state.venues.add(venue);
+        var p = preview(state,today,6,NOW);
+        assertEquals(1,p.changes().size());
+        venue.revision++;
+        assertThrows(IllegalArgumentException.class,() -> decide(state,p,Set.of(e.id),false,"old",NOW));
+        assertNull(state.local(KIND,"old"));
+        assertEquals(4,state.plan(today).entries.get(0).sets.size());
+    }
 }

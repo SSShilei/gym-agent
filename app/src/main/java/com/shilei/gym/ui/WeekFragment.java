@@ -156,6 +156,15 @@ public final class WeekFragment extends TrainingPage {
                 (sunday.getMonth()==monday.getMonth()?"":sunday.getMonthValue()+" 月 ")+sunday.getDayOfMonth()+" 日";
         card(box -> WeekStrip.bind(box,data,key,range,() -> chooseWeek(selected),
                 () -> Hub.coach(this,"week",key,null),date -> select(LocalDate.parse(date))));
+        for(var review:com.shilei.gym.training.CoachFollow.reviewsFor(data,selected.minusWeeks(1).toString(),java.time.Clock.systemDefaultZone())) {
+            if(!review.ready() || !key.equals(review.nextDay()))continue;
+            card(box->{
+                label(box,"上次调整复查",16,true);
+                label(box,review.summary(),14,false);
+                button(box,"查看跟进",false,()->Hub.coach(this,"assist",key,null));
+            });
+            break;
+        }
         if (details!=null) {
             var item=com.shilei.gym.databinding.TrainingCardBinding.inflate(getLayoutInflater(),details,false);
             details.addView(item.getRoot());
@@ -196,6 +205,8 @@ public final class WeekFragment extends TrainingPage {
                 ((LinearLayout.LayoutParams)adjust.getLayoutParams()).setMarginStart(dp(10));
             }
             PlanFillUi.undo(this,box,key);
+            if (plan!=null && !Planning.locked(data,key))
+                button(box,"训练协助 · 调整与复查",false,()->Hub.coach(this,"assist",key,null));
         });
         if (page.actions.getChildCount()>0) {
             var start=(android.widget.TextView)page.actions.getChildAt(0);

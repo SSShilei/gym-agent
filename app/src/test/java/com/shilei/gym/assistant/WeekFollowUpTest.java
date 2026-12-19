@@ -5,9 +5,13 @@ import static com.shilei.gym.assistant.WeekFollowUp.*;
 import static com.shilei.gym.assistant.WeekFollowUp.Kind.*;
 import static org.junit.Assert.*;
 import com.shilei.gym.agent.WeekSurvey;
+import com.shilei.gym.agent.AssistDecision;
 import com.shilei.gym.agent.WeekSurvey.Answer;
 import com.shilei.gym.assistant.WeekPlanner.Draft;
 import com.shilei.gym.data.State;
+import com.shilei.gym.training.CoachFollow;
+import com.shilei.gym.training.LocalChanges;
+import com.shilei.gym.training.Training;
 import java.time.*;
 import java.util.*;
 import org.junit.Test;
@@ -120,6 +124,83 @@ public class WeekFollowUpTest {
                 List.of(),List.of(d),0,0);
     }
 
+    @Test public void freshFocusAndRemovedEntriesInvalidateOldAgentReferences() {
+        var p=planner(false);
+        Draft d=draft(p);
+        var v=session(p,d,1);
+        WeekTopic topic=new WeekTopic();
+        topic.bind(v);
+        String second=d.plans[2].entries.get(1).id;
+        topic.focus(2,second);
+        long revision=topic.focusVersion;
+        topic.focus(4,null);
+        topic.focus(2,second);
+        assertNotEquals(revision,topic.focusVersion);
+        Draft child=WeekPlanner.derive(d);
+        child.plans[2].entries.remove(1);
+        topic.saving(child,2);
+        topic.bind(session(p,child,2));
+        assertEquals(2,topic.day);
+        assertNull(topic.entryId);
+        assertFalse(topic.pending());
+        topic.stage(child,time(p,child,2,30),2,null);
+        assertTrue(topic.pending());
+        topic.question="先调整哪一天？";
+        assertThrows(IllegalArgumentException.class,()->topic.confirmation(session(p,child,2),p));
+    }
+
+    @Test public void completeWeekConditionsStopBeforeExistingPlanApproval() {
+        var monday=LocalDate.parse("2026-12-28");
+        var full=new AssistDecision(AssistDecision.Kind.WEEK,"增肌","","2","",35,List.of(),List.of("3","5"));
+        var form=new WeekSurvey(List.of());
+        for(var a:WeekSeed.answers(state,full,monday))form.submit(a,monday,Set.of(2),1);
+        assertEquals(EXISTING,form.next(true));
+        assertNull(form.get(EXISTING));
+        assertEquals(Set.of(2,4),form.get(AVAILABILITY).days);
+        assertEquals("35",form.value(DURATION));
+        assertTrue(state.plans.isEmpty());
+        assertThrows(IllegalArgumentException.class,()->WeekSeed.answers(state,full,monday.plusDays(1)));
+        var broken=new AssistDecision(AssistDecision.Kind.WEEK,"增肌","","3","",35,List.of(),List.of("3","5"));
+        assertThrows(IllegalArgumentException.class,()->WeekSeed.answers(state,broken,monday));
+    }
+
+    @Test public void acceptedAgentPreviewRetainsOnlyTheReviewedManualDraftFocus() {
+        var p=planner(false);
+        Draft d=draft(p);
+        WeekTopic topic=new WeekTopic();
+        var v=session(p,d,1);
+        topic.bind(v);
+        String second=d.plans[2].entries.get(1).id;
+        Draft proposed=time(p,d,2,30);
+        proposed.consent=12;
+        topic.stage(d,proposed,2,second);
+        topic.assistanceGrant=12;
+        Draft accepted=topic.confirmation(v,p);
+        topic.saving(accepted,2);
+        topic.bind(session(p,accepted,2));
+        assertEquals(second,topic.entryId);
+        assertFalse(topic.pending());
+        accepted.consent++;
+        topic.bind(session(p,accepted,3));
+        assertNull(topic.entryId);
+    }
+
+    @Test public void partialWeekConditionsStayOnOriginalWeekAndGrant() {
+        var monday=LocalDate.parse("2026-12-28");
+        var seed=new AssistDecision(AssistDecision.Kind.WEEK,"","","2","",35,List.of(),List.of("3","5"));
+        var form=new WeekSurvey(List.of());
+        for(var a:WeekSeed.answers(state,seed,monday))form.submit(a,monday,Set.of(),1);
+        assertEquals(GOAL,form.next(false));
+        var v=new WeekSessions.View("data","session",1,new WeekSessions.Header(),form,null,List.of(),List.of(),0,0);
+        var hints=new WeekSeed.Hints("data","session",5,monday.toString(),seed.value(),seed.keep(),seed.minutes());
+        assertTrue(hints.matches(v,5));
+        assertFalse(hints.matches(v,6));
+        form.submit(new Answer(WEEK,monday.plusWeeks(1).toString()),monday,Set.of(),2);
+        assertFalse(hints.matches(v,5));
+        form.submit(new Answer(WEEK,monday.toString()),monday,Set.of(),3);
+        assertFalse(hints.matches(v,5));
+    }
+
     @Test public void batchCreatesOneChildAndCannotBeReplayedAfterChanges() {
         WeekPlanner p = planner(false);
         Draft d = draft(p);
@@ -167,6 +248,43 @@ public class WeekFollowUpTest {
             assertEquals(original.sets.get(0).id,edited.sets.get(0).id);
         }
         assertEquals(3,result.plans[4].entries.get(0).sets.size());
+    }
+
+    @Test public void dailyAndWeekUseTheSamePrioritiesAndProtectExplicitEdits() {
+        var p = planner(false);
+        Draft d = draft(p);
+        for (int i=0; i<2; i++) d.plans[2].entries.add(p.entry(2,"push-up",3,8,10,60,null));
+        var original = Training.applyPlan(state,d.plans[2]);
+        var daily = CoachFollow.preview(state,original.day,12,List.of(),List.of(),clock);
+        var weekly = time(p,d,2,12);
+        for (int i=0; i<4; i++) {
+            int count = weekly.plans[2].entries.get(i).sets.size();
+            assertEquals(count,daily.plan().entries.get(i).sets.size());
+            if (i<2) assertEquals(3,count);
+        }
+        assertEquals(3,time(p,d,2,12,Set.of(original.entries.get(3).id))
+                .plans[2].entries.get(3).sets.size());
+        assertThrows(IllegalArgumentException.class,()->time(p,d,2,12,Set.of("missing")));
+        assertThrows(IllegalArgumentException.class,()->time(p,d,2,10));
+    }
+
+    @Test public void reserveUnknownWeightWarmupsForDailyAndWeeklyWithoutAddingRealRows() {
+        var p = planner(false);
+        Draft d = draft(p);
+        d.plans[2].entries.add(p.entry(2,"dumbbell-curl",4,8,12,60,null));
+        var original = Training.applyPlan(state,d.plans[2]);
+        int limit = (Training.estimateSeconds(state,original)+59)/60;
+        assertTrue(p.seconds(d,2)>limit*60);
+        assertEquals(p.seconds(d,2),LocalChanges.coachSeconds(state,original));
+        var daily = CoachFollow.preview(state,original.day,limit,List.of(),List.of(),clock);
+        var offline = LocalChanges.preview(state,original.day,limit,clock);
+        var weekly = time(p,d,2,limit);
+        assertEquals(offline.after(),p.seconds(weekly,2));
+        assertEquals(p.seconds(weekly,2),LocalChanges.coachSeconds(state,daily.plan()));
+        assertTrue(p.seconds(weekly,2)<=limit*60);
+        assertEquals(4,original.entries.get(2).sets.size());
+        assertTrue(daily.plan().entries.get(2).sets.size()<4);
+        assertTrue(daily.plan().entries.get(2).sets.stream().noneMatch(r -> r.warmup || r.grams != null));
     }
 
     @Test public void discussionDoesNotSurviveDatasetChangesArchiveAndAuthorizationChanges() {

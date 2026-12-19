@@ -175,6 +175,127 @@ public final class WeekFragment extends ToolsFragment {
         return true;
     }
 
+    boolean canAssist(){
+        return session!=null && !session.header().archived && session.draft()!=null
+                && !session.draft().applied && "待确认".equals(session.header().status) && !busy();
+    }
+    private String assistKey(){
+        topic.require(session);
+        var p=planner();
+        editable(p,session.draft());
+        Draft d=topic.current(session.draft());
+        p.current(d);
+        check(d.consent==0 || vm.vault.enabled() && d.consent==vm.vault.version(),"本次授权已撤销");
+        return session.id()+"/"+session.revision()+"/"+d.id+"/"+d.preview+"/"+topic.day+"/"
+                +topic.entryId+"/"+topic.choices+"/"+topic.focusVersion;
+    }
+    boolean matchesAssist(String key){
+        if(key==null || !canAssist())return false;
+        try { return key.equals(assistKey()); }
+        catch(IllegalArgumentException | IllegalStateException stale){ return false; }
+    }
+    void offerAssist(String text,AssistViewModel model,Consumer<AssistViewModel.Send> send){
+        var p=planner();
+        Draft d=topic.current(session.draft());
+        String key=assistKey();
+        int day=topic.day;
+        var available=new ArrayList<Integer>();
+        for(int i:d.selected)if(d.plans[i]!=null && !p.linked(i)
+                && p.survey.get(AVAILABILITY).days.contains(i))available.add(i);
+        check(!available.isEmpty(),"没有可编辑的训练日，请先核对本周安排");
+        if(!available.contains(day) || topic.closed){
+            if(available.size()==1 && day<0 && !topic.closed){
+                topic.focus(available.get(0),null);
+                offerAssist(text,model,send);
+                return;
+            }
+            var menu=new CoachMenu(requireContext(),"选择本轮可调整的日期");
+            for(int i:available)
+                menu.option(DAYS[i]+" · "+d.plans[i].day,()->safely(()->{
+                    check(matchesAssist(key),"草案已更新，请重新选择");
+                    topic.focus(i,null);
+                    offerAssist(text,model,send);
+                }));
+            if(sheet!=null)sheet.dismiss();
+            sheet=menu;
+            menu.show();
+            return;
+        }
+        Plan plan=d.plans[day];
+        List<Exercise> choices=new ArrayList<>();
+        if(topic.choices!=null)for(String id:topic.choices.ids())choices.add(State.require(p.choices(d,day),id));
+        model.open(plan.day);
+        var protocol=new com.shilei.gym.coach.AssistProtocol(seen,plan.day,plan,topic.entryId,choices,text,"",false);
+        send.accept(new AssistViewModel.Send(model.session,model.session.revision,com.shilei.gym.data.Models.id(),
+                text,new com.shilei.gym.security.Vault(requireContext()).model(),false,protocol,key));
+    }
+    void receiveAssist(AssistViewModel.Result result){
+        check(matchesAssist(result.send().weekKey()),"讨论目标已变化，请重新选择");
+        long grant=result.send().session().scope.grant();
+        check(vm.vault.enabled() && grant>0 && grant==vm.vault.version(),"本次授权已撤销");
+        var decision=result.decision();
+        var protocol=result.send().protocol();
+        var p=planner();
+        Draft base=session.draft(), current=topic.current(base);
+        int day=topic.day;
+        editable(p,base);
+        switch(decision.kind()){
+            case SELECT -> {
+                if(topic.choices==null)topic.focus(day,protocol.entryId(decision.ref()));
+                else {
+                    var c=topic.choices;
+                    int choice=c.ids().indexOf(protocol.choiceId(decision.ref()))+1;
+                    Draft next=WeekFollowUp.pick(p,current,c,choice);
+                    next.consent=grant;
+                    topic.stage(base,next,day,c.entryId());
+                }
+            }
+            case EDIT, SHORTEN -> {
+                Draft next=current;
+                Set<String> keep=new HashSet<>();
+                for(String ref:decision.keep())keep.add(protocol.entryId(ref));
+                if(decision.minutes()>0 && keep.isEmpty() && next.plans[day].entries.size()>2){
+                    keep.add(next.plans[day].entries.get(0).id);
+                    keep.add(next.plans[day].entries.get(1).id);
+                }
+                for(var edit:decision.edits()){
+                    String id=protocol.entryId(edit.ref());
+                    keep.add(id);
+                    var action=new WeekDraftEdit(p,next,day).new Action(id,null);
+                    var old=action.original;
+                    check(edit.reps()==null || !action.entry.timed,"计时动作不能改次数");
+                    next=action.update(new Target(edit.sets()==null?old.sets():edit.sets(),old.grams(),
+                            edit.reps()==null?old.min():edit.reps(),edit.reps()==null?old.max():edit.reps(),
+                            edit.rest()==null?old.rest():edit.rest()));
+                }
+                if(decision.minutes()>0)next=WeekFollowUp.time(p,next,day,decision.minutes(),keep);
+                p.validate(next);
+                next.parentId=current.id;
+                next.consent=grant;
+                String focus=decision.edits().size()==1 ? protocol.entryId(decision.edits().get(0).ref())
+                        :decision.edits().isEmpty()?topic.entryId:null;
+                topic.stage(base,next,day,focus);
+            }
+            case PREVIOUS -> {
+                Draft previous=topic.parent(session);
+                new WeekDraftEdit(p,previous,day);
+                Draft next=WeekPlanner.derive(current);
+                next.plans[day]=WeekPlanner.derive(previous).plans[day];
+                if(previous.minutes.containsKey(day))next.minutes.put(day,previous.minutes.get(day));
+                else next.minutes.remove(day);
+                p.validate(next);
+                next.consent=grant;
+                topic.stage(base,next,day,null);
+            }
+            case CONVERT -> topic.answer=AssistSession.convert(decision.value(),decision.unit());
+            case ANSWER,QUESTION,INFEASIBLE -> topic.answer=decision.text();
+            default -> throw new IllegalArgumentException("请先退出当前周草案，再开启新的任务");
+        }
+        topic.assistanceGrant=grant;
+        expanded=false;
+        render();
+    }
+
     boolean adjust(String instruction) {
         if (session==null || session.header().archived) return false;
         if (session.draft()==null)return replyToQuestion(instruction);
@@ -350,7 +471,15 @@ public final class WeekFragment extends ToolsFragment {
         if(topic.closed || topicBar==null)return;
         topicBar.removeAllViews();
         topicBar.setVisibility(View.VISIBLE);
-        var label=ViewStyles.text(requireContext(),"正在讨论 · "+(topic.day<0?"七日计划":DAYS[topic.day]+"训练")
+        String target=topic.day<0?"七日计划":DAYS[topic.day]+"训练";
+        if(topic.entryId!=null && topic.day>=0){
+            var plan=topic.current(d).plans[topic.day];
+            if(plan!=null)for(int i=0;i<plan.entries.size();i++){
+                Entry entry=plan.entries.get(i);
+                if(entry.id.equals(topic.entryId))target=DAYS[topic.day]+"第 "+(i+1)+" 项 · "+entry.name;
+            }
+        }
+        var label=ViewStyles.text(requireContext(),"正在讨论 · "+target
                 +" · 第 "+d.preview+" 版",13,true,requireContext().getColor(R.color.v22_active));
         label.setMinHeight(dp(48));
         label.setOnClickListener(v->card.requestRectangleOnScreen(new android.graphics.Rect(0,0,card.getWidth(),dp(80)),true));
@@ -407,12 +536,15 @@ public final class WeekFragment extends ToolsFragment {
                     editable(p,d);
                     check(topic.proposed==shown,"请重新核对草案");
                     Draft next=topic.confirmation(session,p);
+                    check(next.consent==0 || vm.vault.enabled() && vm.vault.version()==next.consent,"本次授权已撤销");
                     topic.saving(next,topic.day);
                     String changed=names(topic.touched);
                     expanded=false;
                     vm.save(session,p,next,"已更新草案 · "+changed+" · 仅本周生效，尚未写入正式计划。");
                 }));
             }
+        }
+        if(topic.pending()){
             button("取消本次修改",false,()->{
                 topic.clear();
                 topic.bind(session);
@@ -482,6 +614,12 @@ public final class WeekFragment extends ToolsFragment {
                 Hub.coach(this,id==null && day==null?"history":"week",day,id,null,draft);
             });
             return;
+        }
+        if(topic!=null && topic.assistanceGrant!=0 &&
+                (!vm.vault.enabled() || topic.assistanceGrant!=vm.vault.version())){
+            topic.clear();
+            topic.bind(session);
+            if(session!=null)render();
         }
         if (session != null && !screen.busy() && (sheet == null || !sheet.isShowing())) vm.open(session.id());
     }
@@ -619,7 +757,7 @@ public final class WeekFragment extends ToolsFragment {
                 WeekPlanner p=planner();
                 p.current(d);
                 weekCard(chat,d,p);
-                if(expanded) openPanel("核对导入范围",false,()->preview(d));
+                if(expanded && !topic.pending()) openPanel("核对导入范围",false,()->preview(d));
             } catch(IllegalArgumentException | IllegalStateException error) {
                 info("日期、来源或约束已变化，旧草案只能查看。");
                 button("返回核对",true,()->vm.review(session));
@@ -665,7 +803,7 @@ public final class WeekFragment extends ToolsFragment {
         chat.dates(card,monday,names,i->openPanel(DAYS[i]+" · "+monday.plusDays(i),false,()->{
             if(!draft.selected.contains(i))text("保留原安排");
             else text(describe(draft.plans[i]));
-            if(planner!=null && !draft.applied && topic.proposed==null && draft.selected.contains(i) && !planner.linked(i)
+            if(planner!=null && !draft.applied && !topic.pending() && draft.selected.contains(i) && !planner.linked(i)
                     && session.survey().get(AVAILABILITY).days.contains(i)) {
                 topic.focus(i,null);
                 discussionBar(draft,card);
@@ -691,7 +829,7 @@ public final class WeekFragment extends ToolsFragment {
             catch(IllegalArgumentException | IllegalStateException invalid) {fast=false;}
         }
         chat.detail(card,exercises+" 项动作 · 约 "+minutes+" 分钟 · 目标 "+draft.target+" 天");
-        if(topic.proposed!=null) {
+        if(topic.pending()) {
             chat.detail(card,"当前有待核对的修改，更新或取消后可导入。");
             discussion(planner,draft,card);
             return;
@@ -699,7 +837,8 @@ public final class WeekFragment extends ToolsFragment {
         if(fast) {
             chat.actions(card,"查看全部",details,"一键导入 "+count+" 天",true,()->safely(()->{
                 check(shown==session && planner.state==seen,"请重新核对草案");
-                planner.current(draft);
+                check(!topic.pending(),"请先核对或取消本次修改");
+                editable(planner,draft);
                 planner.validate(draft);
                 vm.confirm(shown);
             }));
@@ -891,6 +1030,7 @@ public final class WeekFragment extends ToolsFragment {
         hint.setTextSize(13);
         hint.setTextColor(requireContext().getColor(R.color.muted));
         Answer old = session.survey().get(key);
+        var defaults=new ViewModelProvider(host()).get(ChatViewModel.class).hints(session);
         if (old != null) info("原答案  " + summary(old));
         if (key == GOAL || key == EQUIPMENT || key == EXCLUSIONS) preferences(key);
         switch (key) {
@@ -910,14 +1050,17 @@ public final class WeekFragment extends ToolsFragment {
                 });
             }
             case AVAILABILITY -> {
-                String targetDays=old!=null?old.value:suggestedDays==null?"4":suggestedDays;
+                String targetDays=old!=null?old.value:suggestedDays!=null?suggestedDays:
+                        defaults!=null && !defaults.target().isEmpty()?defaults.target():"4";
                 EditText target = field("目标天数 · 1–7", targetDays, InputType.TYPE_CLASS_NUMBER);
                 text("已练和保留的训练日都算在目标天数里。");
                 List<CheckBox> days = new ArrayList<>(), must = new ArrayList<>();
                 for (int i = 0; i < 7; i++) {
                     boolean locked = WeekPlanner.locked(seen, session.survey().date(i).toString(), LocalDate.now());
                     LinearLayout row = add(new LinearLayout(requireContext()));
-                    CheckBox day = checkbox(day(i) + (locked ? " 已锁定" : ""), !locked && (old == null || old.days.contains(i)));
+                    boolean selected=old!=null ? old.days.contains(i) : defaults==null || defaults.days().isEmpty()
+                            || defaults.days().contains(String.valueOf(i+1));
+                    CheckBox day = checkbox(day(i) + (locked ? " 已锁定" : ""), !locked && selected);
                     CheckBox required = checkbox("必练", !locked && old != null && old.required.contains(i));
                     day.setEnabled(!locked);
                     required.setEnabled(!locked);
@@ -936,7 +1079,9 @@ public final class WeekFragment extends ToolsFragment {
                 });
             }
             case DURATION -> {
-                EditText minutes = field("分钟 · 1–300", old == null ? "45" : old.value, InputType.TYPE_CLASS_NUMBER);
+                String duration=old!=null?old.value:defaults!=null && defaults.minutes()>0
+                        ? String.valueOf(defaults.minutes()):"45";
+                EditText minutes = field("分钟 · 1–300", duration, InputType.TYPE_CLASS_NUMBER);
                 for (int n : new int[] {30, 45, 60, 90})
                     button(n + " 分钟", false, () -> minutes.setText(String.valueOf(n)));
                 text("每天的时间可留空。如已设置长期上限，按更短的时间排课。");
@@ -1386,6 +1531,8 @@ public final class WeekFragment extends ToolsFragment {
         WeekSessions.View shown=session;
         MaterialButton apply=button(action,true,() -> safely(() -> {
             check(shown==session && p.state==seen && approvals.containsAll(removalApprovals.keySet()),"请重新核对待移除训练");
+            check(!topic.pending(),"请先核对或取消本次修改");
+            editable(p,draft);
             p.validate(draft);
             vm.confirm(shown);
         }));

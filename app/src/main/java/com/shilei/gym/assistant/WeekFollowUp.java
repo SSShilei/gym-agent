@@ -5,7 +5,7 @@ import static com.shilei.gym.assistant.WeekFollowUp.Kind.*;
 import static com.shilei.gym.data.Models.*;
 import com.shilei.gym.assistant.WeekPlanner.Draft;
 import com.shilei.gym.data.State;
-import com.shilei.gym.training.PlanFill;
+import com.shilei.gym.training.LocalChanges;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -101,46 +101,17 @@ final class WeekFollowUp {
     }
 
     static Draft time(WeekPlanner p, Draft d, int day, int minutes) {
+        return time(p,d,day,minutes,Collections.emptySet());
+    }
+
+    static Draft time(WeekPlanner p, Draft d, int day, int minutes, Set<String> protectedIds) {
         new WeekDraftEdit(p,d,day);
         check(d.plans[day] != null, "当天为休息日，请选择训练日");
         check(minutes > 0 && minutes <= 300, "请填写 1 至 300 分钟");
         Draft next = WeekPlanner.derive(d);
         next.minutes.put(day,Math.min(p.limits[day],minutes));
         int limit = p.limit(next,day)*60;
-        if (p.seconds(next,day) > limit) {
-            // Remove tail work sets in rounds, keeping the order, one work set and all special groups.
-            // A binary search bounds full duration estimates even on a large plan.
-            List<List<String>> rounds = new ArrayList<>();
-            var entries = next.plans[day].entries;
-            for (int i=entries.size()-1;i>=0;i--) {
-                Entry e = entries.get(i);
-                if (e.supersetId!=null || e.sets.stream().anyMatch(row -> row.dropId!=null)) continue;
-                int count=PlanFill.groupCount(e), round=0;
-                for (int j=e.sets.size()-1;j>=0 && round<count-1;j--) {
-                    SetRow row=e.sets.get(j);
-                    if (!PlanFill.ordinary(row)) break;
-                    if (rounds.size()<=round)rounds.add(new ArrayList<>());
-                    rounds.get(round++).add(row.id);
-                }
-            }
-            List<String> ids = new ArrayList<>();
-            rounds.forEach(ids::addAll);
-            int lo=1, hi=ids.size();
-            Draft best=null;
-            while(lo<=hi) {
-                int mid=(lo+hi)/2;
-                Set<String> remove=new HashSet<>(ids.subList(0,mid));
-                Draft test=WeekPlanner.derive(d);
-                test.minutes.put(day,next.minutes.get(day));
-                for(Entry e:test.plans[day].entries)e.sets.removeIf(row -> remove.contains(row.id));
-                if(p.seconds(test,day)<=limit) {
-                    best=test;
-                    hi=mid-1;
-                } else lo=mid+1;
-            }
-            check(best!=null,"保留每项至少一组仍超时，请调整时长或动作");
-            next=best;
-        }
+        LocalChanges.shorten(next.plans[day],limit,protectedIds,candidate -> p.seconds(candidate,day));
         p.validate(next);
         return next;
     }

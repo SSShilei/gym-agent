@@ -133,7 +133,10 @@ public final class WeekViewModel extends AndroidViewModel {
     void save(View v, WeekPlanner planner, Draft d, String reason) {
         submit(v, () -> {
             planner.current(d);
-            return sessions.preview(v, d, reason, null, () -> matches(planner.state));
+            return sessions.preview(v, d, reason, null, () -> {
+                planner.current(d);
+                return matches(planner.state) && repository.current(planner.state);
+            });
         }, false);
     }
     void confirm(View v) {

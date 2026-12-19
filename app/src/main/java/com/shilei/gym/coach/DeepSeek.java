@@ -22,7 +22,8 @@ final class DeepSeek implements Model {
             + "只根据证据回答，不诊断、不提供治疗、不自动加量。";
     private static final String CHAT = "用中文简明回答最后一条用户消息。前面的问答是同一会话的近期摘录，可能不完整。"
             + "优先使用用户最新明确说明的条件。可给出通用动作指导，缺少关键条件时先问一个问题。"
-            + "未读取任何本地训练或身体数据，不得声称已查询、排课、保存或修改。涉及受伤时建议暂停并咨询专业人士。";
+            + "未读取任何本地训练或身体数据，不得声称已查询、排课、保存或修改。涉及受伤时建议暂停并咨询专业人士。"
+            + "仅当明确要求公斤与磅换算时，只返回原数值和输入单位的JSON，如{\"kind\":\"CONVERT\",\"value\":\"135\",\"unit\":\"lb\"}，单位kg或lb。其余照常用纯文本回答。";
     private static final String PLAN = """
             只返回一个 JSON 对象，不要代码块。字段 schemaVersion=1，kind 为 draft/question/infeasible。
             缺条件时仅附 question 字符串，冲突时仅附 reason。计划附 reason 及输入指定的 mode。
@@ -38,6 +39,7 @@ final class DeepSeek implements Model {
             """;
     private final String key, model;
     private final Contract contract;
+    private final AssistProtocol assist;
     private final EventSource.Factory events;
     private final JsonObject week;
     private static final String WEEK = """
@@ -60,13 +62,26 @@ final class DeepSeek implements Model {
         this.key = key;
         this.model = model;
         this.contract = contract;
+        assist = null;
         this.week = null;
+    }
+    DeepSeek(String key, String model, AssistProtocol assist) {
+        this(key, model, assist, EventSources.createFactory(HTTP));
+    }
+    DeepSeek(String key, String model, AssistProtocol assist, EventSource.Factory events) {
+        this.events = events;
+        this.key = key;
+        this.model = model;
+        this.assist = assist;
+        contract = null;
+        week = null;
     }
     DeepSeek(String key, String model, JsonObject week) {
         this.key = key;
         this.model = model;
         this.events = EventSources.createFactory(HTTP);
         this.week = week.deepCopy();
+        assist = null;
         contract = null;
     }
     @Override public void cancel() {
@@ -81,6 +96,9 @@ final class DeepSeek implements Model {
         return item;
     }
     String body(Request request) {
+        // A week questionnaire is a separate single request, never a continuation of an
+        // analysis. The chat branch below already omits all runner exchanges and summaries.
+        if (week != null) check(!request.tools() && request.summaries().isEmpty() && request.history().isEmpty());
         JsonObject root = new JsonObject(), thinking = new JsonObject(), stream = new JsonObject();
         root.addProperty("model", model);
         root.addProperty("stream", true);
@@ -102,11 +120,16 @@ final class DeepSeek implements Model {
             root.add("messages", messages);
             return GSON.toJson(root);
         }
-        messages.add(message("system", SYSTEM + (week != null ? WEEK :
-                contract.review() ? "只读分析给定的训练实绩或本地建议。仅解释给定候选与进阶原因，不自行产生新动作或目标。用中文直接输出正文。" : PLAN)));
-        JsonObject context = week != null ? week : contract.context();
-        if (!request.summaries().isEmpty()) context.add("verified", GSON.toJsonTree(request.summaries()));
-        messages.add(message("user", GSON.toJson(context)));
+        if (assist != null) {
+            messages.add(message("system", SYSTEM + assist.instructions()));
+            messages.add(message("user", assist.context(request)));
+        } else {
+            messages.add(message("system", SYSTEM + (week != null ? WEEK :
+                    contract.review() ? "只读分析给定的训练实绩或本地建议。仅解释给定候选与进阶原因，不自行产生新动作或目标。用中文直接输出正文。" : PLAN)));
+            JsonObject context = week != null ? week.deepCopy() : contract.context();
+            if (!request.summaries().isEmpty()) context.add("verified", GSON.toJsonTree(request.summaries()));
+            messages.add(message("user", GSON.toJson(context)));
+        }
         for (Exchange exchange : request.history()) {
             JsonObject assistant = message("assistant", "");
             JsonArray calls = new JsonArray();
@@ -129,7 +152,7 @@ final class DeepSeek implements Model {
         }
         if (request.correction()) messages.add(message("user", "上次返回不合规，请按原始约束和协议修正一次。"));
         root.add("messages", messages);
-        if (request.tools()) root.add("tools", contract.definitions());
+        if (request.tools()) root.add("tools", assist != null ? assist.definitions() : contract.definitions());
         return GSON.toJson(root);
     }
     @Override public int estimate(Request request) {
@@ -150,6 +173,17 @@ final class DeepSeek implements Model {
             @Override public long contentLength() throws IOException { return payload.contentLength(); }
             @Override public boolean isOneShot() { return true; }
             @Override public void writeTo(okio.BufferedSink sink) throws IOException {
+                // DNS, connection setup or dispatcher queues can outlive the authorized turn.
+                // Check again on the writer thread before any protected payload is sent.
+                if (assist != null) {
+                    try {
+                        guard.run();
+                        assist.verifyDispatch();
+                        guard.run();
+                    } catch (RuntimeException revoked) {
+                        throw new IOException("请求授权或来源已失效");
+                    }
+                }
                 if (cancelled) throw new IOException("Cancelled");
                 payload.writeTo(sink);
             }
@@ -187,7 +221,7 @@ final class DeepSeek implements Model {
                 Object item = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (item == null) continue;
                 if (item instanceof RuntimeException failure) throw failure;
-                Reply reply = assembler.append((String)item, week == null && contract.review() ? delta : null);
+                Reply reply = assembler.append((String)item, contract != null && contract.review() ? delta : null);
                 if (reply != null) return reply;
             }
             throw new IllegalStateException("已取消");

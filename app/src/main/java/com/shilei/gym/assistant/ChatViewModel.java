@@ -29,6 +29,11 @@ public final class ChatViewModel extends AndroidViewModel {
     private State source;
     private Bundle pending;
     private volatile int ticket;
+    private volatile WeekSeed.Hints weekHints;
+    WeekSeed.Hints hints(WeekSessions.View session) {
+        var value=weekHints;
+        return value!=null && value.matches(session,grant()) ? value:null;
+    }
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     // In-memory only. A page without a persistent ID owns just its current composer.
     private final Map<String,String> drafts = new HashMap<>();
@@ -123,6 +128,7 @@ public final class ChatViewModel extends AndroidViewModel {
         draftGrant=vault.version();
         if (newScope && previous!=null) {
             ticket++;
+            weekHints=null;
             drafts.clear();
             questions.clear();
             anonymousDraft="";
@@ -159,6 +165,39 @@ public final class ChatViewModel extends AndroidViewModel {
     }
     void request(Bundle args) {
         request(args,null);
+    }
+    void draftAfterSwitch(String text) {
+        if(switching)anonymousDraft=text;
+    }
+
+    /** Explicit action on the model's week card. Only create a local questionnaire, never a plan. */
+    void seedWeek(com.shilei.gym.agent.AssistDecision seed,LocalDate monday) {
+        if(!ownsInput(page.getValue()))return;
+        int expected=ticket+1;
+        ZoneId zone=ZoneId.systemDefault();
+        LocalDate today=LocalDate.now(zone);
+        switching=true;
+        question=command=null;
+        long consent=grant();
+        State bound=source;
+        submit(s -> db.runInTransaction(()->{
+            if(expected!=ticket || consent!=grant() || !repository.current(bound) || consent<=0)
+                throw new IllegalStateException("条件已变化");
+            var answers=WeekSeed.answers(s,seed,monday);
+            var v=weeks.create(s);
+            for (var answer:answers) {
+                String label=answer.key.prompt+" · "+answer.value;
+                if(!answer.days.isEmpty())label+=" · 可用日 "+answer.days.stream()
+                        .map(day->"周"+"一二三四五六日".charAt(day)).collect(java.util.stream.Collectors.joining("、"));
+                if(!answer.items.isEmpty())label+=String.join("、",answer.items);
+                v=weeks.answer(v,s,answer,label);
+            }
+            if(expected!=ticket || consent!=grant() || !zone.equals(ZoneId.systemDefault())
+                    || !today.equals(LocalDate.now(zone)))throw new IllegalStateException("授权或日期已变化");
+            weekHints=new WeekSeed.Hints(s.dataset,v.id(),consent,monday.toString(),
+                    seed.value(),seed.keep(),seed.minutes());
+            return new Page(s.dataset,"week",v.id(),monday.toString(),null,null,List.of(),"");
+        }));
     }
     void request(Bundle args, String original) {
         if (source == null) { pending = new Bundle(args); return; }
@@ -400,7 +439,9 @@ public final class ChatViewModel extends AndroidViewModel {
         if ("recent".equals(kind) || "history".equals(kind)) {
             List<Item> items = rows(s);
             if ("history".equals(kind)) return new Page(s.dataset, "history", null, null, null, null, items, "");
-            if (items.isEmpty()) {
+            if (items.isEmpty() || !items.get(0).pending() &&
+                    (com.shilei.gym.training.CoachFollow.goalDays(s,Clock.systemDefaultZone())>0
+                    || !com.shilei.gym.training.CoachFollow.reviews(s,Clock.systemDefaultZone()).isEmpty())) {
                 CoachTask pending = CoachTask.pending(s, grant());
                 kind = pending == null ? "home" : "today";
             } else {

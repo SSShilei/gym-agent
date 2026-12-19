@@ -36,6 +36,10 @@ public final class AgentRunner<T> {
         /** Validate without reading any protected facts. */
         void validate(Call call);
         Evidence read(Call call);
+        /** Only fixed, non-sensitive references in the current tool scope may cross runs. */
+        default boolean recoveryTag(String summary) { return false; }
+        /** Canonical identity of an already validated query, for cache and progress detection. */
+        default String queryKey(Call call) { return call.name + "\n" + call.arguments; }
     }
     public interface Clock {
         long now();
@@ -59,6 +63,9 @@ public final class AgentRunner<T> {
         public boolean retried, corrected, correctionPending;
         public List<String> summaries = new ArrayList<>();
         public Set<String> usedCallIds = new HashSet<>();
+        // Only a settled training-assist pause grants one continuation in this ViewModel.
+        // Diagnostics, ordinary checkpoints and serialized copies carry no such permission.
+        transient List<?> pausedState;
     }
     private final String taskId;
     private final Limits limits;
@@ -70,6 +77,7 @@ public final class AgentRunner<T> {
     private final Consumer<Event> listener;
     private final Checkpoint state;
     private final boolean resumed;
+    private final boolean structured;
     private final List<Exchange> history = new ArrayList<>();
     private List<String> prefix = Collections.emptyList();
     private final Map<String,Evidence> cache = new HashMap<>();
@@ -81,6 +89,14 @@ public final class AgentRunner<T> {
     public AgentRunner(String taskId, String binding, Limits limits, Model model, Tools tools,
                        Clock clock, Store store, BooleanSupplier valid, Consumer<Event> listener,
                        Checkpoint checkpoint) {
+        this(taskId, binding, limits, model, tools, clock, store, valid, listener, checkpoint, false);
+    }
+
+    /** Structured assistance never emits partial JSON or restores a model/tool transcript. */
+    AgentRunner(String taskId, String binding, Limits limits, Model model, Tools tools,
+                Clock clock, Store store, BooleanSupplier valid, Consumer<Event> listener,
+                Checkpoint checkpoint, boolean structured) {
+        this.structured = structured;
         this.taskId = taskId;
         this.limits = limits;
         this.model = model;
@@ -98,7 +114,8 @@ public final class AgentRunner<T> {
                     || state.requests < state.rounds || state.requests >= limits.requests
                     || state.deadline != state.startedAt + limits.seconds * 1000L
                     || clock.now() < state.startedAt || state.summaries == null
-                    || state.summaries.isEmpty() || state.summaries.size() > state.calls
+                    || (!structured && state.summaries.isEmpty())
+                    || state.summaries.size() > state.calls
                     || state.usedCallIds == null || state.usedCallIds.size() != state.calls
                     || state.unknownUsage < 0 || state.unknownUsage > state.requests
                     || state.promptTokens < 0 || state.completionTokens < 0)
@@ -182,7 +199,8 @@ public final class AgentRunner<T> {
                 try {
                     guard();
                     reply = model.complete(request, this::guard, fragment -> {
-                        if (!cancelled && !finished && streaming == request.attempt) emit("answer.delta", fragment);
+                        if (!structured && !cancelled && !finished && streaming == request.attempt)
+                            emit("answer.delta", fragment);
                     });
                 } catch (TransientFailure failure) {
                     guard();
@@ -210,7 +228,8 @@ public final class AgentRunner<T> {
                         return result;
                     }
                     if (!request.tools) throw new IllegalStateException("已达到工具预算，无法继续查询");
-                    round(reply.calls);
+                    if (structured && reply.content != null && !reply.content.isBlank()) throw new Invalid();
+                    round(freeze(reply.calls));
                     state.correctionPending = false;
                 } catch (Invalid invalid) {
                     if (state.corrected || state.requests >= limits.requests) throw invalid;
@@ -224,6 +243,10 @@ public final class AgentRunner<T> {
             finished = true;
             cache.clear();
             history.clear();
+            if (structured) {
+                state.summaries.clear();
+                prefix = Collections.emptyList();
+            }
             store.save(null);
         }
     }
@@ -231,11 +254,21 @@ public final class AgentRunner<T> {
         if (calls.size() > limits.calls - state.calls)
             throw new IllegalStateException("本轮查询超过剩余额度");
         Set<String> batch = new HashSet<>();
+        List<String> queries = new ArrayList<>(calls.size());
+        boolean newQuery = false;
         for (Call call : calls) {
-            if (call.id == null || !call.id.matches("[A-Za-z0-9_-]{1,128}") || ids.contains(call.id)
-                    || !batch.add(call.id)) throw new Invalid();
+            guard();
+            if (call == null || call.id == null || !call.id.matches("[A-Za-z0-9_-]{1,128}"))
+                throw new Invalid();
+            String key = structured ? AssistCoordinator.token(call.id) : call.id;
+            if (ids.contains(key) || !batch.add(key)) throw new Invalid();
             tools.validate(call);
+            String query = tools.queryKey(call);
+            queries.add(query);
+            if (!cache.containsKey(query)) newQuery = true;
         }
+        if (structured && !newQuery)
+            throw new IllegalStateException("没有新的查询条件，已停止重复查询");
         ids.addAll(batch);
         state.usedCallIds.addAll(batch);
         state.rounds++;
@@ -244,14 +277,15 @@ public final class AgentRunner<T> {
         List<String> results = new ArrayList<>(), summaries = new ArrayList<>();
         for (Call call : calls) {
             emit("tool.started", "限定查询 · " + call.name);
-            String key = call.name + "\n" + call.arguments;
+            String key = queries.get(results.size());
             boolean reuse = cache.containsKey(key);
             guard();
             Evidence evidence = reuse ? cache.get(key) : tools.read(call);
             guard();
             cache.put(key, evidence);
             results.add(evidence.result);
-            summaries.add(evidence.conclusion);
+            if (!structured || evidence.conclusion != null && evidence.conclusion.length() <= 80
+                    && tools.recoveryTag(evidence.conclusion)) summaries.add(evidence.conclusion);
             emit("tool.finished", evidence.description + (reuse ? "（复用）" : ""));
         }
         history.add(new Exchange(freeze(calls), freeze(results)));

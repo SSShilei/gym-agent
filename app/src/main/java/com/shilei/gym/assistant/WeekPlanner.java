@@ -7,6 +7,7 @@ import com.shilei.gym.agent.WeekSurvey;
 import com.shilei.gym.agent.WeekSurvey.Answer;
 import com.shilei.gym.coach.WeekProtocol;
 import com.shilei.gym.data.*;
+import com.shilei.gym.training.LocalChanges;
 import com.shilei.gym.training.Training;
 import java.time.*;
 import java.util.*;
@@ -337,23 +338,11 @@ final class WeekPlanner {
         validate(draft);
     }
     int seconds(Draft d, int index) {
-        Plan p = d.plans[index];
-        if (p == null) return 0;
-        Plan upper = JSON.fromJson(JSON.toJson(p), Plan.class);
-        State context = training(p, index);
-        Profile profile = Training.profile(context);
-        for (Entry e : upper.entries) {
-            SetRow first = null;
-            for (SetRow row : e.sets) if (!row.warmup) {
-                if (row.maxCount != null) row.count = row.maxCount;
-                if (first == null) first = row;
-            }
-            if (first != null && first.grams == null && e.load != Load.BODY && e.load != Load.ASSISTED)
-                for (int pct : profile.warmupPercent)
-                    e.sets.add(0, Training.target(null, Math.min(first.count, e.timed ? 30 : 8),
-                            Math.min(60, first.restSeconds), true));
-        }
-        return Training.estimateSeconds(context, upper);
+        return seconds(d.plans[index], index);
+    }
+
+    int seconds(Plan plan, int index) {
+        return plan == null ? 0 : LocalChanges.coachSeconds(training(plan,index),plan);
     }
 
     void current(Draft draft) {

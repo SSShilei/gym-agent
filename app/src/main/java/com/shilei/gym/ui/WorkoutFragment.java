@@ -322,6 +322,12 @@ public final class WorkoutFragment extends TrainingPage {
                     .findFirst().orElseGet(() -> focused.sets.stream().filter(r -> r.status==Status.PENDING)
                             .findFirst().orElse(null));
             footer(current);
+            for(var review:com.shilei.gym.training.CoachFollow.reviewsFor(data,current.day,java.time.Clock.systemDefaultZone())) {
+                if(!review.ready() && review.day().equals(current.day)){
+                    card(box->label(box,review.summary(),14,false));
+                    break;
+                }
+            }
             if (!inputs.table) {
                 focusPage(current,focused,target);
                 return;

@@ -751,6 +751,9 @@ public class DeviceUiTest {
             View root=window.getDecorView();
             for (int i=0;i<fields.length;i+=2) {
                 var label=locate(root,fields[i]);
+                // Switchable body mass labels include the unit toggle, e.g. "目标体重 kg ⇄".
+                if(label==null && fields[i].endsWith(" kg"))
+                    label=locate(root,a.getString(R.string.weight_switch,fields[i]));
                 if (label==null) return false;
                 ((EditText)root.findViewById(label.getLabelFor())).setText(fields[i+1]);
             }

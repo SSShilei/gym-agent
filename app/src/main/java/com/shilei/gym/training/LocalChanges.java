@@ -17,7 +17,8 @@ public final class LocalChanges {
     public record Change(String entryId, String title, String detail, String reason,
                          String sessionId, long sourceRevision) {}
     public record Preview(String dataset, long version, String today, String zone, String day,
-                          String planId, long revision, int minutes, int before, int after,
+                          String venueId, long venueRevision, String planId, long revision,
+                          int minutes, int before, int after,
                           List<Change> changes, List<String> unchanged) {}
     public record Receipt(String day, long time, boolean declined, List<String> decisions,
                           Map<String,Long> sources) {}
@@ -51,7 +52,7 @@ public final class LocalChanges {
         return String.join("\n",lines);
     }
 
-    private static String warmups(Entry entry) {
+    static String warmups(Entry entry) {
         List<String> values = new ArrayList<>();
         for (SetRow r : entry.sets) if (r.warmup && r.automatic && !r.edited) values.add(value(entry,r));
         return values.isEmpty() ? "无" : String.join("、",values);
@@ -68,36 +69,94 @@ public final class LocalChanges {
         return minutes;
     }
 
-    /** A positive limit trims only ordinary tail rows. Each exercise retains its first work set. */
-    private static int trim(State state, Plan copy, int minutes, List<Change> changes) {
-        int seconds = estimateSeconds(state,copy);
-        for (int i=copy.entries.size()-1; i>=0 && seconds>minutes*60; i--) {
-            Entry e = copy.entries.get(i);
-            if (e.supersetId != null || e.sets.stream().anyMatch(r -> r.dropId != null)) continue;
-            int before = (int)e.sets.stream().filter(r -> !r.warmup).count(), left = before;
-            for (int j=e.sets.size()-1; j>=0 && left>1 && seconds>minutes*60; j--) {
-                if (e.sets.get(j).warmup) continue;
-                e.sets.remove(j);
-                left--;
-                seconds = estimateSeconds(state,copy);
+    /** Use the top of a range and reserve automatic warmups for weight to be filled before
+     * starting, just as for a weekly proposal. The extra rows never reach the actual plan. */
+    public static int coachSeconds(State state, Plan plan) {
+        Plan upper = Training.copy(plan,Plan.class);
+        Profile profile = Training.profile(state);
+        for (Entry e : upper.entries) {
+            SetRow first = null;
+            for (SetRow row : e.sets) if (!row.warmup) {
+                if (row.maxCount != null) row.count = row.maxCount;
+                if (first == null) first = row;
             }
-            if (left < before) changes.add(new Change(e.id, (i+1)+" · "+e.name,
-                    before+" 组 → "+left+" 组","从末尾减少普通工作组，保留热身",null,0));
+            if (!Boolean.FALSE.equals(e.warmupEnabled) && first != null && first.grams == null
+                    && e.load != Load.BODY && e.load != Load.ASSISTED)
+                for (int ignored : profile.warmupPercent)
+                    e.sets.add(0,Training.target(null,Math.min(first.count,e.timed ? 30 : 8),
+                            Math.min(60,first.restSeconds),true));
         }
-        require(seconds <= minutes*60, "保留热身、组合和每个动作首组后仍超时，请手动调整");
+        return estimateSeconds(state,upper);
+    }
+
+    /** Shared by daily plans, week drafts and follow-up previews. Mutates a detached copy only.
+     * Retain one work group per exercise. Remove ordinary tails in rounds, from the end.
+     * The caller supplies a venue-specific estimate, including time reserved for warmups. */
+    public static int shorten(Plan copy, int limitSeconds, Set<String> protectedEntries,
+                              java.util.function.ToIntFunction<Plan> estimate) {
+        for (String id : protectedEntries) State.require(copy.entries,id);
+        int seconds = estimate.applyAsInt(copy);
+        if (seconds <= limitSeconds) return seconds;
+        List<List<String>> rounds = new ArrayList<>();
+        for (int i = copy.entries.size()-1; i >= 0; i--) {
+            Entry entry = copy.entries.get(i);
+            if (protectedEntries.contains(entry.id) || entry.supersetId != null ||
+                    entry.sets.stream().anyMatch(r -> r.dropId != null)) continue;
+            // With no explicit priority keep the first two if there are auxiliary exercises.
+            // One- and two-exercise routines may still be shortened unless explicitly locked.
+            if (protectedEntries.isEmpty() && copy.entries.size() > 2 && i < 2) continue;
+            int groups = PlanFill.groupCount(entry), round = 0;
+            for (int j = entry.sets.size()-1; j >= 0 && round < groups-1; j--) {
+                SetRow row = entry.sets.get(j);
+                if (!PlanFill.ordinary(row)) break;
+                if (rounds.size() <= round) rounds.add(new ArrayList<>());
+                rounds.get(round++).add(row.id);
+            }
+        }
+        List<String> ids = new ArrayList<>();
+        rounds.forEach(ids::addAll);
+        int lo = 1, hi = ids.size();
+        Plan best = null;
+        while (lo <= hi) {
+            int mid = (lo+hi)/2;
+            Set<String> remove = new HashSet<>(ids.subList(0,mid));
+            Plan test = Training.copy(copy, Plan.class);
+            for (Entry e : test.entries) e.sets.removeIf(row -> remove.contains(row.id));
+            int duration = estimate.applyAsInt(test);
+            if (duration <= limitSeconds) {
+                best = test;
+                seconds = duration;
+                hi = mid-1;
+            } else lo = mid+1;
+        }
+        require(best != null, "保留重点、热身、组合和每项首组后仍超时，请调整时长或动作");
+        copy.entries = best.entries;
+        return seconds;
+    }
+
+    private static int trim(State state, Plan copy, int minutes, List<Change> changes) {
+        List<Entry> original = copy.entries;
+        int seconds = shorten(copy,minutes*60,Collections.emptySet(),p -> coachSeconds(state,p));
+        for (int i=0; i<original.size(); i++) {
+            Entry e = original.get(i);
+            int before = PlanFill.groupCount(e), left = PlanFill.groupCount(copy.entries.get(i));
+            if (left < before) changes.add(new Change(e.id, (i+1)+" · "+e.name,
+                    before+" 组 → "+left+" 组","从末尾分轮减少普通工作组，保留热身",null,0));
+        }
         return seconds;
     }
 
     public static Preview preview(State s, String day, int requested, Clock clock) {
         String today = LocalDate.now(clock).toString();
-        require(day != null && day.compareTo(today) >= 0 && !Planning.locked(s,day), "过去或已开练的日期不能自动调整");
+        require(day != null && day.compareTo(today) >= 0 && !s.startedDays.contains(day)
+                && !Planning.locked(s,day), "过去或已开练的日期不能自动调整");
+        require(!Planning.resting(s,day), "这天已安排休息，请核对计划");
         require(requested >= 0 && requested <= 300, "请输入 1 至 300 分钟");
-        require(requested == 0 || day.equals(today), "日期已变化，请重新选择今天");
         require(s.plan(day) != null, "这天还没有计划，请先安排训练");
         Plan copy = editPlan(s,day);
         Venue venue = Equipment.current(s);
         require(copy.venueId == null || venue != null && copy.venueId.equals(venue.id), "请切换到计划指定的场地");
-        int before = estimateSeconds(s,copy), after = before;
+        int before = requested > 0 ? coachSeconds(s,copy) : estimateSeconds(s,copy), after = before;
         List<Change> changes = new ArrayList<>();
         List<String> unchanged = new ArrayList<>();
         if (requested > 0) {
@@ -117,7 +176,8 @@ public final class LocalChanges {
                         evidence.id,evidence.revision));
             }
         }
-        return new Preview(s.dataset,s.version,today,clock.getZone().getId(),day,copy.id,copy.revision,
+        return new Preview(s.dataset,s.version,today,clock.getZone().getId(),day,
+                venue == null ? null : venue.id,venue == null ? 0 : venue.revision,copy.id,copy.revision,
                 requested,before,after,Collections.unmodifiableList(changes),Collections.unmodifiableList(unchanged));
     }
 
@@ -146,7 +206,7 @@ public final class LocalChanges {
         }
         if (!decline) {
             if (seen.minutes > 0) trim(s,copy,seen.minutes,new ArrayList<>());
-            require(estimateSeconds(s,copy) <= limit(s,seen.day,Integer.MAX_VALUE / 60)*60,
+            require(coachSeconds(s,copy) <= limit(s,seen.day,Integer.MAX_VALUE / 60)*60,
                     "已超过当天时长上限，请返回修改");
             applyPlan(s,copy);
         }

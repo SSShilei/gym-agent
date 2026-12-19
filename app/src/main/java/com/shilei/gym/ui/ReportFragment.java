@@ -24,6 +24,14 @@ public final class ReportFragment extends TrainingPage {
                     ReviewCard.displayedMinutes((w.endedAt-w.startedAt)/60000d)+" 分钟"),16,false);
             if(w.note!=null) label(box,w.note,15,false);
         });
+        for(var review:com.shilei.gym.training.CoachFollow.reviewsFor(data,w.day,java.time.Clock.systemDefaultZone())) {
+            if(!w.id.equals(review.sessionId()))continue;
+            card(box->{
+                label(box,"调整复查 · 仅本机",16,true);
+                label(box,review.summary(),14,false);
+                button(box,"查看跟进或反馈",false,()->com.shilei.gym.Hub.coach(this,"assist",review.nextDay(),null));
+            });
+        }
         card(box -> {
             button(box,"查看本次训练",true,() -> go(R.id.workout,w.day,w.id));
             var actions=line(box);

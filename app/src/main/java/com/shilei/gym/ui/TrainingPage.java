@@ -280,7 +280,7 @@ public abstract class TrainingPage extends Fragment {
                 .setItems(names, (d,i) -> perform(choices.get(names[i]))).create()).show();
     }
 
-    protected static String load(Load type) {
+    public static String load(Load type) {
         return switch (type) {
             case TOTAL -> "总重";
             case EACH -> "单手";

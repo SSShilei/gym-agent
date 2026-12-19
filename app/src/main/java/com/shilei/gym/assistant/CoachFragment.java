@@ -36,6 +36,8 @@ import java.util.*;
 
 public final class CoachFragment extends ToolsFragment {
     private CoachViewModel vm;
+    private AssistViewModel assist;
+    private AssistPanel assistance;
     private ChatViewModel chat;
     private ChatViewModel.Page active;
     private TextView live, events;
@@ -62,6 +64,8 @@ public final class CoachFragment extends ToolsFragment {
     @Override public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup parent, Bundle saved) {
         LinearLayout root = (LinearLayout) super.onCreateView(inflater,parent,saved);
         vm = new ViewModelProvider(requireActivity()).get(CoachViewModel.class);
+        assist = new ViewModelProvider(this).get(AssistViewModel.class);
+        assistance = new AssistPanel(this,assist,gym,binding.content,vm.vault);
         chat = new ViewModelProvider(this).get(ChatViewModel.class);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{
                 androidx.core.graphics.ColorUtils.blendARGB(requireContext().getColor(R.color.fog),
@@ -87,7 +91,8 @@ public final class CoachFragment extends ToolsFragment {
         status.setTextSize(11);
         status.setGravity(Gravity.CENTER);
         status.setTextColor(requireContext().getColor(R.color.muted));
-        status.setText(vm.vault.enabled()?"确认后才发送":"本地模式 · 未联网");
+        status.setText(vm.vault.enabled()?"普通问答 · 确认后发送":"本地模式 · 未联网");
+        assistance.status=status;
         center.addView(status);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         header.addView(icon(R.id.coach22_new,R.drawable.coach22_plus,"新建会话",()->go("home")));
@@ -161,12 +166,20 @@ public final class CoachFragment extends ToolsFragment {
         Runnable submit=this::talk;
         input.setOnEditorActionListener((v,id,event) -> {
             if (id != EditorInfo.IME_ACTION_SEND) return false;
-            if (!busy()) submit.run();
+            if ((assist.busy || assist.paused) && !input.getText().toString().isBlank()) {
+                assist.stop();
+                submit.run();
+            } else if (!busy()) submit.run();
             return true;
         });
         composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));
         send = icon(R.id.coach22_send,R.drawable.coach22_send,"发送",()->{
-            if (weeklyBusy && weekly()!=null) weekly().stop();
+            if (assist.busy) assist.stop();
+            else if (assist.paused) {
+                assist.stop();
+                submit.run();
+            }
+            else if (weeklyBusy && weekly()!=null) weekly().stop();
             else if (busy()) vm.cancel();
             else submit.run();
         });
@@ -225,6 +238,7 @@ public final class CoachFragment extends ToolsFragment {
             boolean bindDraft=seen==null || !seen.dataset.equals(s.dataset);
             if (bindDraft) active=null;
             seen = s;
+            assist.attach(s);
             // attach clears the old draft if a backup was restored while the coach tab was detached.
             chat.attach(s);
             vm.attach(s);
@@ -237,10 +251,20 @@ public final class CoachFragment extends ToolsFragment {
                 });
         chat.page.observe(getViewLifecycleOwner(), this::show);
         vm.screen.observe(getViewLifecycleOwner(), this::render);
+        assist.changed.observe(getViewLifecycleOwner(), ignored->{
+            // A grant may be revoked during a request without a lifecycle transition.
+            if(seen!=null && !assist.busy && !chat.ownsInput(active)){
+                chat.attach(seen);
+                vm.attach(seen);
+            }
+            assistance.update();
+        });
+        assist.reviews.observe(getViewLifecycleOwner(), ignored->refreshAssist());
     }
     @Override public void onResume() {
         super.onResume();
         if (seen!=null) {
+            assist.attach(seen);
             chat.attach(seen);
             vm.attach(seen);
         }
@@ -249,13 +273,17 @@ public final class CoachFragment extends ToolsFragment {
         entry(args,null);
     }
     private void entry(Bundle args, String original) {
+        if (assist.busy || assist.paused) assist.stop();
         if (busy()) { toast("先停止当前任务再切换会话"); return; }
+        assist.clear();
         if ("home".equals(args.getString("taskKind"))) CoachMemory.clear(this);
         detachedTopic=false;
         excluded.clear();
         readingY=-1;
         requestedMonday="week".equals(args.getString("taskKind")) && args.getString("sessionId")==null
                 ? args.getString("dayOrMonday",LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(DayOfWeek.MONDAY)).toString()) : null;
+        // select() emits synchronously. Do not rebuild the old day's session before the new route arrives.
+        active=null;
         vm.select(seen,null);
         chat.request(args,original);
         if (input!=null) {
@@ -265,7 +293,7 @@ public final class CoachFragment extends ToolsFragment {
     }
     private void go(String mode) { entry(ChatViewModel.route(mode,null)); }
     private boolean busy() {
-        return weeklyBusy || (vm.screen.getValue()!=null && vm.screen.getValue().busy());
+        return assist.busy || weeklyBusy || (vm.screen.getValue()!=null && vm.screen.getValue().busy());
     }
     private WeekFragment weekly() {
         return (WeekFragment)getChildFragmentManager().findFragmentById(R.id.coach22_week);
@@ -273,7 +301,7 @@ public final class CoachFragment extends ToolsFragment {
     void weekChanged(WeekSessions.View current, boolean busy) {
         if (active == null || !"week".equals(active.mode()) || binding==null) return;
         weeklyBusy=busy;
-        updateSend(busy);
+        updateSend(busy());
         if (current != null) {
             chat.revisitWeek(current.id(),current.header().monday);
             input.setHint(weekHint(current));
@@ -307,6 +335,7 @@ public final class CoachFragment extends ToolsFragment {
         scroll.setVisibility(embedded?View.GONE:View.VISIBLE);
         clearTopic();
         active = page;
+        if(page!=null && page.dataset().equals(seen.dataset)) assistance.bind(page);
         String draft=chat.draft(page);
         input.setEnabled(chat.ownsInput(page));
         if (!draft.contentEquals(input.getText())) {
@@ -342,6 +371,7 @@ public final class CoachFragment extends ToolsFragment {
         render(vm.screen.getValue());
         if (page.mode().equals("duration") && chat.consumePanel(page))
             LocalPanels.duration(this,page.day()==null?today():page.day());
+        assistance.pageShown();
 
     }
     private static String today() { return LocalDate.now().toString(); }
@@ -369,6 +399,12 @@ public final class CoachFragment extends ToolsFragment {
     }
     private void shortcuts() {
         var dialog=sheet("快捷提问");
+        dialog.option("训练协助 · 调整与复查",()->openAssist(null));
+        dialog.option("本周目标与复查",assistance::manage);
+        dialog.option("重量换算 · 本机",assistance::convert);
+        if(vm.vault.enabled() && !typed().isBlank())dialog.option("仅在本机处理输入",()->{
+            if(!busy() && chat.ownsInput(active))localOnly(typed().trim());
+        });
         for(Prompt prompt:Prompt.values())dialog.option(prompt.title,()->choose(prompt,prompt.title));
         dialog.option("手动编辑计划",()->Hub.plan(this,today()));
         dialog.option("对话用量（本机）",()->chat.usage().observe(getViewLifecycleOwner(),summary->{
@@ -388,6 +424,14 @@ public final class CoachFragment extends ToolsFragment {
         }
         ((android.view.inputmethod.InputMethodManager)requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE))
                 .hideSoftInputFromWindow(input.getWindowToken(),0);
+        if(vm.vault.enabled()) {
+            if(assistance.intercept(value))return;
+            ordinary(value);
+            return;
+        }
+        localOnly(value);
+    }
+    private void localOnly(String value) {
         if (active!=null && "week".equals(active.mode()) && weekly()!=null && weekly().adjust(value)) {
             input.setText("");
             return;
@@ -395,13 +439,23 @@ public final class CoachFragment extends ToolsFragment {
         if(CoachMemory.offer(this,gym,seen,chat,active,value,once->{
             if("week".equals(active.mode()) && weekly()!=null) {weekly().temporary(once);return;}
             input.setText(once);
-            if(!busy())send.performClick();
+            if(!busy())localOnly(once);
         })) {input.setText("");return;}
         if(localReply(value)) return;
+        if(vm.vault.enabled()){
+            String local=intent(value,false);
+            if(local==null){toast("未匹配本机操作，请使用控件，输入未发送");return;}
+            Bundle route=ChatViewModel.route(local,null);
+            if("week".equals(local) && currentWeek(value))route.putString("dayOrMonday",today());
+            entry(route,value);
+        }else ordinary(value);
+    }
+
+    void ordinary(String value) {
         var old = active == null ? null : active.card();
         if (old!=null && (!"chat".equals(old.header().taskKind) || old.header().archived
                 || old.header().consent != chat.grant())) old = null;
-        String kind=intent(value,old!=null);
+        String kind=vm.vault.enabled()?null:intent(value,old!=null);
         input.setText("");
         if (kind != null) {
             Bundle args=ChatViewModel.route(kind,null);
@@ -488,6 +542,7 @@ public final class CoachFragment extends ToolsFragment {
         item.setOnClickListener(v->choose(prompt,prompt.title));
     }
     private void welcome() {
+        assistance.home();
         boolean compact=getResources().getConfiguration().screenHeightDp<850;
         binding.content.addView(new Space(requireContext()),-1,dp(5));
         ImageView logo=new ImageView(requireContext());
@@ -710,7 +765,7 @@ public final class CoachFragment extends ToolsFragment {
                     int from=Math.max(0,items.size()-ChatViewModel.WINDOW);
                     for(var turn:items.subList(from,items.size())) {
                         older.message(turn.question(),true);
-                        older.message(turn.answer(),false);
+                        older.message(com.shilei.gym.coach.AssistProtocol.displayReply(turn.answer()),false);
                         loaded[0]++;
                     }
                     chat.visibleTurns=loaded[0];
@@ -727,7 +782,7 @@ public final class CoachFragment extends ToolsFragment {
         }
         for (var turn:card.turns().subList(start,card.turns().size())) {
             feed.message(turn.question(),true);
-            feed.message(turn.answer(),false);
+            feed.message(com.shilei.gym.coach.AssistProtocol.displayReply(turn.answer()),false);
         }
     }
     private void latest() {
@@ -832,7 +887,7 @@ public final class CoachFragment extends ToolsFragment {
         updateSend(busy());
         if (screen!=null && screen.busy() && live!=null) {
             boolean pinned = !scroll.canScrollVertically(1);
-            live.setText(screen.message());
+            live.setText(screen.message().stripLeading().startsWith("{")?"正在核对回复…":screen.message());
             events.setText(screen.events());
             if (pinned) latest();
             return;
@@ -843,6 +898,10 @@ public final class CoachFragment extends ToolsFragment {
         live=events=null;
         binding.content.removeAllViews();
         if (!active.message().isEmpty()) text(active.message());
+        if ("assist".equals(active.mode())) {
+            assistance.render();
+            return;
+        }
         if (screen!=null && screen.busy()) {
             ChatCards feed=new ChatCards(binding.content);
             if ("chat".equals(active.mode())) transcript(feed,active.card());
@@ -1200,7 +1259,35 @@ public final class CoachFragment extends ToolsFragment {
             if (accept) CloudFragment.remember(s, p);
         });
     }
+    void rememberAssist(String day){chat.remember("assist",null,day,null);}
+    void openAssist(String day) {
+        Bundle route=ChatViewModel.route("assist",null);
+        route.putString("dayOrMonday",day);
+        String pending=input.getText().toString();
+        entry(route);
+        chat.draftAfterSwitch(pending);
+    }
+    void refreshAssist() {
+        if(binding==null || active==null || seen==null || !chat.ownsInput(active))return;
+        updateSend(busy());
+        if ("assist".equals(active.mode()) || "home".equals(active.mode()) && !busy())render(vm.screen.getValue());
+    }
+    State snapshot(){ return seen; }
+    ChatViewModel.Page page(){return active;}
+    WeekFragment weekPage(){return weekly();}
+    void composeText(String value){ input.setText(value);input.setSelection(input.length()); }
+    String typed(){return input.getText().toString();}
+    void toWeek(com.shilei.gym.agent.AssistDecision decision,LocalDate monday){
+        assist.clear();
+        chat.seedWeek(decision,monday);
+    }
+    CoachMenu options(String name){ return sheet(name); }
+    void display(MaterialAlertDialogBuilder dialog){showDialog(dialog);}
+    void inform(String text){toast(text);}
+    void scrollResult(){ latest(); }
     @Override public void onDestroyView() {
+        if (!requireActivity().isChangingConfigurations() && (assist.busy || assist.paused)) assist.stop();
+        assistance=null;
         if (menu!=null)menu.dismiss();
         menu=null;
         excluded.clear();
