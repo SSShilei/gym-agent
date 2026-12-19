@@ -119,6 +119,29 @@ public class TrainingStatsTest {
         assertEquals(end.minusDays(6).toString(),Period.SEVEN.range(end).start());
     }
 
+    @Test public void plannedAndPerformedWorkKeepDistinctCountsAndPartialVolume() {
+        Session w = session(first, 1000);
+        Entry entry = Training.entry(state, "bench-press", 6, 50000, 8, 90);
+        w.entries.add(entry);
+        w.snapshot.entries.add(Training.entry(state, "bench-press", 6, 50000, 8, 90));
+        for (int i = 0; i < 4; i++) {
+            SetRow row = entry.sets.get(i);
+            row.status = Status.DONE;
+            row.actualCount = 8;
+            row.actualGrams = i == 3 ? null : 50000;
+        }
+        entry.sets.get(0).warmup = true;
+        entry.sets.get(1).dropId = entry.sets.get(2).dropId = "pair";
+        entry.sets.get(4).status = Status.SKIPPED;
+        assertEquals(6, plannedGroups(w.snapshot));
+        assertEquals(2, completedGroups(w));
+        Volume performed = volume(entry);
+        assertEquals(2, performed.known);
+        assertEquals(1, performed.missing);
+        assertEquals(800000L, performed.gramReps);
+        assertNull(performed.value(Key.of(entry)));
+    }
+
     @Test public void crossingMidnightAndDropParentsRemainInStartDayAndOwnEntries() {
         Session w = session(first, java.time.Instant.parse("2026-12-31T23:59:40Z").toEpochMilli());
         work(w,"bench-press",100000,1).sets.get(0).warmup = true;
@@ -139,6 +162,8 @@ public class TrainingStatsTest {
         work(w,"assisted-pull-up",10000,10);
         Report r = result();
         assertEquals(9, r.groups);
+        assertEquals(r.groups, completedGroups(w));
+        assertEquals(410000L, volume(drop).gramReps);
         assertEquals(1,r.sessions);
         assertEquals(60000,r.millis);
         assertEquals(Integer.valueOf(9),r.heat.get(first));

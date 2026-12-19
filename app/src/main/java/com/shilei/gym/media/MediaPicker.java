@@ -92,18 +92,12 @@ public final class MediaPicker {
         if (!editable) return ref != null;
         String type = day == null ? "示范图片或 MP4" : "对比照";
         button(parent, (ref == null ? "选择" : "替换") + type, () -> {
-            Selection target = selection();
-            target.source = state;
-            target.id = id;
-            target.day = day;
+            select(state, id, day);
             picker.launch(new PickVisualMediaRequest.Builder().setMediaType(day == null
                     ? PickVisualMedia.ImageAndVideo.INSTANCE : PickVisualMedia.ImageOnly.INSTANCE).build());
         });
         if (day != null) button(parent, ref == null ? "拍摄对比照" : "重拍并替换", () -> {
-            Selection target = selection();
-            target.source = state;
-            target.id = id;
-            target.day = day;
+            select(state, id, day);
             permission.launch(android.Manifest.permission.CAMERA);
         });
         if (ref != null) button(parent, "删除本地副本", () -> {
@@ -115,6 +109,13 @@ public final class MediaPicker {
                                     saved -> PrivateMedia.collect(app))).create());
         });
         return ref != null;
+    }
+
+    private void select(State state, String id, String day) {
+        Selection target = selection();
+        target.source = state;
+        target.id = id;
+        target.day = day;
     }
 
     private void button(LinearLayout parent, String label, Runnable action) {

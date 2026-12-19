@@ -9,7 +9,6 @@ import com.shilei.gym.data.State;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.math.RoundingMode;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -224,48 +223,28 @@ public final class Nutrition {
         public final int known, missing;
         public final boolean estimated;
 
-        private Total(List<Meal> meals) {
-            int counted = 0, pending = 0;
-            boolean approximate = false;
-            BigDecimal sum = BigDecimal.ZERO;
-            for (Meal meal : meals) {
-                for (Portion p : meal.portions) {
-                    BigDecimal n = kcal(p);
-                    if (n == null) {
-                        pending++;
-                    } else {
-                        counted++;
-                        sum = sum.add(n);
-                        approximate |= p.estimated;
-                    }
-                }
-            }
-            kcal = sum;
-            known = counted;
-            missing = pending;
-            estimated = approximate;
+        private Total(List<Portion> portions) {
+            var energy = Nutrients.total(portions, Nutrients.Metric.ENERGY);
+            kcal = energy.sum();
+            known = energy.known();
+            missing = energy.missing();
+            estimated = energy.approximate();
         }
 
         public String label() {
             if (known == 0) return missing == 0 ? "未记录" : "待补（" + missing + " 项）";
-            String amount = kcal.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            String amount = Nutrients.decimal(kcal);
             return (estimated ? "约 " : "") + amount + " 千卡" +
                     (missing == 0 ? "" : " · 部分统计，" + missing + " 项待补");
         }
     }
 
     public static Total total(Meal meal) {
-        return new Total(Collections.singletonList(meal));
+        return new Total(meal.portions);
     }
 
     public static Total total(State state, String day, String typeOrNull) {
-        List<Meal> selected = new ArrayList<>();
-        for (Meal meal : state.meals) {
-            if (meal.day.equals(day) && (typeOrNull == null || typeOrNull.equals(meal.type))) {
-                selected.add(meal);
-            }
-        }
-        return new Total(selected);
+        return new Total(Nutrients.portions(state, day, typeOrNull));
     }
 
     public static Food copy(Food f) {

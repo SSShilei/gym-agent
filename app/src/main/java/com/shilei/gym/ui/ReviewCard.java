@@ -135,10 +135,7 @@ public final class ReviewCard {
         return t;
     }
     GradientDrawable fill(int color,int radius) {
-        GradientDrawable g=new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(radius));
-        return g;
+        return ViewStyles.round(context,radius,color);
     }
     void add(LinearLayout parent,View child,int top) {
         var p=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);

@@ -42,6 +42,22 @@ public class PlanFillPageTest {
         assertTrue(ready.getAsBoolean());
     }
 
+    @Test public void coachRestPresetsUpdateTheDraftAndClearPreviousSelection() {
+        var context = new android.view.ContextThemeWrapper(RuntimeEnvironment.getApplication(),
+                RuntimeEnvironment.getApplication().getApplicationInfo().theme);
+        var box = new android.widget.LinearLayout(context);
+        var controls = new DraftPlanControls(box);
+        controls.rest(90);
+        assertTrue(find(box, "90 秒").isSelected());
+        assertTrue(find(box, "不计时").performClick());
+        assertEquals(0, controls.seconds());
+        assertFalse(find(box, "90 秒").isSelected());
+        assertTrue(find(box, "不计时").isSelected());
+        assertTrue(find(box, "120 秒").performClick());
+        assertEquals(120, controls.seconds());
+        assertFalse(find(box, "不计时").isSelected());
+    }
+
     @Test public void editorPreservesIndividualCountsAndUndoUsesFreshState() throws Exception {
         GymDatabase db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),GymDatabase.class).build();
         ReflectionHelpers.setStaticField(GymDatabase.class,"instance",db);

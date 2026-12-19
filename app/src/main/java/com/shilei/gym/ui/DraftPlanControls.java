@@ -17,7 +17,6 @@ import java.util.function.BiFunction;
 public final class DraftPlanControls {
     private final LinearLayout box;
     private final Context context;
-    private final Map<Integer, MaterialButton> presets = new LinkedHashMap<>();
     private EditText weight, rest;
     private Runnable preview;
 
@@ -94,7 +93,7 @@ public final class DraftPlanControls {
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setMinimumHeight(dp(52));
         box.addView(line, -1, -2);
-        TextView name = WeekStrip.text(context, label, 13, false, context.getColor(R.color.muted));
+        TextView name = ViewStyles.text(context, label, 13, false, context.getColor(R.color.muted));
         name.setGravity(Gravity.START);
         line.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         EditText field = new EditText(context);
@@ -108,7 +107,7 @@ public final class DraftPlanControls {
         field.setGravity(Gravity.CENTER);
         field.setTypeface(Typeface.DEFAULT_BOLD);
         field.setTextColor(context.getColor(R.color.ink));
-        field.setBackground(WeekStrip.round(context, 11, context.getColor(R.color.fog)));
+        field.setBackground(ViewStyles.round(context, 11, context.getColor(R.color.fog)));
         field.setMinHeight(dp(48));
         field.setPadding(dp(2), dp(5), dp(2), dp(5));
         field.setSingleLine();
@@ -132,13 +131,8 @@ public final class DraftPlanControls {
                 line.addView(field, lp);
             }
         }
-        field.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) {
-                if (field == rest) highlight();
-                if (preview != null) preview.run();
-            }
+        TextChanges.after(field, s -> {
+            if (preview != null) preview.run();
         });
         return field;
     }
@@ -149,18 +143,22 @@ public final class DraftPlanControls {
         var row = new LinearLayout(context);
         strip.addView(row);
         box.addView(strip, -1, -2);
-        for (int n : new int[]{0, 60, 90, 120, 180}) {
-            presets.put(n, chip(row, n == 0 ? "不计时" : n + " 秒", () -> rest.setText(String.valueOf(n))));
-        }
-        highlight();
+        restPresets(rest, (label, click) -> chip(row, label, click));
     }
 
-    private void highlight() {
-        presets.forEach((n, b) -> {
-            boolean selected = String.valueOf(n).equals(Editor.value(rest));
-            b.setSelected(selected);
-            b.setTextColor(selected ? android.graphics.Color.WHITE : context.getColor(R.color.muted));
-            b.setBackgroundTintList(ColorStateList.valueOf(context.getColor(selected ? R.color.v22_primary : R.color.fog)));
+    static void restPresets(EditText input, BiFunction<String, Runnable, MaterialButton> chip) {
+        var context = input.getContext();
+        Map<Integer, MaterialButton> buttons = new LinkedHashMap<>();
+        for (int n : new int[]{0, 60, 90, 120, 180}) {
+            buttons.put(n, chip.apply(n == 0 ? "不计时" : n + " 秒", () -> input.setText(String.valueOf(n))));
+        }
+        Runnable highlight = () -> buttons.forEach((n, button) -> {
+            boolean selected = String.valueOf(n).equals(Editor.value(input));
+            button.setSelected(selected);
+            button.setTextColor(selected ? android.graphics.Color.WHITE : context.getColor(R.color.muted));
+            button.setBackgroundTintList(ColorStateList.valueOf(context.getColor(selected ? R.color.v22_primary : R.color.fog)));
         });
+        TextChanges.after(input, ignored -> highlight.run());
+        highlight.run();
     }
 }

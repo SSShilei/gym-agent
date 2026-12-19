@@ -1,7 +1,5 @@
 package com.shilei.gym.ui;
 
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.*;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -55,7 +53,6 @@ final class PlanFillUi {
     private final EnumSet<Field> changed=EnumSet.noneOf(Field.class);
     private EditText size;
     private TextView save,summary,hint,toggle;
-    private final Map<Integer,MaterialButton> presets=new LinkedHashMap<>();
     private boolean dirty;
     private final List<Cell> cells=new ArrayList<>();
     private record Cell(String id,Field field,EditText input) {}
@@ -144,7 +141,7 @@ final class PlanFillUi {
         toggle=disclosure;
         summary=page.label(ui.box,"",14,true);
         summary.setPadding(page.dp(12),page.dp(10),page.dp(12),page.dp(10));
-        summary.setBackground(WeekStrip.round(page.requireContext(),14,page.requireContext().getColor(R.color.fog)));
+        summary.setBackground(ViewStyles.round(page.requireContext(),14,page.requireContext().getColor(R.color.fog)));
         rows=new LinearLayout(ui.box.getContext());
         rows.setOrientation(LinearLayout.VERTICAL);
         ui.box.addView(rows,-1,-2);
@@ -202,7 +199,7 @@ final class PlanFillUi {
         input.setGravity(Gravity.CENTER);
         input.setTypeface(Typeface.DEFAULT_BOLD);
         input.setTextColor(c.getColor(R.color.ink));
-        input.setBackground(WeekStrip.round(c,11,c.getColor(R.color.fog)));
+        input.setBackground(ViewStyles.round(c,11,c.getColor(R.color.fog)));
         input.setMinHeight(page.dp(48));
         input.setPadding(page.dp(2),page.dp(5),page.dp(2),page.dp(5));
         input.setSingleLine();
@@ -231,23 +228,18 @@ final class PlanFillUi {
         plus.setContentDescription("增加"+label);
         if (field==null) size=input;
         else inputs.put(field,input);
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            @Override public void afterTextChanged(Editable value) {
-                dirty=true;
-                if (field==REST) highlight();
-                if (summary==null) return;
-                if (field!=null) changed.add(field);
-                if (expanded && field!=null) {
-                    for (Cell cell:cells) if (cell.field==field) cell.input.setText(value.toString());
-                }
-                if (expanded && field==null) {
-                    try { read(); render(); }
-                    catch (IllegalArgumentException ignored) { hint.setText("请核对工作组数及各组输入"); }
-                }
-                if (!expanded) preview();
+        TextChanges.after(input, value -> {
+            dirty=true;
+            if (summary==null) return;
+            if (field!=null) changed.add(field);
+            if (expanded && field!=null) {
+                for (Cell cell:cells) if (cell.field==field) cell.input.setText(value.toString());
             }
+            if (expanded && field==null) {
+                try { read(); render(); }
+                catch (IllegalArgumentException ignored) { hint.setText("请核对工作组数及各组输入"); }
+            }
+            if (!expanded) preview();
         });
     }
 
@@ -291,26 +283,14 @@ final class PlanFillUi {
         strip.addView(options,-2,-2);
         ui.box.addView(strip,-1,-2);
         ((LinearLayout.LayoutParams)strip.getLayoutParams()).topMargin=page.dp(5);
-        for (int seconds:new int[]{0,60,90,120,180}) {
-            var b=PlanSheet.chip(page,options,seconds==0?"不计时":seconds+" 秒",R.color.fog,0,() ->
-                    inputs.get(REST).setText(String.valueOf(seconds)));
+        DraftPlanControls.restPresets(inputs.get(REST), (label, click) -> {
+            var b=PlanSheet.chip(page,options,label,R.color.fog,0,click);
             var lp=new LinearLayout.LayoutParams(-2,-2);
             lp.setMarginEnd(page.dp(5));
             b.setLayoutParams(lp);
             b.setTextSize(13);
             b.setPadding(page.dp(11),0,page.dp(11),0);
-            presets.put(seconds,b);
-        }
-        highlight();
-    }
-
-    private void highlight() {
-        var c=page.requireContext();
-        presets.forEach((seconds,button) -> {
-            boolean selected=String.valueOf(seconds).equals(Editor.value(inputs.get(REST)));
-            button.setSelected(selected);
-            button.setTextColor(selected?android.graphics.Color.WHITE:c.getColor(R.color.muted));
-            button.setBackgroundTintList(ColorStateList.valueOf(c.getColor(selected?R.color.v22_primary:R.color.fog)));
+            return b;
         });
     }
 

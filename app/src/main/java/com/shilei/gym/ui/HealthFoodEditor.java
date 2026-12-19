@@ -1,7 +1,5 @@
 package com.shilei.gym.ui;
 
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.checkbox.MaterialCheckBox;
@@ -60,11 +58,7 @@ abstract class HealthFoodEditor extends HealthPage {
                 results.addView(help);
             }
         };
-        query.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable e) { filter.run(); }
-        });
+        TextChanges.after(query, ignored -> filter.run());
         filter.run();
     }
 

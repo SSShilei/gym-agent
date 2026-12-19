@@ -2,8 +2,7 @@ package com.shilei.gym.ui;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import static com.shilei.gym.ui.ViewStyles.*;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -86,21 +85,4 @@ public final class WeekStrip {
             head.setTouchDelegate(new android.view.TouchDelegate(bounds,ai));
         });
     }
-    public static GradientDrawable round(Context c,int radius,int color) {
-        GradientDrawable out=new GradientDrawable();
-        out.setCornerRadius(dp(c,radius));
-        out.setColor(color);
-        return out;
-    }
-    public static TextView text(Context c,String value,int size,boolean bold,int color) {
-        TextView t=new TextView(c);
-        t.setGravity(Gravity.CENTER);
-        t.setText(value);
-        t.setTextColor(color);
-        t.setTextSize(size);
-        t.setIncludeFontPadding(false);
-        if(bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
-    }
-    private static int dp(Context c,int n) { return Math.round(n*c.getResources().getDisplayMetrics().density); }
 }

@@ -139,16 +139,17 @@ public final class DiaryFragment extends HealthMeals {
         pageTitle("饮食日记", date.format(java.time.format.DateTimeFormatter.ofPattern(
                 date.getYear() == LocalDate.now().getYear() ? "M 月 d 日 · EEEE" : "yyyy 年 M 月 d 日 · EEEE",
                 Locale.CHINA)), "记一餐", create, this::back);
-        Nutrition.Total today = Nutrition.total(state, day, null);
+        var snapshot = Nutrients.day(state, day);
+        var today = snapshot.values().get(Nutrients.Metric.ENERGY);
         Nutrition.Total yesterday = Nutrition.total(state, date.minusDays(1).toString(), null);
         String hint = "";
-        if (today.known > 0 && yesterday.known > 0) {
-            BigDecimal difference = today.kcal.subtract(yesterday.kcal).setScale(1, RoundingMode.HALF_UP);
-            hint = "已知热量较前一日 " + (today.estimated || yesterday.estimated ? "约 " : "")
+        if (today.known() > 0 && yesterday.known > 0) {
+            BigDecimal difference = today.sum().subtract(yesterday.kcal).setScale(1, RoundingMode.HALF_UP);
+            hint = "已知热量较前一日 " + (today.approximate() || yesterday.estimated ? "约 " : "")
                     + (difference.signum() > 0 ? "+" : "") + difference.toPlainString() + " 千卡"
-                    + (today.missing + yesterday.missing > 0 ? "（部分统计）" : "");
+                    + (today.missing() + yesterday.missing > 0 ? "（部分统计）" : "");
         }
-        nutritionCard(state, day, hint);
+        nutritionCard(state, snapshot, hint);
         var record = primary("记一餐", create);
         record.setIcon(new android.graphics.drawable.Drawable() {
             final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);

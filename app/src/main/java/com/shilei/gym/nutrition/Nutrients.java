@@ -41,7 +41,7 @@ public final class Nutrients {
         }
     }
 
-    private static String decimal(BigDecimal n) {
+    public static String decimal(BigDecimal n) {
         return n.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
@@ -65,9 +65,10 @@ public final class Nutrients {
         return text.toString();
     }
 
-    private static List<Portion> portions(State state, String day) {
+    static List<Portion> portions(State state, String day, String type) {
         List<Portion> parts = new ArrayList<>();
-        for (Meal m : state.meals) if (day.equals(m.day)) parts.addAll(m.portions);
+        for (Meal m : state.meals) if (day.equals(m.day) && (type == null || type.equals(m.type)))
+            parts.addAll(m.portions);
         return parts;
     }
 
@@ -76,7 +77,7 @@ public final class Nutrients {
     public record Week(List<Day> days, Map<Metric,Average> means) {}
 
     public static Day day(State state, String day) {
-        List<Portion> parts = portions(state, day);
+        List<Portion> parts = portions(state, day, null);
         Map<Metric,Value> metrics = new EnumMap<>(Metric.class);
         for (Metric metric : Metric.values()) metrics.put(metric, total(parts, metric));
         return new Day(day, Body.on(state, "体重", day), Collections.unmodifiableMap(metrics));

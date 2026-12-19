@@ -74,10 +74,7 @@ final class HistoryOverview {
         return view;
     }
     private GradientDrawable fill(int color, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(radius));
-        return shape;
+        return ViewStyles.round(context,radius,color);
     }
     private void tap(View target, String description, Runnable action) {
         target.setFocusable(true);
@@ -265,9 +262,6 @@ final class HistoryOverview {
             return session.snapshot.title;
         return session.entries.isEmpty() ? "训练" : session.entries.get(0).name;
     }
-    private static int groups(Session w) {
-        return w.entries.stream().mapToInt(e -> TrainingStats.groups(e,false)).sum();
-    }
     private static String when(Session w) {
         String day=LocalDate.parse(w.day).format(DateTimeFormatter.ofPattern("M 月 d 日",Locale.CHINA));
         if (w.zone==null || w.startedAt<=0) return day;
@@ -296,7 +290,7 @@ final class HistoryOverview {
         int bot=dp(compact ? 40 : 48);
         bar.addView(icon(R.drawable.v22_robot),bot,bot);
         String prompt=filtered ? "复盘这场 · "+when(w) : "复盘上次训练";
-        String detail=title(w)+" · "+groups(w)+" 个工作组";
+        String detail=title(w)+" · "+TrainingStats.completedGroups(w)+" 个工作组";
         bar.addView(caption(prompt,detail,compact ? 7 : 12),stretch());
         bar.addView(icon(R.drawable.v22_chevron),dp(18),dp(18));
         tap(bar,prompt+"，"+detail+"，"+when(w),() -> Hub.coach(page,"review",w.day,w.id));
@@ -321,7 +315,7 @@ final class HistoryOverview {
         badge.setBackground(fill(context.getColor(R.color.blue_panel),14));
         badge.setPadding(dp(10),dp(10),dp(10),dp(10));
         row.addView(badge,dp(40),dp(40));
-        int count=groups(w);
+        int count=TrainingStats.completedGroups(w);
         String work=count==0 ? "仅热身" : count+" 组";
         String time=w.startedAt<=0 || w.endedAt<w.startedAt ? "时长未知" :
                 ReviewCard.displayedMinutes((w.endedAt-w.startedAt)/60000d)+" 分钟";

@@ -41,9 +41,7 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
         sheet.getLayoutParams().height = height>0?Math.round(height*.90f):ViewGroup.LayoutParams.MATCH_PARENT;
         dialog.getBehavior().setSkipCollapsed(true);
         dialog.getWindow().setDimAmount(.22f);
-        var background=WeekStrip.round(requireContext(),28,requireContext().getColor(R.color.card_surface));
-        float r=dp(28);
-        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        var background=ViewStyles.sheet(requireContext());
         sheet.setBackgroundTintList(null);
         sheet.setBackground(background);
         panel.getRoot().setBackground(background.getConstantState().newDrawable().mutate());

@@ -11,8 +11,6 @@ import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.shilei.gym.common.ToolsFragment;
 import com.shilei.gym.R;
 import java.math.BigDecimal;
@@ -45,19 +43,13 @@ abstract class HealthPage extends ToolsFragment {
     void detail(String value) {
         TextView line = text(value);
         line.setTextColor(color(R.color.ink));
-        GradientDrawable card = new GradientDrawable();
-        card.setCornerRadius(dp(16));
-        card.setColor(color(R.color.card_surface));
-        line.setBackground(card);
+        line.setBackground(rounded(color(R.color.card_surface),16));
         line.setPadding(dp(16),dp(12),dp(16),dp(12));
     }
 
     LinearLayout card() {
         LinearLayout box = column();
-        GradientDrawable surface = new GradientDrawable();
-        surface.setCornerRadius(dp(20));
-        surface.setColor(color(R.color.card_surface));
-        box.setBackground(surface);
+        box.setBackground(rounded(color(R.color.card_surface),20));
         box.setPadding(dp(16), dp(14), dp(16), dp(14));
         return add(box);
     }
@@ -80,11 +72,8 @@ abstract class HealthPage extends ToolsFragment {
         binding.bar.setTitleTextColor(color(R.color.ink));
     }
 
-    android.graphics.drawable.GradientDrawable rounded(int tint, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(tint);
-        shape.setCornerRadius(dp(radius));
-        return shape;
+    GradientDrawable rounded(int tint, int radius) {
+        return ViewStyles.round(requireContext(),radius,tint);
     }
 
     boolean dark() {
@@ -241,18 +230,9 @@ abstract class HealthPage extends ToolsFragment {
         }
 
         EditText input(String label, String value, boolean number) {
-            TextInputLayout wrapper = new TextInputLayout(requireContext());
-            TextInputEditText input = new TextInputEditText(wrapper.getContext());
-            input.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    : InputType.TYPE_CLASS_TEXT);
-            input.setSaveEnabled(false);
-            input.setText(value);
-            wrapper.setHint(label);
-            wrapper.addView(input, -1, -2);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-            params.topMargin = dp(8);
-            fields.addView(wrapper, params);
-            return input;
+            int type = number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    : InputType.TYPE_CLASS_TEXT;
+            return ViewStyles.addInput(fields, label, value, type);
         }
 
         EditText amount(String label, BigDecimal value) {
@@ -365,9 +345,7 @@ abstract class HealthPage extends ToolsFragment {
             dialog.setContentView(panel);
             android.widget.FrameLayout frame = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (frame != null) {
-                GradientDrawable surface = rounded(color(R.color.card_surface),28);
-                int r = dp(28);
-                surface.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+                GradientDrawable surface = ViewStyles.sheet(requireContext());
                 frame.setBackground(surface);
                 panel.setBackground(surface.getConstantState().newDrawable().mutate());
             }

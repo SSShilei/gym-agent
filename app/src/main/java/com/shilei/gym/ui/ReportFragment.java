@@ -3,6 +3,7 @@ package com.shilei.gym.ui;
 import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -13,10 +14,10 @@ public final class ReportFragment extends TrainingPage {
         Session w=data.sessions.stream().filter(s -> s.id.equals(id) && s.phase==Phase.COMPLETED).findFirst().orElse(null);
         if (w==null) { card(box -> label(box,"这份记录已删除或数据集已更换",16,false)); return; }
         List<Session> history=Training.history(data);
+        int groups = TrainingStats.completedGroups(w);
         card(box -> {
             box.setBackgroundResource(R.drawable.hero_gradient);
             label(box,w.day+"  ·  "+(w.snapshot.title==null?"本场记录":w.snapshot.title),15,false);
-            int groups=w.entries.stream().mapToInt(e -> com.shilei.gym.stats.TrainingStats.groups(e,false)).sum();
             label(box,groups == 0 ? "仅热身" : "完成 "+groups+" 个工作组",27,true);
             if (groups == 0) label(box,"保留原始记录，不计入训练统计或进阶。",14,false);
             label(box,"含热身和递减子组共 "+sum(w.entries,Status.DONE)+" 组实绩",14,false);
@@ -27,26 +28,26 @@ public final class ReportFragment extends TrainingPage {
         card(box -> {
             button(box,"查看本次训练",true,() -> go(R.id.workout,w.day,w.id));
             var actions=line(box);
-            if (com.shilei.gym.stats.TrainingStats.validSession(w)) button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
+            if (groups > 0) button(actions,"下次目标",false,() -> ProgressionUi.next(this,w));
             button(actions,"另存模板",false,() -> TemplateUi.copy(this,w.snapshot,w));
-            if (com.shilei.gym.stats.TrainingStats.validSession(w))
+            if (groups > 0)
                 button(box,"复盘本场",false,() -> com.shilei.gym.Hub.coach(this,"review",w.day,w.id));
         });
         for (Entry e:w.entries) {
-            List<SetRow> rows=e.sets.stream().filter(r -> !r.warmup && r.status==Status.DONE).collect(Collectors.toList());
+            List<SetRow> rows=e.sets.stream().filter(TrainingStats::validWorkSet).collect(Collectors.toList());
             if (rows.isEmpty()) continue;
             List<SetRow> previous=WorkoutFragment.previous(history,w,e);
             card(box -> {
                 label(box,e.name+"  ·  "+load(e.load),18,true);
                 label(box,rows.stream().map(r -> amount(e,r.actualGrams,r.actualCount)).collect(Collectors.joining("  /  ")),16,true);
-                if(e.timed || e.load==Load.BODY) {
-                    label(box,"累计 "+rows.stream().mapToLong(r -> r.actualCount).sum()+(e.timed?" 秒":" 次"),15,false);
+                var volume = TrainingStats.volume(e);
+                if (e.timed || e.load == Load.BODY) {
+                    label(box,"累计 "+(e.timed ? volume.seconds+" 秒" : volume.reps+" 次"),15,false);
+                } else if (volume.known == 0) {
+                    label(box,"缺重量，容量未知",15,false);
                 } else {
-                    long volume=rows.stream().filter(r -> r.actualGrams!=null).mapToLong(r -> (long)r.actualGrams*r.actualCount).sum();
-                    boolean partial=rows.stream().anyMatch(r -> r.actualGrams==null);
-                    if(rows.stream().allMatch(r -> r.actualGrams==null)) label(box,"缺重量，容量未知",15,false);
-                    else label(box,(partial?"部分统计 · ":"")+load(e.load)+"容量  "+
-                            BigDecimal.valueOf(volume,3).stripTrailingZeros().toPlainString()+" kg·次",15,false);
+                    label(box,(volume.missing > 0 ? "部分统计 · " : "")+load(e.load)+"容量  "+
+                            BigDecimal.valueOf(volume.gramReps,3).stripTrailingZeros().toPlainString()+" kg·次",15,false);
                 }
                 if(previous.isEmpty()) label(box,WorkoutFragment.matches(history,w,e).size()>1
                         ? "上次有多项可比实绩，请在训练详情中选择" : "首次可比记录",14,false);

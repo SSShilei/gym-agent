@@ -20,9 +20,10 @@ abstract class HealthMeals extends HealthFoodEditor {
     abstract void startDraft(Meal draft);
 
     /** Uses the same archived-day values and effective goal as the home summary. */
-    void nutritionCard(State state, String day, String comparison) {
+    void nutritionCard(State state, Nutrients.Day snapshot, String comparison) {
+        String day = snapshot.day();
         Goal goal = Nutrients.goal(state, day, false);
-        var totals = Nutrients.day(state, day).values();
+        var totals = snapshot.values();
         var energy = totals.get(Nutrients.Metric.ENERGY);
         LinearLayout box = card();
         boolean stack = getResources().getConfiguration().fontScale > 1.25f ||
@@ -48,7 +49,7 @@ abstract class HealthMeals extends HealthFoodEditor {
         ring.addView(arc,new FrameLayout.LayoutParams(size,size,android.view.Gravity.CENTER));
         LinearLayout center = column();
         TextView amount = caption(center, energy.known()==0 ? energy.missing()>0 ? "待补" : "未记录" :
-                (energy.approximate() ? "约 " : "") + decimal(energy.sum()),21,color(R.color.ink));
+                (energy.approximate() ? "约 " : "") + Nutrients.decimal(energy.sum()),21,color(R.color.ink));
         amount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         amount.setMaxLines(1);
         amount.setFontFeatureSettings("tnum");
@@ -70,7 +71,7 @@ abstract class HealthMeals extends HealthFoodEditor {
                 BigDecimal delta = goal.kcal.subtract(energy.sum());
                 caption(meta, delta.signum()<0 ? "超出目标" :
                         (day.equals(java.time.LocalDate.now().toString()) ? "今日剩余" : "当日剩余"),13,color(R.color.muted));
-                String text = (energy.approximate() ? "约 " : "")+decimal(delta.abs())+" 千卡";
+                String text = (energy.approximate() ? "约 " : "")+Nutrients.decimal(delta.abs())+" 千卡";
                 var remaining = caption(meta,text,text.length() > 9 ? 23 : 33,
                         color(delta.signum()<0 ? R.color.pink_text : R.color.ink));
                 remaining.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -82,7 +83,7 @@ abstract class HealthMeals extends HealthFoodEditor {
             }
             caption(meta,"目标 "+new java.text.DecimalFormat("#,##0.#",
                     java.text.DecimalFormatSymbols.getInstance(Locale.CHINA)).format(goal.kcal)+" 千卡",13,color(R.color.muted))
-                    .setContentDescription("目标 " + decimal(goal.kcal) + " 千卡，" + goal.day + " 起生效");
+                    .setContentDescription("目标 " + Nutrients.decimal(goal.kcal) + " 千卡，" + goal.day + " 起生效");
         }
         if (energy.missing()>0) caption(meta,(energy.known()>0 ? "部分统计 · " : "") + energy.missing()+" 项待补",
                 14,color(R.color.pink_text));
@@ -118,10 +119,6 @@ abstract class HealthMeals extends HealthFoodEditor {
         if (!comparison.isEmpty()) caption(box, comparison,13,color(R.color.muted)).setPadding(0,dp(10),0,0);
         meta.setOnClickListener(v -> goals(state,day));
         meta.setFocusable(true);
-    }
-
-    private static String decimal(BigDecimal value) {
-        return value.setScale(1,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     void dailyActions(State state, String day) {

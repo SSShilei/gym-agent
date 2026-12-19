@@ -93,6 +93,13 @@ public final class TrainingStats {
         }
     }
 
+    public static Volume volume(Entry entry) {
+        Volume result = new Volume();
+        Key key = Key.of(entry);
+        for (SetRow row : entry.sets) if (validWorkSet(row)) result.add(key, row);
+        return result;
+    }
+
     public static final class Sample {
         public final Key key;
         public final String name, day, sessionId;
@@ -124,18 +131,26 @@ public final class TrainingStats {
         Set<String> parents = new HashSet<>();
         int total = 0;
         for (SetRow r : entry.sets) {
-            if (r.warmup || !planned && !valid(r)) continue;
+            if (r.warmup || !planned && !validWorkSet(r)) continue;
             if (r.dropId == null || parents.add(r.dropId)) total++;
         }
         return total;
     }
 
-    public static boolean validSession(Session session) {
-        return session.phase == Phase.COMPLETED && session.entries.stream()
-                .anyMatch(entry -> entry.sets.stream().anyMatch(TrainingStats::valid));
+    public static int completedGroups(Session session) {
+        return session.entries.stream().mapToInt(e -> groups(e, false)).sum();
     }
 
-    private static boolean valid(SetRow r) {
+    public static int plannedGroups(Plan plan) {
+        return plan.entries.stream().mapToInt(e -> groups(e, true)).sum();
+    }
+
+    public static boolean validSession(Session session) {
+        return session.phase == Phase.COMPLETED && session.entries.stream()
+                .anyMatch(entry -> entry.sets.stream().anyMatch(TrainingStats::validWorkSet));
+    }
+
+    public static boolean validWorkSet(SetRow r) {
         return !r.warmup && r.status == Status.DONE && r.actualCount != null && r.actualCount > 0;
     }
 
@@ -249,7 +264,7 @@ public final class TrainingStats {
                 }
                 for (int i = 0; i < entry.sets.size(); i++) {
                     SetRow row = entry.sets.get(i);
-                    if (!valid(row)) continue;
+                    if (!validWorkSet(row)) continue;
                     Evidence source = new Evidence(w.id, w.day, row.id, i + 1);
                     if (first == null) first = source;
                     record(best, point, row, source);

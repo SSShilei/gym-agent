@@ -25,7 +25,7 @@ final class PlanSheet {
         var root=new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
         var handle=new View(c);
-        handle.setBackground(WeekStrip.round(c,4,c.getColor(R.color.edge)));
+        handle.setBackground(ViewStyles.round(c,4,c.getColor(R.color.edge)));
         var handleSize=new LinearLayout.LayoutParams(page.dp(40),page.dp(4));
         handleSize.gravity=Gravity.CENTER_HORIZONTAL;
         handleSize.topMargin=page.dp(10);
@@ -73,9 +73,7 @@ final class PlanSheet {
             params.height=ViewGroup.LayoutParams.MATCH_PARENT;
             surface.setLayoutParams(params);
         }
-        GradientDrawable background=WeekStrip.round(c,0,c.getColor(R.color.card_surface));
-        float r=page.dp(28);
-        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        GradientDrawable background=ViewStyles.sheet(c);
         // Material applies its tonal surface when the behavior first attaches.
         // Paint the content too, so light and night palettes match the plan cards.
         root.setBackground(background);

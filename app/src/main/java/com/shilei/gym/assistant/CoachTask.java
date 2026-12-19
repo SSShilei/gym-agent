@@ -6,6 +6,7 @@ import com.shilei.gym.coach.Coach;
 import com.shilei.gym.agent.DialogueMemory;
 import com.shilei.gym.data.*;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import static com.shilei.gym.data.Models.*;
 import java.time.*;
 import java.util.*;
@@ -194,9 +195,9 @@ final class CoachTask {
                 in.context = historySummary(s, LocalDate.parse(day));
                 return in;
             }
-            Session w = workoutId == null ? history.stream().filter(CoachTask::effective).findFirst()
+            Session w = workoutId == null ? history.stream().filter(TrainingStats::validSession).findFirst()
                     .orElseThrow(() -> new IllegalStateException("没有包含工作组的训练可复盘"))
-                    : history.stream().filter(x -> workoutId.equals(x.id) && effective(x)).findFirst()
+                    : history.stream().filter(x -> workoutId.equals(x.id) && TrainingStats.validSession(x)).findFirst()
                     .orElseThrow(() -> new IllegalStateException("所选场次已变化，请重新选择"));
             workoutId = w.id;
             Map<String,Exercise> library = new HashMap<>();
@@ -227,11 +228,6 @@ final class CoachTask {
                     + (weight ? latestWeight(s) : "");
         }
         return in;
-    }
-
-    static boolean effective(Session w) {
-        return w.phase == Phase.COMPLETED && w.entries.stream().anyMatch(e -> e.sets.stream()
-                .anyMatch(r -> !r.warmup && r.status == Status.DONE && r.actualCount != null));
     }
 
     static String historySummary(State state, LocalDate end) {

@@ -51,6 +51,26 @@ public class NutritionTest {
         validateBackup(state);
     }
 
+    @Test public void dayAndMealTotalsAgreeOnEstimatesMissingPortionsAndDateFilters() {
+        Portion rice = item("白米饭", "150");
+        rice.estimated = true;
+        lunch.portions.add(rice);
+        lunch.portions.add(portion(rice.food, null, "g", false));
+        Meal dinner = draft(day, "晚餐");
+        dinner.portions.add(item("鸡胸肉", "100"));
+        Meal tomorrow = draft("2026-05-02", "晚餐");
+        tomorrow.portions.add(item("鸡胸肉", "200"));
+        state.meals.addAll(java.util.List.of(lunch, dinner, tomorrow));
+        assertEquals("约 195 千卡 · 部分统计，1 项待补", total(state, day, "午餐").label());
+        assertEquals("165 千卡", total(state, day, "晚餐").label());
+        var card = Nutrients.day(state, day).values().get(Nutrients.Metric.ENERGY);
+        assertEquals(0, new BigDecimal("360").compareTo(card.sum()));
+        assertEquals(2, card.known());
+        assertTrue(card.approximate());
+        assertEquals(1, card.missing());
+        assertEquals(card.sum(), total(state, day, null).kcal);
+    }
+
     @Test public void missingAndZeroAreDifferent() {
         Food food = new Food();
         food.name = "测试";

@@ -11,9 +11,10 @@ import androidx.appcompat.content.res.AppCompatResources;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.shilei.gym.R;
+import com.shilei.gym.ui.ViewStyles;
 import java.util.Objects;
 
-/** Shared compact sheet for navigation and local shortcuts. No network or database access. */
+/** Shared sheet for shortcuts, questionnaires and draft editing. */
 final class CoachMenu extends BottomSheetDialog {
     private final LinearLayout list, panel;
     LinearLayout body() { return list; }
@@ -26,10 +27,7 @@ final class CoachMenu extends BottomSheetDialog {
         panel=new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14),dp(10),dp(14),dp(12));
-        var background=fill(R.color.card_surface);
-        int r=dp(28);
-        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        panel.setBackground(background);
+        panel.setBackground(ViewStyles.sheet(context));
         View handle=new View(context);
         handle.setBackground(fill(R.color.edge));
         var grip=new LinearLayout.LayoutParams(dp(40),dp(4));
@@ -45,6 +43,7 @@ final class CoachMenu extends BottomSheetDialog {
         title.setPadding(dp(6),0,0,0);
         row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton close=new ImageButton(context);
+        close.setId(R.id.coach22_close);
         close.setContentDescription("收起");
         close.setImageResource(R.drawable.coach22_plus);
         close.setRotation(45);
@@ -64,10 +63,7 @@ final class CoachMenu extends BottomSheetDialog {
     }
     private int dp(int n){return Math.round(n*context.getResources().getDisplayMetrics().density);}
     private GradientDrawable fill(int tint) {
-        var bg=new GradientDrawable();
-        bg.setColor(context.getColor(tint));
-        bg.setCornerRadius(dp(15));
-        return bg;
+        return ViewStyles.round(context,15,context.getColor(tint));
     }
     void option(String name,Runnable click) {
         TextView item=new TextView(context);

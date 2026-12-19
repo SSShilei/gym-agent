@@ -10,7 +10,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textfield.TextInputEditText;
+import com.shilei.gym.ui.ViewStyles;
 import com.google.android.material.textfield.TextInputLayout;
 import com.shilei.gym.R;
 import com.shilei.gym.data.GymViewModel;
@@ -67,12 +67,7 @@ public abstract class ToolsFragment extends Fragment {
     }
     protected EditText field(String hint, String value, int type) {
         TextInputLayout layout = new TextInputLayout(requireContext());
-        layout.setHint(hint);
-        TextInputEditText input = new TextInputEditText(layout.getContext());
-        input.setInputType(type);
-        input.setSaveEnabled(false);
-        input.setText(value);
-        layout.addView(input, -1, -2);
+        EditText input = ViewStyles.input(layout, hint, value, type);
         add(layout);
         return input;
     }

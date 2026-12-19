@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 import com.shilei.gym.R;
+import com.shilei.gym.ui.ViewStyles;
 import java.time.LocalDate;
 import java.util.Objects;
 
@@ -36,10 +37,7 @@ final class ChatCards {
         into.addView(view,params);
     }
     private GradientDrawable rounded(int color,int radius) {
-        var bg=new GradientDrawable();
-        bg.setColor(color(color));
-        bg.setCornerRadius(dp(radius));
-        return bg;
+        return ViewStyles.round(context,radius,color(color));
     }
     private TextView label(String name,int size,int color,boolean bold) {
         TextView t=new TextView(context);

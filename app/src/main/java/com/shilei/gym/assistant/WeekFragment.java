@@ -1,7 +1,6 @@
 package com.shilei.gym.assistant;
 
 import static com.shilei.gym.agent.WeekSurvey.Key.*;
-import static com.shilei.gym.assistant.CoachTask.JSON;
 import static com.shilei.gym.assistant.WeekPlanner.check;
 import static com.shilei.gym.data.Models.*;
 import android.app.DatePickerDialog;
@@ -17,10 +16,8 @@ import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.shilei.gym.R;
 import com.shilei.gym.Hub;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import android.view.Gravity;
-import android.view.ViewGroup;
 import android.graphics.drawable.GradientDrawable;
 import com.shilei.gym.agent.WeekSurvey.*;
 import com.shilei.gym.assistant.WeekPlanner.Draft;
@@ -28,9 +25,10 @@ import com.shilei.gym.coach.WeekProtocol;
 import com.shilei.gym.common.ToolsFragment;
 import com.shilei.gym.data.State;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import com.shilei.gym.training.PlanFill;
 import com.shilei.gym.ui.DraftPlanControls;
-import com.shilei.gym.ui.WeekStrip;
+import com.shilei.gym.ui.ViewStyles;
 import com.shilei.gym.assistant.WeekDraftEdit.Target;
 import java.math.BigDecimal;
 import java.time.*;
@@ -50,8 +48,8 @@ public final class WeekFragment extends ToolsFragment {
     private boolean details;
     private DatePickerDialog datePicker;
 
-    private BottomSheetDialog sheet;
-    private LinearLayout panel, fixed;
+    private CoachMenu sheet;
+    private LinearLayout panel;
     private boolean expanded, autoQuestion=true;
     private final Set<Integer> approvals=new HashSet<>();
     private String approvedDraft;
@@ -352,7 +350,7 @@ public final class WeekFragment extends ToolsFragment {
         if(topic.closed || topicBar==null)return;
         topicBar.removeAllViews();
         topicBar.setVisibility(View.VISIBLE);
-        var label=WeekStrip.text(requireContext(),"正在讨论 · "+(topic.day<0?"七日计划":DAYS[topic.day]+"训练")
+        var label=ViewStyles.text(requireContext(),"正在讨论 · "+(topic.day<0?"七日计划":DAYS[topic.day]+"训练")
                 +" · 第 "+d.preview+" 版",13,true,requireContext().getColor(R.color.v22_active));
         label.setMinHeight(dp(48));
         label.setOnClickListener(v->card.requestRectangleOnScreen(new android.graphics.Rect(0,0,card.getWidth(),dp(80)),true));
@@ -430,7 +428,7 @@ public final class WeekFragment extends ToolsFragment {
         vm = new ViewModelProvider(this).get(WeekViewModel.class);
         topic = new ViewModelProvider(this).get(WeekTopic.class);
         topicBar = new LinearLayout(requireContext());
-        topicBar.setBackground(WeekStrip.round(requireContext(),18,requireContext().getColor(R.color.blue_panel)));
+        topicBar.setBackground(ViewStyles.round(requireContext(),18,requireContext().getColor(R.color.blue_panel)));
         topicBar.setVisibility(View.GONE);
         var barParams = new LinearLayout.LayoutParams(-1,-2);
         barParams.setMargins(dp(14),0,dp(14),dp(5));
@@ -656,7 +654,7 @@ public final class WeekFragment extends ToolsFragment {
             names[i]=plan.title!=null && !plan.title.isBlank() && !"周计划".equals(plan.title)
                     ?plan.title:plan.entries.isEmpty()?"待补动作":plan.entries.get(0).name;
             summary.add(DAYS[i]+" "+names[i]+(plan.entries.size()>1?"等":""));
-            for(Entry e:plan.entries)groups+=com.shilei.gym.stats.TrainingStats.groups(e,true);
+            groups+=TrainingStats.plannedGroups(plan);
             if(planner!=null)minutes+=(planner.seconds(draft,i)+59)/60;
         }
         var card=chat.card(R.drawable.tab_week,"七日训练计划 · 第 "+draft.preview+" 版",
@@ -724,7 +722,7 @@ public final class WeekFragment extends ToolsFragment {
     }
     private void pin(View button) {
         panel.removeView(button);
-        fixed.addView(button,-1,-2);
+        sheet.pin(button);
     }
     private Runnable selectionButton(Collection<CheckBox> boxes, Collection<String> exercises, Runnable submit) {
         MaterialButton save = button("", true, submit);
@@ -741,62 +739,14 @@ public final class WeekFragment extends ToolsFragment {
     private void openPanel(String title,boolean question,Runnable build) {
         if(!isAdded() || binding==null)return;
         if(sheet!=null)sheet.dismiss();
-        var dialog=new BottomSheetDialog(requireContext());
+        var dialog=new CoachMenu(requireContext(),title);
         sheet=dialog;
         panelQuestion=question;
         expanded=!question && session.draft()!=null && !session.draft().applied;
-        LinearLayout wrap=new LinearLayout(requireContext());
-        wrap.setPadding(dp(14),dp(10),dp(14),dp(12));
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        var background=new GradientDrawable();
-        background.setColor(requireContext().getColor(R.color.card_surface));
-        int r=dp(28);
-        background.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        wrap.setBackground(background);
-        View handle=new View(requireContext());
-        var grip=new GradientDrawable();
-        grip.setColor(requireContext().getColor(R.color.edge));
-        grip.setCornerRadius(dp(2));
-        handle.setBackground(grip);
-        var handleParams=new LinearLayout.LayoutParams(dp(40),dp(4));
-        handleParams.gravity=Gravity.CENTER_HORIZONTAL;
-        wrap.addView(handle,handleParams);
-        LinearLayout top=new LinearLayout(requireContext());
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView label=new TextView(requireContext());
-        label.setText(title);
-        label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        label.setPadding(dp(6),0,0,0);
-        label.setTextSize(18);
-        label.setTextColor(requireContext().getColor(R.color.ink));
-        top.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        ImageButton close=new ImageButton(requireContext());
-        close.setBackground(null);
-        close.setContentDescription("收起");
-        close.setId(R.id.coach22_close);
-        close.setImageResource(R.drawable.coach22_plus);
-        close.setRotation(45);
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));
-        close.setOnClickListener(v->dialog.dismiss());
-        top.addView(close);
-        wrap.addView(top);
-        LinearLayout fields=new LinearLayout(requireContext());
-        fields.setOrientation(LinearLayout.VERTICAL);
-        ScrollView scroll=new ScrollView(requireContext());
-        scroll.addView(fields);
-        wrap.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout actions=new LinearLayout(requireContext());
-        actions.setOrientation(LinearLayout.VERTICAL);
-        wrap.addView(actions);
-        panel=fields;
-        fixed=actions;
+        panel=dialog.body();
         try {
             build.run();
-        } finally {panel=fixed=null;}
-        dialog.setContentView(wrap,new ViewGroup.LayoutParams(-1,-2));
-        dialog.getBehavior().setMaxHeight(dp((int)(getResources().getConfiguration().screenHeightDp*.92)));
-        dialog.getBehavior().setSkipCollapsed(true);
-        dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        } finally {panel=null;}
         dialog.setOnDismissListener(d->{if(sheet==dialog){sheet=null;expanded=false;}});
         dialog.show();
     }
@@ -1500,7 +1450,7 @@ public final class WeekFragment extends ToolsFragment {
                         String title = "编辑第 " + (++index) + " 项 · " + entry.name;
                         TextView row = text(title + "\n" + DraftPlanControls.summary(entry));
                         row.setPadding(dp(12), dp(14), dp(10), dp(14));
-                        row.setBackground(WeekStrip.round(requireContext(), 16, requireContext().getColor(R.color.fog)));
+                        row.setBackground(ViewStyles.round(requireContext(), 16, requireContext().getColor(R.color.fog)));
                         row.setTextColor(requireContext().getColor(R.color.ink));
                         row.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.v22_dumbbell, 0, R.drawable.v22_chevron, 0);
                         row.setCompoundDrawablePadding(dp(9));
@@ -1563,17 +1513,23 @@ public final class WeekFragment extends ToolsFragment {
             String before = old.size() == 1 ? rows.get(0).restSeconds + " 秒" : "逐组设置";
             MaterialButton save = saveButton(() -> saveEdit(p, d, day, editor.rest(controls.seconds()),
                     "统一休息 · " + before + " → " + controls.seconds() + " 秒"));
-            controls.preview(() -> {
-                try {
-                    int seconds = controls.seconds();
-                    long changed = rows.stream().filter(row -> row.restSeconds != seconds).count();
-                    summary.setText(getString(R.string.coach_rest_delta,changed,before,seconds));
-                    save.setEnabled(changed > 0);
-                } catch (IllegalArgumentException invalid) {
-                    summary.setText(invalid.getMessage());
-                    save.setEnabled(false);
-                }
+            previewEdit(controls, summary, save, () -> {
+                int seconds = controls.seconds();
+                long changed = rows.stream().filter(row -> row.restSeconds != seconds).count();
+                summary.setText(getString(R.string.coach_rest_delta,changed,before,seconds));
+                save.setEnabled(changed > 0);
             });
+        });
+    }
+
+    private void previewEdit(DraftPlanControls controls, TextView summary, MaterialButton save, Runnable update) {
+        controls.preview(() -> {
+            try {
+                update.run();
+            } catch (IllegalArgumentException invalid) {
+                summary.setText(invalid.getMessage());
+                save.setEnabled(false);
+            }
         });
     }
 
@@ -1582,7 +1538,7 @@ public final class WeekFragment extends ToolsFragment {
         summary.setTextColor(requireContext().getColor(R.color.ink));
         summary.setTextSize(14);
         summary.setPadding(dp(12), dp(11), dp(12), dp(11));
-        summary.setBackground(WeekStrip.round(requireContext(), 14, requireContext().getColor(R.color.fog)));
+        summary.setBackground(ViewStyles.round(requireContext(), 14, requireContext().getColor(R.color.fog)));
         return summary;
     }
 
@@ -1669,19 +1625,14 @@ public final class WeekFragment extends ToolsFragment {
                             + " 组，保留其余训练组及正式计划。", "更新草案", commit);
                 else commit.run();
             });
-            controls.preview(() -> {
-                try {
-                    Target target = read.get();
-                    boolean changed = action.adding || !initial.equals(target);
-                    summary.setText(changed && !action.adding
-                            ? getString(R.string.coach_sets_delta,before,formatTarget(entry,target))
-                            : getString(R.string.coach_sets_preview,formatTarget(entry,target)));
-                    save.setEnabled(changed);
-                    save.setAlpha(changed ? 1f : .55f);
-                } catch (IllegalArgumentException invalid) {
-                    summary.setText(invalid.getMessage());
-                    save.setEnabled(false);
-                }
+            previewEdit(controls, summary, save, () -> {
+                Target target = read.get();
+                boolean changed = action.adding || !initial.equals(target);
+                summary.setText(changed && !action.adding
+                        ? getString(R.string.coach_sets_delta,before,formatTarget(entry,target))
+                        : getString(R.string.coach_sets_preview,formatTarget(entry,target)));
+                save.setEnabled(changed);
+                save.setAlpha(changed ? 1f : .55f);
             });
         });
     }

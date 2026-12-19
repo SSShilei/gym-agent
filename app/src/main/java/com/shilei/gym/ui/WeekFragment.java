@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.shilei.gym.R;
 import com.shilei.gym.Hub;
 import com.shilei.gym.data.Models.*;
+import com.shilei.gym.stats.TrainingStats;
 import com.shilei.gym.data.State;
 import com.shilei.gym.training.*;
 import java.time.*;
@@ -133,7 +134,7 @@ public final class WeekFragment extends TrainingPage {
     }
 
     private Session completed(String key) {
-        return Training.history(data).stream().filter(com.shilei.gym.stats.TrainingStats::validSession)
+        return Training.history(data).stream().filter(TrainingStats::validSession)
                 .filter(w -> w.day.equals(key)).findFirst().orElse(null);
     }
 
@@ -179,7 +180,7 @@ public final class WeekFragment extends TrainingPage {
                 if (estimated!=null) button(page.actions,"核对预计安排",true,() -> preview(this,estimated));
                 else button(page.actions,"从模板添加",true,this::showTemplates);
             } else if (selected.equals(LocalDate.now())) {
-                int count=plan.entries.stream().mapToInt(WeekFragment::groups).sum();
+                int count=TrainingStats.plannedGroups(plan);
                 button(page.actions,"开始训练 · "+count+" 组",true,() -> start(plan));
             } else button(page.actions,"复制到今天",true,() -> copyFuture(plan));
         }
@@ -232,7 +233,7 @@ public final class WeekFragment extends TrainingPage {
         for (int i=0;i<7;i++) {
             Plan confirmed=data.plan(monday.plusDays(i).toString());
             if (confirmed!=null) for (Entry e:confirmed.entries)
-                muscles.merge(regions.getOrDefault(e.exerciseId,"未分类"),groups(e),Integer::sum);
+                muscles.merge(regions.getOrDefault(e.exerciseId,"未分类"),TrainingStats.groups(e,true),Integer::sum);
         }
         var sheet=new PlanSheet(this,"本周计划工作组");
         if(muscles.isEmpty()) label(sheet.box,"还没有确认计划",15,false);
@@ -252,7 +253,7 @@ public final class WeekFragment extends TrainingPage {
         line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         label(info,title,21,true).setPadding(0,0,0,0);
         String summary=display==null?"当天没有排课":display.entries.size()+" 个动作 · "+
-                display.entries.stream().mapToInt(WeekFragment::groups).sum()+" 个工作组";
+                TrainingStats.plannedGroups(display)+" 个工作组";
         label(info,summary,13,false).setPadding(0,dp(2),0,dp(1));
         if (display!=null) info.setContentDescription(title+" · "+summary+" · "+duration(data,display));
         if (!past && plan!=null) PlanSheet.chip(this,line,"统一休息",0,R.drawable.plan22_timer,() -> PlanFillUi.rest(this,plan))
@@ -276,7 +277,7 @@ public final class WeekFragment extends TrainingPage {
         if (details==null) box.setPadding(dp(13),dp(12),dp(13),dp(12));
         LinearLayout row=line(box);
         ImageView icon=new ImageView(c);
-        icon.setBackground(WeekStrip.round(c,15,c.getColor(R.color.blue_panel)));
+        icon.setBackground(ViewStyles.round(c,15,c.getColor(R.color.blue_panel)));
         boolean bench=entry.exerciseId.equals("bench-press")||entry.exerciseId.equals("incline-bench")
                 ||entry.exerciseId.equals("incline-dumbbell")||entry.exerciseId.equals("dumbbell-bench");
         icon.setImageResource(bench?R.drawable.plan22_bench:R.drawable.v22_dumbbell);
@@ -321,9 +322,6 @@ public final class WeekFragment extends TrainingPage {
                         source.day,today),s -> { if(page!=null) select(LocalDate.parse(today)); }));
     }
 
-    private static int groups(Entry e) {
-        return (int)e.sets.stream().filter(r -> !r.warmup).map(r -> r.dropId==null?r.id:r.dropId).distinct().count();
-    }
     private void select(LocalDate date) {
         day=date.toString();
         if (details!=null) details.scrollTo(0,0);
@@ -426,7 +424,7 @@ public final class WeekFragment extends TrainingPage {
             return;
         }
         StringBuilder diff=new StringBuilder(description(seen,plan.day)+" → "+plan.title+"\n"+duration(seen,plan));
-        for (Entry e:plan.entries) diff.append("\n").append(e.name).append("  ·  ").append(groups(e)).append(" 组");
+        for (Entry e:plan.entries) diff.append("\n").append(e.name).append("  ·  ").append(TrainingStats.groups(e,true)).append(" 组");
         page.confirm(plan.day+" · 核对安排",diff.toString(),"确认排课",() ->
                 page.gym.write(seen,dates.guard(s -> Training.applyPlan(s,plan),plan.day),saved -> page.toast("已安排 "+plan.day)));
     }

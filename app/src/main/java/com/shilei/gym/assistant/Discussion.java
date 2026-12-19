@@ -2,6 +2,7 @@ package com.shilei.gym.assistant;
 
 import com.shilei.gym.data.State;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import static com.shilei.gym.data.Models.*;
 import java.time.*;
 import java.util.*;
@@ -13,7 +14,7 @@ record Discussion(String dataset,long version,long grant,LocalDate day,ZoneId zo
         LocalDate today=LocalDate.now();
         Map<String,Long> ids=new LinkedHashMap<>();
         for(Session w:Training.history(s)) {
-            if(!CoachTask.effective(w)) continue;
+            if(!TrainingStats.validSession(w)) continue;
             if(id==null ? w.day.compareTo(today.minusDays(27).toString())>=0 && w.day.compareTo(today.toString())<=0
                     : id.equals(w.id)) ids.put(w.id,w.revision);
         }
@@ -36,11 +37,11 @@ record Discussion(String dataset,long version,long grant,LocalDate day,ZoneId zo
             int index=0;
             for(Entry e:w.entries) {
                 index++;
-                int done=com.shilei.gym.stats.TrainingStats.groups(e,false);
+                int done=TrainingStats.groups(e,false);
                 total+=done;
                 Set<String> missed=new HashSet<>();
                 SetRow last=null;
-                for(SetRow r:e.sets) if(!r.warmup && r.status==Status.DONE && r.actualCount!=null && r.actualCount>0) {
+                for(SetRow r:e.sets) if(TrainingStats.validWorkSet(r)) {
                     last=r;
                     if(r.count!=null && r.actualCount<r.count && (r.dropId==null || missed.add(r.dropId)))below++;
                 }

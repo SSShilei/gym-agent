@@ -13,6 +13,7 @@ import androidx.annotation.NonNull;
 import androidx.navigation.fragment.NavHostFragment;
 import com.shilei.gym.Hub;
 import com.shilei.gym.R;
+import com.shilei.gym.ui.ViewStyles;
 import com.shilei.gym.training.Planning;
 import com.shilei.gym.training.PlanFill;
 import java.util.*;
@@ -103,7 +104,7 @@ public final class TodayFragment extends TrainingPage {
                 hero.art.getLayoutParams().height=dp(140);
                 hero.headline.setTextSize(29);
             }
-            hero.eyebrow.setBackground(WeekStrip.round(requireContext(),18,color(R.color.card_surface)));
+            hero.eyebrow.setBackground(ViewStyles.round(requireContext(),18,color(R.color.card_surface)));
             boolean complete=recent!=null && active==null;
             icon(hero.eyebrow,complete?R.drawable.v22_check:R.drawable.v22_dumbbell,15,color(R.color.pine));
             hero.primary.setIconResource(complete?R.drawable.v22_chart:R.drawable.v22_play);
@@ -131,7 +132,7 @@ public final class TodayFragment extends TrainingPage {
                 bind(hero, "训练中"+(day.equals(active.day)?"":" · "+active.day),
                         title==null?"本场训练":title,done+" / "+all+" 组"+(pending>0?" · "+next:""),
                         pending==0?"核对本场":"继续训练", () -> go(R.id.workout, active.day, active.id));
-                hero.timer.setBackground(WeekStrip.round(requireContext(),11,0xff214ea9));
+                hero.timer.setBackground(ViewStyles.round(requireContext(),11,0xff214ea9));
                 countdown=hero.timer;
                 tick(Hub.seconds(this).getValue());
             } else if (recent!=null) {
@@ -139,7 +140,7 @@ public final class TodayFragment extends TrainingPage {
                         new int[]{color(R.color.v22_done),color(R.color.blue_panel)});
                 done.setCornerRadius(dp(26));
                 hero.getRoot().setBackground(done);
-                int valid=sessions.stream().flatMap(w->w.entries.stream()).mapToInt(e->TrainingStats.groups(e,false)).sum();
+                int valid=sessions.stream().mapToInt(TrainingStats::completedGroups).sum();
                 bind(hero,completedPlan?"今日已完成":"今日实绩",
                         sessions.size()==1 && recent.snapshot.title!=null?recent.snapshot.title:sessions.size()+" 场已完成",
                         valid+" 个有效工作组\n已收录至训练历史","查看报告",() -> selectSession(sessions,false));
@@ -213,7 +214,7 @@ public final class TodayFragment extends TrainingPage {
     }
     private int color(int id) { return requireContext().getColor(id); }
     private TextView type(String text,int size,boolean bold) {
-        TextView label=WeekStrip.text(requireContext(),text,size,bold,color(bold?R.color.ink:R.color.muted));
+        TextView label=ViewStyles.text(requireContext(),text,size,bold,color(bold?R.color.ink:R.color.muted));
         label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         return label;
     }
@@ -261,7 +262,7 @@ public final class TodayFragment extends TrainingPage {
         LinearLayout tile=new LinearLayout(requireContext());
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setPadding(dp(12),dp(12),dp(12),dp(12));
-        tile.setBackground(WeekStrip.round(requireContext(),20,color(R.color.card_surface)));
+        tile.setBackground(ViewStyles.round(requireContext(),20,color(R.color.card_surface)));
         tile.setOnClickListener(v -> open.run());
         LinearLayout header=line(tile);
         var name=type(title,15,true);

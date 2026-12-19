@@ -10,6 +10,8 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.shilei.gym.R;
+import com.shilei.gym.ui.ViewStyles;
+import com.shilei.gym.ui.TextChanges;
 import com.shilei.gym.Hub;
 import com.shilei.gym.ui.LocalPanels;
 import com.shilei.gym.ui.ReviewCard;
@@ -26,6 +28,7 @@ import com.shilei.gym.common.ToolsFragment;
 import com.shilei.gym.data.*;
 import com.shilei.gym.security.CloudFragment;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.stats.TrainingStats;
 import static com.shilei.gym.data.Models.*;
 import java.math.BigDecimal;
 import java.time.*;
@@ -167,13 +170,9 @@ public final class CoachFragment extends ToolsFragment {
             else if (busy()) vm.cancel();
             else submit.run();
         });
-        input.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            @Override public void afterTextChanged(android.text.Editable s) {
-                chat.draft(active,s.toString());
-                if (send != null) updateSend(busy());
-            }
+        TextChanges.after(input, s -> {
+            chat.draft(active,s.toString());
+            if (send != null) updateSend(busy());
         });
         updateSend(busy());
         var circle=rounded(R.color.coach22_primary);
@@ -459,10 +458,7 @@ public final class CoachFragment extends ToolsFragment {
         return null;
     }
     private GradientDrawable rounded(int color) {
-        GradientDrawable background=new GradientDrawable();
-        background.setCornerRadius(dp(16));
-        background.setColor(requireContext().getColor(color));
-        return background;
+        return ViewStyles.round(requireContext(),16,requireContext().getColor(color));
     }
     private void action(Prompt prompt,int icon,int tint,int tile) {
         TextView item=add(new TextView(requireContext()));
@@ -630,12 +626,12 @@ public final class CoachFragment extends ToolsFragment {
     }
     private void inspect(String workout,boolean four) {
         if (!four && workout==null) {
-            var newest=Training.history(seen).stream().filter(CoachTask::effective).findFirst();
+            var newest=Training.history(seen).stream().filter(TrainingStats::validSession).findFirst();
             if (newest.isPresent()) workout=newest.get().id;
         }
         final String selected=workout;
         if(!four && selected!=null && active.workout()==null)chat.remember("review",null,null,selected);
-        var records=Training.history(seen).stream().filter(CoachTask::effective)
+        var records=Training.history(seen).stream().filter(TrainingStats::validSession)
                 .filter(w -> four ? w.day.compareTo(LocalDate.now().minusDays(27).toString())>=0 && w.day.compareTo(today())<=0
                         : w.id.equals(selected)).collect(java.util.stream.Collectors.toList());
         ChatCards feed=new ChatCards(binding.content);

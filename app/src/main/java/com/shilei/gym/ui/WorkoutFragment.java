@@ -20,6 +20,7 @@ import com.shilei.gym.R;
 import com.shilei.gym.Hub;
 import com.shilei.gym.reminder.Reminders;
 import com.shilei.gym.data.Models.*;
+import com.shilei.gym.stats.TrainingStats;
 import com.shilei.gym.databinding.TrainingSetBinding;
 import com.shilei.gym.training.*;
 import com.shilei.gym.data.State;
@@ -94,11 +95,7 @@ public final class WorkoutFragment extends TrainingPage {
     }
     private void watch(android.widget.EditText field, String[] values, int index,String key) {
         field.setText(values[index]);
-        field.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence c, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence c, int start, int before, int count) {}
-            @Override public void afterTextChanged(android.text.Editable value) { values[index] = value.toString(); inputs.edited.add(key); caption(); }
-        });
+        TextChanges.after(field, value -> { values[index] = value.toString(); inputs.edited.add(key); caption(); });
     }
     private boolean locate = true;
 
@@ -566,7 +563,7 @@ public final class WorkoutFragment extends TrainingPage {
         if (!valid(w)) return;
         State seen=data;
         int done=sum(w.entries,Status.DONE), pending=sum(w.entries,Status.PENDING);
-        int work=WorkoutReview.work(w);
+        int work=TrainingStats.completedGroups(w);
         var dialog=track(new com.google.android.material.bottomsheet.BottomSheetDialog(requireContext()));
         var ui=com.shilei.gym.databinding.WorkoutEndBinding.inflate(getLayoutInflater());
         ui.close.setOnClickListener(v -> dialog.dismiss());
@@ -605,8 +602,7 @@ public final class WorkoutFragment extends TrainingPage {
         box.addView(divider,-1,dp(1));
         gap(divider,5);
         if (work>0) {
-            var performed=w.entries.stream().filter(e -> e.sets.stream().anyMatch(r ->
-                    !r.warmup && r.status==Status.DONE)).collect(Collectors.toList());
+            var performed=w.entries.stream().filter(e -> e.sets.stream().anyMatch(TrainingStats::validWorkSet)).collect(Collectors.toList());
             for (Entry e:performed) {
                 String prefix=performed.size()>1?identity(w,e)+" · ":"";
                 label(box,prefix+WorkoutReview.summary(e),14,false).setTextColor(color(R.color.ink));
@@ -633,10 +629,7 @@ public final class WorkoutFragment extends TrainingPage {
         behavior.setSkipCollapsed(true);
         if (page.getRoot().getHeight()>0) behavior.setMaxHeight(Math.round(page.getRoot().getHeight()*.93f));
         behavior.setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
-        var shape=new GradientDrawable();
-        float r=dp(28);
-        shape.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        shape.setColor(color(R.color.card_surface));
+        var shape=ViewStyles.sheet(requireContext());
         dialog.setOnShowListener(d -> ((View)ui.getRoot().getParent()).setBackground(shape));
         dialog.show();
     }
@@ -659,7 +652,7 @@ public final class WorkoutFragment extends TrainingPage {
         return inputs.rows.computeIfAbsent(key(session,row),ignore ->
                 new String[]{kg(row.grams),String.valueOf(row.count),null,null});
     }
-    private void complete(Session session,Entry e,SetRow row) {
+    private void complete(Session session,SetRow row) {
         if (!valid(session) || row!=target || waiting || Training.remaining(session.rest,Time.now(requireContext()))>0
                 || android.os.SystemClock.uptimeMillis()<blockUntil) return;
         String[] values=values(session,row);
@@ -707,10 +700,7 @@ public final class WorkoutFragment extends TrainingPage {
     }
     private int color(int res) { return requireContext().getColor(res); }
     private void round(View box,int res,int radius) {
-        GradientDrawable shape=new GradientDrawable();
-        shape.setColor(color(res));
-        shape.setCornerRadius(dp(radius));
-        box.setBackground(shape);
+        box.setBackground(ViewStyles.round(requireContext(),radius,color(res)));
         box.setClipToOutline(true);
     }
     private void tint(MaterialButton button,int background,int text) {
@@ -740,7 +730,7 @@ public final class WorkoutFragment extends TrainingPage {
         Entry next=next(w,current);
         String text=next==null?"核对本场":"继续练 · "+next.name;
         primary=button(page.workoutPrimary,text,true,() -> {
-            if (row!=null) complete(w,current,row);
+            if (row!=null) complete(w,row);
             else if (next==null) end(w);
             else focus(w,next);
         });
@@ -891,7 +881,7 @@ public final class WorkoutFragment extends TrainingPage {
         }
         panel.setContentDescription(entry.name+" · 查看完整示范");
         panel.setOnClickListener(v -> detail.run());
-        var tips=WeekStrip.text(requireContext(),"查看要点 ›",12,true,color(R.color.v22_active));
+        var tips=ViewStyles.text(requireContext(),"查看要点 ›",12,true,color(R.color.v22_active));
         round(tips,R.color.card_surface,16);
         tips.setPadding(dp(10),dp(5),dp(10),dp(5));
         var layout=new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);

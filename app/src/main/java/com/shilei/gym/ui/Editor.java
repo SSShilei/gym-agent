@@ -6,8 +6,6 @@ import android.widget.*;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.checkbox.MaterialCheckBox;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
@@ -64,17 +62,8 @@ final class Editor {
     }
     void show() { sheet.show(); }
     EditText field(String label, String value, int type) {
-        TextInputLayout layout = new TextInputLayout(box.getContext());
-        layout.setHint(label);
-        TextInputEditText input = new TextInputEditText(layout.getContext());
-        input.setInputType(type);
-        input.setSaveEnabled(false);
-        input.setText(value);
+        EditText input = ViewStyles.addInput(box, label, value, type);
         input.setSelectAllOnFocus(true);
-        layout.addView(input, -1, -2);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1,-2);
-        params.topMargin = page.dp(8);
-        box.addView(layout,params);
         return input;
     }
     EditText count(String label, int n) { return field(label, String.valueOf(n), InputType.TYPE_CLASS_NUMBER); }
@@ -179,7 +168,7 @@ final class Editor {
         if(context.getResources().getConfiguration().screenHeightDp<480) controls=ui.box;
         else controls.setPadding(page.dp(13),0,page.dp(13),page.dp(4));
         var searchBar=page.line(controls);
-        searchBar.setBackground(WeekStrip.round(context,14,context.getColor(R.color.fog)));
+        searchBar.setBackground(ViewStyles.round(context,14,context.getColor(R.color.fog)));
         EditText query=new androidx.appcompat.widget.AppCompatEditText(context);
         query.setBackground(null);
         query.setPadding(page.dp(14),page.dp(9),page.dp(6),page.dp(9));
@@ -228,7 +217,7 @@ final class Editor {
             }
             for(Exercise e:found) {
                 LinearLayout line = page.line(items);
-                var card=WeekStrip.round(context,16,context.getColor(R.color.card_surface));
+                var card=ViewStyles.round(context,16,context.getColor(R.color.card_surface));
                 card.setStroke(page.dp(1),context.getColor(R.color.edge));
                 line.setBackground(card);
                 line.setPadding(page.dp(13),0,page.dp(10),0);
