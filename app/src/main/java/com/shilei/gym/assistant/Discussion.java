@@ -55,8 +55,7 @@ record Discussion(String dataset,long version,long grant,LocalDate day,ZoneId zo
                     case ASSISTED -> "助力";
                     case EXTRA -> "额外";
                     default -> "总重";
-                }).append(java.math.BigDecimal.valueOf(last.actualGrams,3)
-                        .stripTrailingZeros().toPlainString()).append(" kg");
+                }).append(com.shilei.gym.ui.Units.training().label(last.actualGrams));
             }
         }
         return out+"\n"+total+" 个工作组中，"+below+" 组低于原定次数或时长。"+

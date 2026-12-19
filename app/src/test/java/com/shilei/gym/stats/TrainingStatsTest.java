@@ -201,6 +201,22 @@ public class TrainingStatsTest {
         assertNull(result().series.get(Key.of(e)).get(0).estimate.relative());
     }
 
+    @Test public void poundsOnlyChangeLabelsAndDoNotMergePersonalRecordsOrDoubleHandLoads() {
+        work(session(first,1),"bench-press",59999,8);
+        var next=session(last,100000);
+        work(next,"bench-press",60000,8);
+        var hand=work(next,"bench-press",11340,10);
+        hand.load=Load.EACH;
+        var kg=result();
+        var lb=report(state,new Range(first,last),last,null,com.shilei.gym.training.MassUnit.LB);
+        assertEquals(1,kg.records.size());
+        assertEquals(1,lb.records.size());
+        assertEquals(kg.records.get(0).source(),lb.records.get(0).source());
+        assertTrue(lb.records.get(0).title().contains("132.28 lb"));
+        assertEquals(113400L,lb.volumes.get(Load.EACH).gramReps);
+        assertEquals(kg.volumes.get(Load.TOTAL).gramReps,lb.volumes.get(Load.TOTAL).gramReps);
+    }
+
     @Test public void prDeduplicationCorrectionAndDeletionRebuildAcrossWindows() {
         Session prior = session("2026-12-30",1);
         work(prior,"bench-press",60000,8);

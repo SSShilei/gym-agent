@@ -126,7 +126,7 @@ public final class Training {
     static int snap(Gear gear, int desired) {
         if (gear.levels.isEmpty()) {
             if (gear.stepGrams == 0) return -1;
-            return gear.minGrams + Math.max(0, desired - gear.minGrams) / gear.stepGrams * gear.stepGrams;
+            return GearWeights.floor(gear,desired);
         }
         TreeSet<Integer> available = new TreeSet<>(gear.levels);
         available.removeIf(n -> n < gear.minGrams);

@@ -21,7 +21,6 @@ import com.shilei.gym.data.State;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.stats.EvidenceView;
 import com.shilei.gym.stats.EvidenceView.*;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
@@ -157,7 +156,7 @@ public final class EvidenceSheet extends LocalSheet {
         StringBuilder note=new StringBuilder("总重按重量 × 次数。");
         for (Amount a : view.amounts()) {
             if (a.load()!=Load.TOTAL) note.append(TrainingPage.load(a.load())).append(' ')
-                    .append(a.load()==Load.BODY ? a.reps()+" 次" : a.known()==0 ? "未知" : ReviewCard.kg(a.gramReps())+" kg").append("。");
+                    .append(a.load()==Load.BODY ? a.reps()+" 次" : a.known()==0 ? "未知" : ReviewCard.volume(a.gramReps())+" "+Units.training()+"·次").append("。");
             if (a.missing()>0) note.append(TrainingPage.load(a.load())).append("缺重量，仅部分统计。");
         }
         if (view.seconds()>0) note.append("计时 ").append(view.seconds()).append(" 秒。");
@@ -215,10 +214,7 @@ public final class EvidenceSheet extends LocalSheet {
         tap(text,label,run);
         ui.add(parent,text,0);
     }
-    private static String decimal(double n) { return String.format(Locale.ROOT,"%.1f",n); }
-    private static String kg(long grams) {
-        return BigDecimal.valueOf(grams,3).stripTrailingZeros().toPlainString();
-    }
+    private static String decimal(double n) { return String.format(Locale.ROOT,"%.1f",Units.training().fromKg(n)); }
     private void open(String day,String session) {
         if (seen == null || gym.state().getValue() == null || !valid(gym.state().getValue())) return;
         var host = (NavHostFragment) requireActivity().getSupportFragmentManager().findFragmentById(R.id.nav_host);
@@ -232,7 +228,7 @@ public final class EvidenceSheet extends LocalSheet {
     private static void toggle(View view) { view.setVisibility(view.isShown() ? View.GONE : View.VISIBLE); }
     private void strength(EvidenceView view) {
         var group=block();
-        group.addView(ui.text("估算 1RM · kg",15,ui.ink,true));
+        group.addView(ui.text("估算 1RM · "+Units.training(),15,ui.ink,true));
         ui.add(group,ui.text("普通总重组 · 每场取最高估算值",12,ui.sub,false),4);
         for (Compare c : view.strength()) {
             var row=ui.row();
@@ -255,8 +251,8 @@ public final class EvidenceSheet extends LocalSheet {
         var ref=point.source();
         var detail=ui.column();
         detail.setVisibility(View.GONE);
-        link(parent,ref.day()+" · "+decimal(point.kg())+" kg  ›",() -> toggle(detail));
-        link(detail,"动作 "+point.entry()+" · 第 "+ref.position()+" 组 · "+kg(point.grams())+" kg × "
+        link(parent,ref.day()+" · "+decimal(point.kg())+" "+Units.training()+"  ›",() -> toggle(detail));
+        link(detail,"动作 "+point.entry()+" · 第 "+ref.position()+" 组 · "+Units.training().label(point.grams())+" × "
                 +point.reps()+" 次\n查看本场实绩",() -> open(ref.day(),ref.sessionId()));
         ui.add(parent,detail,0);
     }
@@ -291,14 +287,14 @@ public final class EvidenceSheet extends LocalSheet {
                 last=w.grams();
                 n++;
             }
-            table.append(w.day()).append("   ").append(w.grams()==null ? "未测" : kg(w.grams())+" kg");
-            if (w.target()!=null) table.append(" · 目标 ").append(kg(w.target())).append(" kg");
+            table.append(w.day()).append("   ").append(w.grams()==null ? "未测" : Units.body().label(w.grams()));
+            if (w.target()!=null) table.append(" · 目标 ").append(Units.body().label(w.target()));
             table.append('\n');
         }
-        String delta=n>1 ? " · "+(last>first ? "+" : "")+kg(last-first)+" kg" : "";
+        String delta=n>1 ? " · "+(last>first ? "+" : "")+Units.body().label(last-first) : "";
         var head=ui.row();
         head.addView(ui.text("体重趋势",15,ui.ink,true),ui.flex(0));
-        head.addView(ui.text(kg(last)+" kg"+delta,15,ui.blue,true));
+        head.addView(ui.text(Units.body().label(last)+delta,15,ui.blue,true));
         ui.add(group,head,0);
         var privacy=ui.text("本机补充 · "+range(result.data())+" · 未上传 · 隐藏",12,ui.sub,false);
         privacy.setMinHeight(dp(30));
@@ -383,7 +379,7 @@ public final class EvidenceSheet extends LocalSheet {
                 if (i==count-1) {
                     label.setColor(orange);
                     label.setTextAlign(Paint.Align.RIGHT);
-                    c.drawText("目标 "+kg(goal),getWidth()-3*d,Math.max(12*d,y-5*d),label);
+                    c.drawText("目标 "+Units.body().format(goal),getWidth()-3*d,Math.max(12*d,y-5*d),label);
                 }
             }
             for (int i=0;i<count;i++) {

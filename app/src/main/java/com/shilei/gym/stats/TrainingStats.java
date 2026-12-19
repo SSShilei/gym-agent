@@ -5,6 +5,7 @@ import static com.shilei.gym.data.Models.*;
 import com.shilei.gym.body.Body;
 import com.shilei.gym.data.State;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.training.MassUnit;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
@@ -179,11 +180,7 @@ public final class TrainingStats {
         if (old == null || old.value < value) best.put(key, new Best(value, title, source));
     }
 
-    private static String kg(int grams) {
-        return java.math.BigDecimal.valueOf(grams, 3).stripTrailingZeros().toPlainString() + " kg";
-    }
-
-    private static void record(Map<RecordKey, Best> best, Sample point, SetRow r, Evidence source) {
+    private static void record(Map<RecordKey, Best> best, Sample point, SetRow r, Evidence source, MassUnit unit) {
         Key k = point.key;
         String name = point.name + " · ";
         if (k.timed) {
@@ -198,7 +195,7 @@ public final class TrainingStats {
             case TOTAL -> "总重";
             case BODY -> "自重";
         };
-        String load = basis + (k.load == Load.BODY ? "" : " " + kg(r.actualGrams));
+        String load = basis + (k.load == Load.BODY ? "" : " " + unit.label(r.actualGrams));
         if (k.load != Load.ASSISTED && k.load != Load.BODY)
             consider(best, new RecordKey(k, Metric.WEIGHT, null), r.actualGrams, name + "最大" + load, source);
         consider(best, new RecordKey(k, Metric.REPS, r.actualGrams), r.actualCount,
@@ -219,6 +216,10 @@ public final class TrainingStats {
 
     /** Restrict every historical contribution by session identity, not merely its date. */
     static Report report(State state, Range range, String asOf, Set<String> included) {
+        return report(state,range,asOf,included,MassUnit.KG);
+    }
+
+    public static Report report(State state, Range range, String asOf, Set<String> included, MassUnit unit) {
         Report result = new Report();
         Map<String,String> muscles = new HashMap<>();
         for (Exercise x : Training.exercises(state)) muscles.put(x.id, x.muscle);
@@ -267,7 +268,7 @@ public final class TrainingStats {
                     if (!validWorkSet(row)) continue;
                     Evidence source = new Evidence(w.id, w.day, row.id, i + 1);
                     if (first == null) first = source;
-                    record(best, point, row, source);
+                    record(best, point, row, source, unit);
                     if (!inRange) continue;
                     point.sources.add(source);
                     point.volume.add(point.key, row);

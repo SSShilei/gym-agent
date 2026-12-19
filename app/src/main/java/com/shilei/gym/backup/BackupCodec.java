@@ -24,7 +24,7 @@ public final class BackupCodec {
     private BackupCodec() {}
 
     private static final class Archive {
-        int format = 2, exerciseLibrary = 1, foodLibrary = 1;
+        int format = 3, exerciseLibrary = 1, foodLibrary = 1;
         List<Exercise> exercises;
         List<Profile> profiles;
         List<Plan> plans;
@@ -156,8 +156,12 @@ public final class BackupCodec {
                 tree.add("startedDays", JSON.toJsonTree(days));
                 tree.addProperty("format", 2);
             }
+            if (new JsonPrimitive(2).equals(tree.get("format"))) {
+                rejectNewMarkings(tree);
+                tree.addProperty("format", 3);
+            }
             Archive archive = JSON.fromJson(tree, Archive.class);
-            require(archive.format == 2 && archive.exerciseLibrary == 1 && archive.foodLibrary == 1);
+            require(archive.format == 3 && archive.exerciseLibrary == 1 && archive.foodLibrary == 1);
             State s = archive.restore();
             // Require the exact exported structure, including IDs and mandatory defaults.
             require(JSON.toJsonTree(new Archive(s)).equals(tree));
@@ -223,6 +227,17 @@ public final class BackupCodec {
             default -> throw new IOException("文件内容无效");
         }
     }
+    private static void rejectNewMarkings(JsonElement value) {
+        if (value.isJsonArray()) {
+            for (JsonElement child : value.getAsJsonArray()) rejectNewMarkings(child);
+        } else if (value.isJsonObject()) {
+            for (var field : value.getAsJsonObject().entrySet()) {
+                require(!field.getKey().endsWith("MilliLb"));
+                rejectNewMarkings(field.getValue());
+            }
+        }
+    }
+
     private static void require(boolean condition) {
         if (!condition) throw new IllegalArgumentException("备份字段无效");
     }

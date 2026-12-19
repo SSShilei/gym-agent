@@ -144,7 +144,7 @@ final class ProgressionUi {
         int i = 0;
         for (SetRow row : suggestion.entry().sets) if (!row.warmup) {
             page.label(editor.box, "工作组 " + (++i), 15, true);
-            EditText weight = target.load == Load.BODY ? null : editor.weight("计划负荷 kg · " + TrainingPage.load(target.load), row.grams);
+            EditText weight = target.load == Load.BODY ? null : editor.weight("计划负荷 · " + TrainingPage.load(target.load), row.grams);
             EditText count = editor.count(target.timed ? "秒数" : "次数", row.count);
             changes.add(() -> {
                 row.grams = Editor.grams(weight);

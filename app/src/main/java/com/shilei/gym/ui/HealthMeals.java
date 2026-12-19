@@ -160,7 +160,7 @@ abstract class HealthMeals extends HealthFoodEditor {
         for (Nutrients.Day entry : week.days()) {
             StringJoiner text = new StringJoiner("\n");
             text.add(entry.day() + "   ·   " + (entry.weight() == null ? "未称重" :
-                    Body.display(entry.weight()).toPlainString() + " kg"));
+                    Units.body().label(entry.weight().value)));
             boolean complete = true;
             for (Nutrients.Metric metric : Nutrients.Metric.values()) {
                 Nutrients.Value value = entry.values().get(metric);

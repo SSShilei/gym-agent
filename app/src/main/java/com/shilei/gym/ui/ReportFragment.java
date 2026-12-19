@@ -4,7 +4,6 @@ import com.shilei.gym.R;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
 import com.shilei.gym.stats.TrainingStats;
-import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -47,7 +46,7 @@ public final class ReportFragment extends TrainingPage {
                     label(box,"缺重量，容量未知",15,false);
                 } else {
                     label(box,(volume.missing > 0 ? "部分统计 · " : "")+load(e.load)+"容量  "+
-                            BigDecimal.valueOf(volume.gramReps,3).stripTrailingZeros().toPlainString()+" kg·次",15,false);
+                            Units.training().label(volume.gramReps)+"·次",15,false);
                 }
                 if(previous.isEmpty()) label(box,WorkoutFragment.matches(history,w,e).size()>1
                         ? "上次有多项可比实绩，请在训练详情中选择" : "首次可比记录",14,false);

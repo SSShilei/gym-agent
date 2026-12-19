@@ -30,7 +30,7 @@ import com.shilei.gym.training.PlanFill;
 import com.shilei.gym.ui.DraftPlanControls;
 import com.shilei.gym.ui.ViewStyles;
 import com.shilei.gym.assistant.WeekDraftEdit.Target;
-import java.math.BigDecimal;
+import com.shilei.gym.ui.Units;
 import java.time.*;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
@@ -1172,7 +1172,7 @@ public final class WeekFragment extends ToolsFragment {
             String range = first.maxCount != null && !first.maxCount.equals(first.count)
                     ? first.count + "–" + first.maxCount : String.valueOf(first.count);
             String weight = e.load == Load.BODY ? "" : first.grams == null ? " · 开练前填重"
-                    : " · " + BigDecimal.valueOf(first.grams, 3).stripTrailingZeros().toPlainString() + " kg";
+                    : " · " + Units.training().label(first.grams);
             out.add(e.name + " · " + e.equipment + " · " + count + " 组 × " + range + (e.timed ? " 秒" : " 次")
                     + weight + " · 休 " + first.restSeconds + " 秒");
         }
@@ -1555,7 +1555,7 @@ public final class WeekFragment extends ToolsFragment {
 
     private static String formatTarget(Entry entry, Target target) {
         String kg = entry.load == Load.BODY ? "" : target.grams() == null ? "待填重量 · " :
-                BigDecimal.valueOf(target.grams(), 3).stripTrailingZeros().toPlainString() + " kg × ";
+                Units.training().label(target.grams()) + " × ";
         return target.sets() + " 组 · " + kg + target.min() + (target.min() == target.max() ? "" : "–" + target.max())
                 + (entry.timed ? " 秒" : " 次") + " · 休 " + target.rest() + " 秒";
     }

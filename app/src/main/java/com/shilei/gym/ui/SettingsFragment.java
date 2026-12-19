@@ -3,6 +3,7 @@ package com.shilei.gym.ui;
 import android.text.InputType;
 import android.widget.EditText;
 import com.shilei.gym.R;
+import com.shilei.gym.training.MassUnit;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
 import java.util.*;
@@ -35,6 +36,12 @@ public final class SettingsFragment extends TrainingPage {
             button(box,"热身比例与时长估算",false,() -> warmup(Training.profile(data)));
             button(box,"休息提醒",false,() -> com.shilei.gym.reminder.Reminders.settings(this));
         });
+        card(box -> {
+            label(box,"计量单位",19,true);
+            unitRow(box,false);
+            unitRow(box,true);
+            button(box,"重量换算 · kg ⇄ lb",false,() -> Units.calculator(this));
+        });
         Profile profile = Training.profile(data);
         card(box -> {
             label(box,"场地与器械",19,true);
@@ -62,11 +69,25 @@ public final class SettingsFragment extends TrainingPage {
             label(box,"训练、测量和手动记餐均可离线使用。请定期导出本地记录。",14,false);
         });
     }
+    private void unitRow(android.widget.LinearLayout box, boolean body) {
+        label(box,body ? "体重" : "训练重量",15,false);
+        var row=line(box);
+        if (body) button(row,"跟随训练",Units.follows(),() -> { Units.set(requireContext(),true,null); redraw(); });
+        for (var unit : MassUnit.values()) {
+            boolean selected = body ? !Units.follows() && Units.body()==unit : Units.training()==unit;
+            var option=button(row,unit==MassUnit.KG?"公斤 kg":"磅 lb",selected,() -> {
+                Units.set(requireContext(),body,unit);
+                redraw();
+            });
+            option.setSelected(selected);
+            option.setContentDescription((body?"体重":"训练重量")+" "+unit);
+        }
+    }
     private void equipment(Profile p) {
         Map<String,Runnable> entries = new LinkedHashMap<>();
         for (Gear gear : p.gear) {
             String status = !gear.enabled ? "已停用" : !gear.levels.isEmpty() ? gear.levels.size() + " 档" :
-                    gear.stepGrams == 0 ? "无步进" : kg(gear.minGrams) + " kg 起";
+                    gear.stepGrams == 0 ? "无步进" : Units.training().label(gear.minGrams) + " 起";
             entries.put(gear.name + "    ·    " + status, () -> gear(p,gear));
         }
         entries.put("＋ 新建器械",() -> gear(p,null));
@@ -79,19 +100,32 @@ public final class SettingsFragment extends TrainingPage {
         Editor ui = new Editor(this,item == null ? "新建器械" : item.name);
         EditText name = item == null ? ui.field("器械名称","",InputType.TYPE_CLASS_TEXT) : null;
         var enabled = ui.check("可用于排课和热身",g.enabled);
-        var min = ui.weight("最小负荷 kg",g.minGrams);
-        var step = ui.weight("步进 kg",g.stepGrams);
-        var levels = ui.field("固定档位 kg", g.levels.stream().map(TrainingPage::kg)
-                .collect(Collectors.joining(", ")),InputType.TYPE_CLASS_TEXT);
-        label(ui.box,"用逗号分隔，例如 2.5, 5, 10。填写后优先按固定档位取整。",14,false);
+        var unit=Units.training();
+        var min = ui.field("最小负荷",new MassUnit.Mark(g.minGrams,g.minMilliLb).display(),InputType.TYPE_CLASS_TEXT);
+        var step = ui.field("步进",new MassUnit.Mark(g.stepGrams,g.stepMilliLb).display(),InputType.TYPE_CLASS_TEXT);
+        var levels = ui.field("固定档位",g.levels.stream().map(n -> new MassUnit.Mark(n,
+                g.levelMilliLb==null?null:g.levelMilliLb.get(n)).display()).collect(Collectors.joining(", ")),InputType.TYPE_CLASS_TEXT);
+        label(ui.box,"可填 0.5 kg、2.5 lb。未写单位按 "+unit+"。固定档位用逗号分隔，优先于步进。",14,false);
         ui.save("保存器械",() -> {
             if (name != null) g.name = value(name);
             g.enabled = enabled.isChecked();
-            g.minGrams = parseWeight(value(min));
-            g.stepGrams = parseWeight(value(step));
+            var minimum=unit.mark(value(min));
+            var stride=unit.mark(value(step));
+            g.minGrams=minimum.grams();
+            g.minMilliLb=minimum.milliLb();
+            g.stepGrams=stride.grams();
+            g.stepMilliLb=stride.milliLb();
             g.levels.clear();
-            if (!value(levels).isEmpty()) for (String number : value(levels).split("[,，、\\s]+"))
-                g.levels.add(parseWeight(number));
+            g.levelMilliLb=null;
+            if (!value(levels).isEmpty()) for (String token : value(levels).replaceAll("(?i)\\s+(?=kg|lbs?|公斤|千克|磅)","").split("[,，、\\s]+")) {
+                var mark=unit.mark(token);
+                if (g.levels.contains(mark.grams())) throw new IllegalArgumentException("档位重复，请核对");
+                g.levels.add(mark.grams());
+                if (mark.milliLb()!=null) {
+                    if (g.levelMilliLb==null) g.levelMilliLb=new LinkedHashMap<>();
+                    g.levelMilliLb.put(mark.grams(),mark.milliLb());
+                }
+            }
             gym.write(data,s -> Training.saveProfile(s,edit));
         });
     }

@@ -68,6 +68,7 @@ final class TrainingChecks {
             check(g.minGrams >= 0 && g.minGrams <= MAX_GRAMS &&
                     g.stepGrams >= 0 && g.stepGrams <= MAX_GRAMS, "器械最小值或步进无效");
             check(g.levels.size() <= 1000, "档位过多");
+            GearWeights.validate(g);
             for (int level : g.levels) check(level >= 0 && level <= MAX_GRAMS, "器械档位无效");
         }
     }

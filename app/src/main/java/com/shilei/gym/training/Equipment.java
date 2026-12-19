@@ -22,11 +22,7 @@ public final class Equipment {
         }
         if (g.stepGrams <= 0) return null;
         if (grams == null || grams < g.minGrams) return direction > 0 ? g.minGrams : null;
-        long offset = (long) grams - g.minGrams;
-        long index = direction > 0 ? offset / g.stepGrams + 1 : (offset + g.stepGrams - 1) / g.stepGrams - 1;
-        long target = g.minGrams + index * g.stepGrams;
-        if (index < 0 || target > 5_000_000) return null;
-        return (int) target;
+        return GearWeights.adjacent(g,grams,direction);
     }
 
     public static void favorite(State s, String exerciseId) {
@@ -81,6 +77,8 @@ public final class Equipment {
 
     private static void inventory(Venue v) {
         check(v.barGrams > 0 && v.barGrams <= 500_000 && v.plates.size() <= 20, "杆重或杠片种类无效");
+        GearWeights.ticks(v.barGrams,v.barMilliLb);
+        GearWeights.validate(v.plateMilliLb,v.plates.keySet());
         int pairs = 0;
         for (Map.Entry<Integer,Integer> item : v.plates.entrySet()) {
             check(item.getKey() > 0 && item.getKey() <= 500_000
@@ -99,22 +97,8 @@ public final class Equipment {
 
     /** Sparse bounded knapsack, descending denominations provide a deterministic tie-breaker. */
     public static Plates plates(Venue v, int grams) {
-        inventory(v);
         check(grams >= 0 && grams <= 5_000_000, "配片目标无效");
-        TreeMap<Integer,List<Integer>> reachable = new TreeMap<>();
-        reachable.put(v.barGrams, Collections.emptyList());
-        for (int size : new TreeSet<>(v.plates.keySet()).descendingSet()) {
-            for (int pair = 0; pair < v.plates.get(size) / 2; pair++) {
-                for (int weight : new ArrayList<>(reachable.descendingKeySet())) {
-                    if (weight >= grams || weight + 2 * size > 5_000_000) continue;
-                    int next = weight + 2 * size;
-                    List<Integer> candidate = new ArrayList<>(reachable.get(weight));
-                    candidate.add(size);
-                    if (better(candidate, reachable.get(next))) reachable.put(next, candidate);
-                    check(reachable.size() <= 20000, "档位组合过多，请减少杠片种类");
-                }
-            }
-        }
+        TreeMap<Integer,List<Integer>> reachable = combinations(v,grams);
         Map<Integer,Integer> result = new LinkedHashMap<>();
         for (int size : reachable.getOrDefault(grams, Collections.emptyList()))
             result.put(size, result.getOrDefault(size, 0) + 1);
@@ -176,21 +160,43 @@ public final class Equipment {
         Gear bar = gear(profile, "杠铃");
         bar.levels = loads(venue, bar);
         bar.stepGrams = 0;
+        bar.stepMilliLb = null;
+        bar.levelMilliLb = null;
         return profile;
     }
 
-    private static List<Integer> loads(Venue v, Gear bar) {
-        TreeSet<Integer> all = new TreeSet<>();
-        all.add(v.barGrams);
-        for (Map.Entry<Integer,Integer> item : v.plates.entrySet()) {
-            for (int pair = 0; pair < item.getValue() / 2; pair++) {
-                for (int total : new ArrayList<>(all.descendingSet())) {
-                    int next = total + 2 * item.getKey();
-                    if (next <= 5_000_000) all.add(next);
+    // Use exact ticks as the search key. Rounding a plate before adding its pair changes the total.
+    private static TreeMap<Integer,List<Integer>> combinations(Venue v, Integer target) {
+        inventory(v);
+        boolean paths = target != null;
+        TreeMap<Long,List<Integer>> exact = new TreeMap<>();
+        exact.put(GearWeights.ticks(v.barGrams,v.barMilliLb), Collections.emptyList());
+        for (int size : new TreeSet<>(v.plates.keySet()).descendingSet()) {
+            long pairWeight = 2 * GearWeights.ticks(size,GearWeights.marking(v.plateMilliLb,size));
+            for (int pair = 0; pair < v.plates.get(size) / 2; pair++) {
+                for (long weight : new ArrayList<>(exact.descendingKeySet())) {
+                    long next = weight + pairWeight;
+                    if (next > GearWeights.LIMIT || paths && GearWeights.grams(weight) >= target) continue;
+                    if (paths) {
+                        List<Integer> candidate = new ArrayList<>(exact.get(weight));
+                        candidate.add(size);
+                        if (better(candidate,exact.get(next))) exact.put(next,candidate);
+                    } else exact.put(next,Collections.emptyList());
+                    check(exact.size() <= (paths ? 20000 : 1000),
+                            paths ? "档位组合过多，请减少杠片种类" : "可达重量超过 1000 档，请减少杠片种类");
                 }
-                check(all.size() <= 1000, "可达重量超过 1000 档，请减少杠片种类");
             }
         }
+        TreeMap<Integer,List<Integer>> totals = new TreeMap<>();
+        exact.forEach((weight,parts) -> {
+            int grams = GearWeights.grams(weight);
+            if (better(parts,totals.get(grams))) totals.put(grams,parts);
+        });
+        return totals;
+    }
+
+    private static List<Integer> loads(Venue v, Gear bar) {
+        var all = combinations(v,null).navigableKeySet();
         all.removeIf(n -> n < bar.minGrams || (!bar.levels.isEmpty() && !bar.levels.contains(n)));
         return new ArrayList<>(all);
     }

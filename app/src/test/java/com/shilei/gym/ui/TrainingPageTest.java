@@ -307,6 +307,55 @@ public class TrainingPageTest {
         waitFor(() -> find(root,"记录第 1 组    60 kg × 8 次")!=null);
         return gym;
     }
+    @Test public void calculatorOnlyFillsTheCurrentDraftOnConfirmation() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var gym=startBench(controller.get(),2,0);
+            long version=gym.state().getValue().version;
+            click("本组设置");
+            click("重量换算");
+            var weight=(TextView)root.findViewById(R.id.weight);
+            find(sheet(),"132.277").setText("135");
+            assertNotNull(find(sheet(),"61.235"));
+            assertEquals("60",weight.getText().toString());
+            sheetClick("填回本组 · kg");
+            assertEquals("61.235",weight.getText().toString());
+            assertEquals(version,gym.state().getValue().version);
+            assertEquals(0,TrainingPage.sum(gym.state().getValue().active().entries,Status.DONE));
+        }
+    }
+    @Test public void switchingWorkoutUnitsPreservesDraftRestAndOriginalTargets() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var gym=startBench(controller.get(),2,90);
+            long version=gym.state().getValue().version;
+            var field=(TextView)root.findViewById(R.id.weight);
+            field.setText("2.");
+            click("重量 kg ⇄");
+            assertEquals("2.",field.getText().toString());
+            field.setText("2.5");
+            click("重量 kg ⇄");
+            waitFor(() -> find(root,"记录第 1 组    5.512 lb × 8 次")!=null);
+            assertEquals(version,gym.state().getValue().version);
+            assertEquals(com.shilei.gym.training.MassUnit.KG,Units.training());
+            ((TextView)root.findViewById(R.id.weight)).setText("0.5");
+            controller.recreate();
+            root=controller.get().getWindow().getDecorView();
+            waitFor(() -> find(root,"记录第 1 组    0.5 lb × 8 次")!=null);
+            record();
+            waitFor(() -> gym.state().getValue().active().rest!=null);
+            var session=gym.state().getValue().active();
+            var first=session.entries.get(0).sets.get(0);
+            assertEquals(Integer.valueOf(227),first.actualGrams);
+            assertEquals(Integer.valueOf(60000),first.grams);
+            assertEquals(Integer.valueOf(60000),session.snapshot.entries.get(0).sets.get(0).grams);
+            long after=gym.state().getValue().version;
+            click("重量 lb ⇄");
+            waitFor(() -> find(root,"重量 kg ⇄")!=null);
+            assertEquals(after,gym.state().getValue().version);
+            assertNotNull(gym.state().getValue().active().rest);
+            assertEquals(1,TrainingPage.sum(session.entries,Status.DONE));
+        }
+    }
+
     private static View sheet() {
         return ShadowDialog.getLatestDialog().getWindow().getDecorView();
     }

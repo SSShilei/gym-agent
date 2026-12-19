@@ -142,7 +142,7 @@ public final class BodyFragment extends HealthPage {
         if ("体重".equals(metric) || "腰围".equals(metric)) {
             Goal goal = effectiveGoal(state,today,metric);
             String target = goal == null ? "设置目标" : "目标 " +
-                    goalAmount(goal,metric).stripTrailingZeros().toPlainString()+" "+Body.unit(metric);
+                    goalAmount(goal,metric).stripTrailingZeros().toPlainString()+" "+Units.symbol(metric);
             TextView editGoal = caption(title, target + " ›",14,dark() ? color(R.color.pine) : 0xff285bd1);
             editGoal.setGravity(android.view.Gravity.CENTER_VERTICAL);
             editGoal.setTypeface(Typeface.DEFAULT_BOLD);
@@ -164,11 +164,11 @@ public final class BodyFragment extends HealthPage {
             actual.setText(styled);
         }
         if (week.size() >= 2) {
-            BigDecimal delta = Body.display(week.get(week.size()-1)).subtract(Body.display(week.get(0)));
+            BigDecimal delta = Units.difference(week.get(week.size()-1),week.get(0));
             if (getResources().getConfiguration().fontScale > 1.15f ||
                     getResources().getConfiguration().screenWidthDp < 350) values = line(box);
             TextView change = caption(values, (firstDay.equals(week.get(0).day) && current != null ? "较首日 " : "首末记录 ")
-                    + (delta.signum()>0 ? "+" : "") + delta.toPlainString() + " " + Body.unit(metric),
+                    + (delta.signum()>0 ? "+" : "") + delta.toPlainString() + " " + Units.symbol(metric),
                     12, dark() ? 0xffa4f4e4 : 0xff126858);
             change.setBackground(rounded(dark() ? 0xff184840 : 0xffdef6ee,9));
             change.setPadding(dp(8),dp(5),dp(8),dp(5));
@@ -197,12 +197,13 @@ public final class BodyFragment extends HealthPage {
         } else {
             BigDecimal total = BigDecimal.ZERO;
             for (Measurement m : week) total = total.add(Body.display(m));
-            String average = total.divide(BigDecimal.valueOf(week.size()), 1,
+            String average = "体重".equals(metric) ? Units.body().mean(total.movePointRight(3).longValueExact(),week.size()) :
+                    total.divide(BigDecimal.valueOf(week.size()), 1,
                     java.math.RoundingMode.HALF_UP).toPlainString();
             LinearLayout summary = line(box);
             TextView mean=caption(summary, "7 日均值" + (week.size() == 7 ? "" : " · " + week.size() + "/7 天"), 14, color(R.color.muted));
             flex(mean);
-            TextView amount=caption(summary,average + " " + Body.unit(metric),16,color(R.color.ink));
+            TextView amount=caption(summary,average + " " + Units.symbol(metric),16,color(R.color.ink));
             amount.setTypeface(Typeface.DEFAULT_BOLD);
             if (chart!=null) chart.linkSummary(mean,amount);
         }
@@ -322,12 +323,13 @@ public final class BodyFragment extends HealthPage {
         quick.dataset = state.dataset;
         String item = quick.metric;
         Sheet form = new Sheet();
-        EditText value = form.amount(item + " · " + Body.unit(item), null);
+        EditText value = form.amount(item + " · " + Units.symbol(item), null);
+        if ("体重".equals(item)) Units.bind(value,Units.body());
         value.setText(quick.input);
         QuickEntry entry = quick;
         quickDialog = form.open("记录" + item, "保存", () -> {
             if (entry.saving || !item.equals(entry.metric)) return;
-            Measurement measurement = Body.create(item, LocalDate.now().toString(), number(value), System.currentTimeMillis());
+            Measurement measurement = Body.create(item, LocalDate.now().toString(), measurementValue(item,value), System.currentTimeMillis());
             entry.saving = true;
             entry.pending = measurement.id;
             entry.input = value.getText().toString();
@@ -343,9 +345,10 @@ public final class BodyFragment extends HealthPage {
 
     private void quick(State seen) {
         Sheet form = new Sheet();
-        EditText input = form.amount("体重 kg", null);
+        EditText input = form.amount("体重 "+Units.body(), null);
+        Units.bind(input,Units.body());
         form.open("现在的体重", "保存", () -> {
-            Measurement value = Body.create("体重", LocalDate.now().toString(), number(input), System.currentTimeMillis());
+            Measurement value = Body.create("体重", LocalDate.now().toString(), measurementValue("体重",input), System.currentTimeMillis());
             gym.write(seen, s -> Body.save(s, value));
         });
     }
@@ -354,13 +357,13 @@ public final class BodyFragment extends HealthPage {
         return "体重".equals(key)?Nutrients.goal(state,day,true):Nutrients.waistGoal(state,day);
     }
     private static BigDecimal goalAmount(Goal goal,String key) {
-        return "体重".equals(key)?BigDecimal.valueOf(goal.weightGrams,3):BigDecimal.valueOf(goal.waistMillimeters,1);
+        return "体重".equals(key)?Units.body().number(goal.weightGrams):BigDecimal.valueOf(goal.waistMillimeters,1);
     }
     private void goal(State seen, String day) {
         final String key=metric;
         Sheet form = new Sheet();
         Goal original = effectiveGoal(seen,day,key);
-        EditText amount = measurementInput(form,"目标"+key+" "+Body.unit(key), original==null?null:goalAmount(original,key),null);
+        EditText amount = measurementInput(form,key,"目标"+key+" "+Units.symbol(key), original==null?null:goalAmount(original,key),null);
         var effective=line(form.fields);
         flex(caption(effective,"生效日期",14,color(R.color.muted)));
         var dateButton = softButton(day, null);
@@ -369,7 +372,7 @@ public final class BodyFragment extends HealthPage {
         form.open("修改"+key+"目标", "保存", () -> {
             Goal target = new Goal();
             target.day = dateButton.getText().toString();
-            int result=Body.create(key,target.day,number(amount),System.currentTimeMillis()).value;
+            int result=Body.create(key,target.day,measurementValue(key,amount),System.currentTimeMillis()).value;
             if ("体重".equals(key)) target.weightGrams=result;
             else target.waistMillimeters=result;
             gym.write(seen, s -> Nutrients.saveGoal(s, target));
@@ -391,8 +394,8 @@ public final class BodyFragment extends HealthPage {
         Measurement b = Body.on(state, metric, dates[1]);
         String difference = "";
         if (a != null && b != null) {
-            BigDecimal delta = Body.display(b).subtract(Body.display(a));
-            difference = "  ·  " + (delta.signum() > 0 ? "+" : "") + delta.toPlainString() + " " + Body.unit(metric);
+            BigDecimal delta = Units.difference(b,a);
+            difference = "  ·  " + (delta.signum() > 0 ? "+" : "") + delta.toPlainString() + " " + Units.symbol(metric);
         }
         caption(comparison,(a == null ? "未测量" : value(a)) + "  →  " + (b == null ? "未测量" : value(b))
                 + difference,14,color(R.color.ink)).setGravity(android.view.Gravity.CENTER);
@@ -448,14 +451,23 @@ public final class BodyFragment extends HealthPage {
     }
 
     private String value(Measurement m) {
-        return Body.display(m).toPlainString() + " " + Body.unit(m.metric);
+        return Units.display(m).toPlainString() + " " + Units.symbol(m.metric);
     }
 
     private static ZonedDateTime localTime(Measurement m) {
         return Instant.ofEpochMilli(m.measuredAt).atZone(ZoneId.of(m.zone));
     }
 
-    private EditText measurementInput(Sheet form,String title,BigDecimal initial,Measurement previous) {
+    private static BigDecimal measurementValue(String metric,EditText field) {
+        if (!"体重".equals(metric) || Editor.value(field).isEmpty()) return number(field);
+        return BigDecimal.valueOf(Units.unit(field).parse(Editor.value(field)),3);
+    }
+
+    private static BigDecimal prior(EditText field, Measurement previous) {
+        return "体重".equals(previous.metric) ? Units.unit(field).number(previous.value) : Body.display(previous);
+    }
+
+    private EditText measurementInput(Sheet form,String key,String title,BigDecimal initial,Measurement previous) {
         LinearLayout header=line(form.fields);
         TextView label=caption(header,title,14,color(R.color.muted));
         flex(label);
@@ -476,8 +488,9 @@ public final class BodyFragment extends HealthPage {
         input.setSelectAllOnFocus(true);
         input.setHint("—");
         if(initial!=null) input.setText(initial.stripTrailingZeros().toPlainString());
+        if ("体重".equals(key)) Units.toggle(input,label,Units.body(),title.substring(0,title.lastIndexOf(' ')));
         if(previous!=null) {
-            var use=row(header,"上次 "+value(previous),() -> input.setText(Body.display(previous).toPlainString()));
+            var use=row(header,"上次 "+value(previous),() -> input.setText(prior(input,previous).toPlainString()));
             use.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
             use.setTextColor(color(R.color.v22_active));
             use.setTextSize(13);
@@ -495,7 +508,7 @@ public final class BodyFragment extends HealthPage {
         var button=softButton(direction>0?"＋":"−",() -> {
             try {
                 BigDecimal number=number(input);
-                if (number==null && previous!=null) number=Body.display(previous);
+                if (number==null && previous!=null) number=prior(input,previous);
                 if (number==null) { input.requestFocus(); toast("请先输入数值"); return; }
                 BigDecimal next=number.add(BigDecimal.valueOf(direction,1));
                 if(next.signum()<=0) return;
@@ -504,7 +517,10 @@ public final class BodyFragment extends HealthPage {
             } catch(IllegalArgumentException invalid) { toast(invalid.getMessage()); }
         });
         button.setTextSize(20);
-        button.setContentDescription((direction>0?"增加":"减少")+" 0.1 "+Body.unit(metric));
+        Runnable describe=() -> button.setContentDescription((direction>0?"增加":"减少")+" 0.1 "+
+                (input.getTag() instanceof com.shilei.gym.training.MassUnit unit?unit:Units.symbol(metric)));
+        describe.run();
+        TextChanges.after(input,ignored -> describe.run());
         return button;
     }
 
@@ -513,8 +529,8 @@ public final class BodyFragment extends HealthPage {
         ZonedDateTime start = original == null ? ZonedDateTime.now() : localTime(original);
         var history=Body.history(seen,metric);
         Measurement previous=original==null && !history.isEmpty() ? history.get(0) : null;
-        EditText input = measurementInput(form,metric + " · " + Body.unit(metric),
-                original == null ? null : Body.display(original),previous);
+        EditText input = measurementInput(form,metric,metric + " · " + Units.symbol(metric),
+                original == null ? null : Units.display(original),previous);
         MaterialButton day = softButton(original == null ? start.toLocalDate().toString() : original.day, null);
         day.setOnClickListener(v -> date(day.getText().toString(), day::setText));
         LinearLayout stamp = line(form.fields);
@@ -547,7 +563,7 @@ public final class BodyFragment extends HealthPage {
             LocalTime chosen = LocalTime.parse(time.getText(), CLOCK);
             long at = LocalDate.parse(date).atTime(chosen.withSecond(start.getSecond()).withNano(start.getNano()))
                     .atZone(start.getZone()).toInstant().toEpochMilli();
-            Measurement updated = Body.create(metric, date, number(input), at);
+            Measurement updated = Body.create(metric, date, measurementValue(metric,input), at);
             if (original != null) {
                 updated.id = original.id;
                 updated.revision = original.revision;

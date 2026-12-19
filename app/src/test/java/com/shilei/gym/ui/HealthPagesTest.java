@@ -72,6 +72,40 @@ public class HealthPagesTest {
         }
     }
 
+    @Test @Config(qualifiers="w320dp-h700dp-night")
+    public void independentBodyUnitConvertsPoundsAndLeavesWaistAlone() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            await(() -> gym.state().getValue()!=null);
+            var root=activity.getWindow().getDecorView();
+            var nav=host(activity).getNavController();
+            nav.navigate(R.id.settings);
+            await(() -> find(root,"外观")!=null);
+            androidx.recyclerview.widget.RecyclerView list=root.findViewById(R.id.list);
+            list.scrollToPosition(2);
+            await(() -> find(root,"磅 lb")!=null);
+            find(root,"磅 lb").performClick();
+            assertEquals(com.shilei.gym.training.MassUnit.LB,Units.training());
+            assertEquals(Units.training(),Units.body());
+            Units.set(activity,true,com.shilei.gym.training.MassUnit.LB);
+            Units.set(activity,false,com.shilei.gym.training.MassUnit.KG);
+            Units.load(activity);
+            assertEquals("lb",Units.symbol("体重"));
+            assertEquals("cm",Units.symbol("腰围"));
+            assertEquals(0,gym.state().getValue().version);
+            nav.navigate(R.id.body);
+            await(() -> find(root,"＋  记录今天的体重")!=null);
+            find(root,"＋  记录今天的体重").performClick();
+            View form=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            firstInput(form).setText("150.5");
+            find(form,"保存").performClick();
+            await(() -> !gym.state().getValue().measurements.isEmpty());
+            assertEquals(68266,gym.state().getValue().measurements.get(0).value);
+            assertNotNull(find(root,"150.5 lb"));
+        }
+    }
+
     @Test public void manualMeasurementPersistsAndShowsTrend() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();

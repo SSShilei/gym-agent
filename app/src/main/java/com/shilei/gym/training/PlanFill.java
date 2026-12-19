@@ -49,6 +49,9 @@ public final class PlanFill {
         public Integer step(Integer current,int direction) {
             return Equipment.step(equipment,entry.equipment,current,direction);
         }
+        public boolean acceptsWeight(int grams) {
+            return GearWeights.allowed(gear(equipment,entry.equipment),grams);
+        }
 
         /** Only affects this entry. Removing a drop parent removes its children together. */
         public void resize(int count) {
@@ -102,13 +105,7 @@ public final class PlanFill {
                 }
                 case WEIGHT -> {
                     checkValues(entry,value,row.count);
-                    if (value!=null) {
-                        Gear g=gear(equipment,entry.equipment);
-                        check(g.enabled && (g.levels.isEmpty()
-                                ? value>=g.minGrams && (g.stepGrams==0 || (value-g.minGrams)%g.stepGrams==0)
-                                : value>=g.minGrams && g.levels.contains(value)),
-                                "该重量不在当前器械档位，请用加减按钮选择");
-                    }
+                    if (value!=null) check(acceptsWeight(value),"该重量不在当前器械档位，请用加减按钮选择");
                     row.grams=value;
                 }
             }

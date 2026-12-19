@@ -14,6 +14,7 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.shilei.gym.Hub;
 import com.shilei.gym.R;
 import com.shilei.gym.ui.ViewStyles;
+import com.shilei.gym.ui.Units;
 import com.shilei.gym.training.Planning;
 import com.shilei.gym.training.PlanFill;
 import java.util.*;
@@ -202,8 +203,8 @@ public final class TodayFragment extends TrainingPage {
                 Measurement m=Body.on(data,"体重",LocalDate.parse(day).minusDays(6-i).toString());
                 if(m!=null) week[i]=m.value;
             }
-            tile(tiles,"体重",weight==null?"未记录":kg(weight.value),weight==null?"":"kg",
-                    mean.days()>0?"7 日均值 "+mean.kg().setScale(1,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+" kg":"记录今天的体重",
+            tile(tiles,"体重",weight==null?"未记录":Units.body().format(weight.value),weight==null?"":Units.body().toString(),
+                    mean.days()>0?"7 日均值 "+Units.body().mean(mean.totalGrams(),mean.days())+" "+Units.body():"记录今天的体重",
                     new SnapshotChart(requireContext(),0,week),() -> Hub.measure(this,null));
             frame.addView(section,-1,-2);
         });

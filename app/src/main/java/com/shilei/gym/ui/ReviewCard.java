@@ -16,7 +16,6 @@ import com.shilei.gym.data.Models.Load;
 import com.shilei.gym.stats.EvidenceView;
 import com.shilei.gym.stats.EvidenceView.*;
 import com.shilei.gym.stats.TrainingStats;
-import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.util.*;
@@ -147,8 +146,8 @@ public final class ReviewCard {
         p.leftMargin=dp(left);
         return p;
     }
-    static String kg(long grams) {
-        return NumberFormat.getNumberInstance(Locale.US).format(BigDecimal.valueOf(grams,3));
+    static String volume(long grams) {
+        return NumberFormat.getNumberInstance(Locale.US).format(Units.training().number(grams));
     }
     static void tap(View v,String description,Runnable action) {
         v.setContentDescription(description);
@@ -173,8 +172,8 @@ public final class ReviewCard {
         }
         String total="—";
         for (Amount a : view.amounts()) if (a.load()==Load.TOTAL)
-            total=a.known()==0 ? "未知" : kg(a.gramReps());
-        tile(grid,total,"总重 kg",null);
+            total=a.known()==0 ? "未知" : volume(a.gramReps());
+        tile(grid,total,"总重 "+Units.training()+"·次",null);
         tile(grid,Integer.toString(view.groups()),"工作组",null);
     }
     private void tile(LinearLayout row,String value,String label,Runnable action) {

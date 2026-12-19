@@ -140,7 +140,7 @@ public final class DecisionSheet extends LocalSheet {
                 row.setBackground(ui.fill(ui.paper,16));
                 row.setPadding(dp(14),dp(12),dp(14),dp(12));
                 row.addView(ui.text(parts[0],15,parts[0].endsWith("已采纳")?ui.green:ui.ink,true));
-                if(parts.length==2) ui.add(row,ui.text(compact(parts[1]),14,ui.sub,false),6);
+                if(parts.length==2) ui.add(row,ui.text(compact(Units.changeDetail(parts[1])),14,ui.sub,false),6);
                 ui.add(panel.content,row,10);
             }
         }
@@ -255,7 +255,7 @@ public final class DecisionSheet extends LocalSheet {
                     refresh(preview);
                 });
                 card.addView(check,-1,-2);
-                String diff=compact(change.detail());
+                String diff=compact(Units.changeDetail(change.detail()));
                 var detail=ui.text(diff,14,ui.blue,true);
                 var reason=ui.text(change.reason(),12,ui.sub,false);
                 int start=dp(ui.compact?12:44);
@@ -275,7 +275,7 @@ public final class DecisionSheet extends LocalSheet {
                 ui.add(panel.content,card,10);
                 continue;
             }
-            label(change.detail(),true);
+            label(Units.changeDetail(change.detail()),true);
             label(change.reason(),false);
         }
         for (String reason : preview.unchanged()) label(reason,false);

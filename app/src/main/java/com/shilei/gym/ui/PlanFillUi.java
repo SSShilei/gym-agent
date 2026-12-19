@@ -53,7 +53,8 @@ final class PlanFillUi {
     private final EnumSet<Field> changed=EnumSet.noneOf(Field.class);
     private EditText size;
     private TextView save,summary,hint,toggle;
-    private boolean dirty;
+    private boolean dirty, converting;
+    private MassUnit unit=Units.training();
     private final List<Cell> cells=new ArrayList<>();
     private record Cell(String id,Field field,EditText input) {}
     private LinearLayout rows;
@@ -96,11 +97,12 @@ final class PlanFillUi {
         edit.ui.show();
     }
 
-    static String summary(Entry e) {
+    static String summary(Entry e) { return summary(e,Units.training()); }
+    private static String summary(Entry e, MassUnit unit) {
         String text=PlanFill.groupCount(e)+" 组";
         Set<String> loads=new LinkedHashSet<>(),rests=new LinkedHashSet<>();
         for (SetRow r:e.sets) if (!r.warmup) {
-            loads.add(amount(e,r.grams,r.count));
+            loads.add(amount(e,r.grams,r.count,unit));
             rests.add(r.restSeconds==0?"不计时":r.restSeconds+" 秒");
         }
         return text+" · "+(e.load==Load.EACH?"每手 ":e.load==Load.ASSISTED?"辅助 ":e.load==Load.EXTRA?"额外负重 ":"")
@@ -116,7 +118,7 @@ final class PlanFillUi {
         ((LinearLayout.LayoutParams)line.getLayoutParams()).bottomMargin=page.dp(9);
         SetRow first=entry.sets.stream().filter(PlanFill::ordinary).findFirst().orElseThrow();
         counter(null,"工作组数",PlanFill.groupCount(entry));
-        if (entry.load!=Load.BODY) counter(WEIGHT,(entry.load==Load.EACH?"每手":entry.load==Load.TOTAL?"重量":load(entry.load))+" kg",first.grams);
+        if (entry.load!=Load.BODY) counter(WEIGHT,(entry.load==Load.EACH?"每手":entry.load==Load.TOTAL?"重量":load(entry.load))+" "+unit,first.grams);
         counter(COUNT,entry.timed?"时长（秒）":"次数",first.count);
         counter(REST,"休息（秒）",first.restSeconds);
         presets();
@@ -192,7 +194,8 @@ final class PlanFillUi {
         input.setSelectAllOnFocus(true);
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
                 (field==WEIGHT?android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL:0));
-        input.setText(field==WEIGHT?kg(initial):String.valueOf(initial));
+        if (field==WEIGHT) Units.bind(input,unit);
+        input.setText(field==WEIGHT?unit.edit(initial):String.valueOf(initial));
         input.setHint("—");
         input.setContentDescription(label);
         input.setTextSize(sizeSp);
@@ -210,7 +213,14 @@ final class PlanFillUi {
     private void counter(Field field,String label,Integer initial) {
         LinearLayout line=page.line(ui.box);
         line.setMinimumHeight(page.dp(52));
-        page.label(line,label,13,false);
+        var title=page.label(line,label,13,false);
+        if (field==WEIGHT) {
+            title.setText(page.getString(R.string.weight_switch,label));
+            title.setTextColor(page.requireContext().getColor(R.color.v22_active));
+            title.setMinHeight(page.dp(48));
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            title.setOnClickListener(v -> switchWeight(title));
+        }
         var minus=PlanSheet.chip(page,line,"−",R.color.v22_chip,0,() -> step(field,-1));
         EditText input=input(label,field,initial,22);
         line.addView(input,page.dp(72),-2);
@@ -226,9 +236,36 @@ final class PlanFillUi {
         }
         minus.setContentDescription("减少"+label);
         plus.setContentDescription("增加"+label);
+        if (field==WEIGHT) {
+            LinearLayout options=page.line(ui.box);
+            Runnable refresh=() -> {
+                minus.setContentDescription("减少"+input.getContentDescription());
+                plus.setContentDescription("增加"+input.getContentDescription());
+                options.removeAllViews();
+                options.setVisibility(View.GONE);
+                minus.setEnabled(false);
+                plus.setEnabled(false);
+                Integer grams;
+                try { grams=Editor.grams(input); }
+                catch (IllegalArgumentException unfinished) { return; }
+                Integer lower=grams==null?null:draft.step(grams,-1);
+                Integer upper=draft.step(grams,1);
+                minus.setEnabled(lower!=null);
+                plus.setEnabled(upper!=null);
+                if (grams==null || draft.acceptsWeight(grams) || lower==null && upper==null) return;
+                options.setVisibility(View.VISIBLE);
+                page.label(options,lower==null?"最轻为":upper==null?"最重为":"可选档位",13,false);
+                for (Integer choice:new Integer[]{lower,upper}) if (choice!=null)
+                    PlanSheet.chip(page,options,unit.preciseLabel(choice),R.color.v22_chip,0,
+                            () -> input.setText(unit.edit(choice)));
+            };
+            TextChanges.after(input,ignored -> refresh.run());
+            refresh.run();
+        }
         if (field==null) size=input;
         else inputs.put(field,input);
         TextChanges.after(input, value -> {
+            if (converting) return;
             dirty=true;
             if (summary==null) return;
             if (field!=null) changed.add(field);
@@ -241,6 +278,31 @@ final class PlanFillUi {
             }
             if (!expanded) preview();
         });
+    }
+
+    private void switchWeight(TextView title) {
+        var fields = new ArrayList<EditText>();
+        fields.add(inputs.get(WEIGHT));
+        for (Cell cell : cells) if (cell.field==WEIGHT) fields.add(cell.input);
+        List<Integer> values = new ArrayList<>();
+        for (var field : fields) {
+            try { values.add(Editor.grams(field)); }
+            catch (IllegalArgumentException invalid) { field.setError(invalid.getMessage()); return; }
+        }
+        MassUnit before=unit;
+        unit=unit.other();
+        converting=true;
+        try {
+            for (int i=0;i<fields.size();i++) {
+                var field=fields.get(i);
+                Units.bind(field,unit);
+                field.setContentDescription(field.getContentDescription().toString().replace(before.toString(),unit.toString()));
+                field.setText(unit.edit(values.get(i)));
+            }
+            title.setText(title.getText().toString().replace(before.toString(),unit.toString()));
+            if (expanded) summary.setText(summary(draft.snapshot(),unit));
+            else preview();
+        } finally { converting=false; }
     }
 
     private void preview() {
@@ -260,7 +322,7 @@ final class PlanFillUi {
                 if (changed.contains(REST)) r.restSeconds=Editor.number(inputs.get(REST),0,3600);
                 if (changed.contains(COUNT)) r.count=Editor.number(inputs.get(COUNT),1,entry.timed?86400:10000);
             }
-            summary.setText(summary(copy));
+            summary.setText(summary(copy,unit));
             save.setText(page.getString(sameTargets(copy)?R.string.plan22_current:R.string.plan22_fill,ordinary));
         } catch (IllegalArgumentException error) { summary.setText(error.getMessage()); }
     }
@@ -270,7 +332,7 @@ final class PlanFillUi {
         if (f==WEIGHT) {
             Integer next=draft.step(Editor.grams(input),direction);
             if (next==null) throw new IllegalArgumentException("没有可用的相邻档位");
-            input.setText(kg(next));
+            input.setText(unit.edit(next));
         } else {
             int min=f==REST?0:1, max=f==REST?3600:f==null?100:entry.timed?86400:10000;
             int value=Editor.number(input,min,max);
@@ -313,7 +375,7 @@ final class PlanFillUi {
             for (Cell cell:cells) {
                 SetRow row=State.require(current.sets,cell.id);
                 String value=switch (cell.field) {
-                    case WEIGHT -> kg(row.grams);
+                    case WEIGHT -> unit.edit(row.grams);
                     case COUNT -> String.valueOf(row.count);
                     case REST -> String.valueOf(row.restSeconds);
                 };
@@ -349,7 +411,7 @@ final class PlanFillUi {
         save.setText(page.getString(expanded?R.string.plan22_save:
                 sameTargets(current)?R.string.plan22_current:R.string.plan22_fill,editable));
         summary.setVisibility(expanded?View.GONE:View.VISIBLE);
-        summary.setText(summary(current));
+        summary.setText(summary(current,unit));
         rows.removeAllViews();
         cells.clear();
         toggle.setText(expanded?"收起明细":"逐组微调");
@@ -366,14 +428,14 @@ final class PlanFillUi {
         for (SetRow row:current.sets) {
             if (row.warmup) continue;
             if (row.dropId!=null) {
-                page.label(rows,"递减段 · "+amount(entry,row.grams,row.count)+" · 单独设置",14,false);
+                page.label(rows,"递减段 · "+amount(entry,row.grams,row.count,unit)+" · 单独设置",14,false);
                 continue;
             }
             var line=page.line(rows);
             line.setMinimumHeight(page.dp(52));
             page.label(line,String.valueOf(++index),14,true).setLayoutParams(new LinearLayout.LayoutParams(page.dp(32),-2));
             String number="第 "+index+" 组";
-            if (entry.load!=Load.BODY) cell(line,row.id,number+load(entry.load)+" kg",WEIGHT,row.grams);
+            if (entry.load!=Load.BODY) cell(line,row.id,number+load(entry.load)+" "+unit,WEIGHT,row.grams);
             else page.label(line,"自重",13,false).setGravity(Gravity.CENTER);
             cell(line,row.id,number+(entry.timed?"秒数":"次数"),COUNT,row.count);
             cell(line,row.id,number+"休息秒",REST,row.restSeconds);
@@ -397,7 +459,7 @@ final class PlanFillUi {
     }
     private void applyFirst(Field f,Integer value) {
         draft.fill(f,value);
-        inputs.get(f).setText(f==WEIGHT?kg(value):String.valueOf(value));
+        inputs.get(f).setText(f==WEIGHT?unit.edit(value):String.valueOf(value));
         changed.clear();
         expanded=true;
         render();
@@ -409,9 +471,9 @@ final class PlanFillUi {
                 if (!e.exerciseId.equals(entry.exerciseId) || e.timed!=entry.timed || e.load!=entry.load) continue;
                 for (SetRow row:e.sets) if (!row.warmup && row.status==Status.DONE && row.dropId==null) {
                     String key=session.day+" · 动作 "+(session.entries.indexOf(e)+1)+" · 组 "+(e.sets.indexOf(row)+1)
-                            +" · "+amount(e,row.actualGrams,row.actualCount);
+                            +" · "+amount(e,row.actualGrams,row.actualCount,unit);
                     choices.put(key,() -> page.confirm("带入这组实绩？","将覆盖普通工作组的重量及目标输入，保留休息。","带入",() -> {
-                        if(entry.load!=Load.BODY) inputs.get(WEIGHT).setText(kg(row.actualGrams));
+                        if(entry.load!=Load.BODY) inputs.get(WEIGHT).setText(unit.edit(row.actualGrams));
                         inputs.get(COUNT).setText(String.valueOf(row.actualCount));
                     }));
                 }

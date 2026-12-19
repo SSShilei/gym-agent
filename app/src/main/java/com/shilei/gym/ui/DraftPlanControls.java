@@ -74,10 +74,10 @@ public final class DraftPlanControls {
 
     public void weight(Load load, Integer grams, BiFunction<Integer, Integer, Integer> step) {
         if (load == Load.BODY) return;
-        weight = input(TrainingPage.load(load) + " kg", TrainingPage.kg(grams), true, direction -> {
+        weight = input(TrainingPage.load(load) + " " + Units.training(), Units.training().edit(grams), true, direction -> {
             Integer next = step.apply(grams(), direction);
             if (next == null) throw new IllegalArgumentException("没有可用的相邻档位");
-            return TrainingPage.kg(next);
+            return Units.unit(weight).edit(next);
         });
     }
 
@@ -103,6 +103,7 @@ public final class DraftPlanControls {
         field.setText(value);
         field.setHint("—");
         field.setContentDescription(label);
+        if (decimal) Units.toggle(field,name,Units.training(),label.substring(0,label.lastIndexOf(' ')));
         field.setTextSize(21);
         field.setGravity(Gravity.CENTER);
         field.setTypeface(Typeface.DEFAULT_BOLD);
@@ -122,7 +123,9 @@ public final class DraftPlanControls {
                 }
             });
             b.setTextSize(20);
-            b.setContentDescription((delta < 0 ? "减少" : "增加") + label);
+            Runnable describe=() -> b.setContentDescription((delta < 0 ? "减少" : "增加") + field.getContentDescription());
+            describe.run();
+            if (decimal) TextChanges.after(field,ignored -> describe.run());
             b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), -2));
             b.setPadding(0, 0, 0, 0);
             if (delta < 0) {

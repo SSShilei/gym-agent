@@ -73,6 +73,7 @@ public final class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         getDelegate().setLocalNightMode(getSharedPreferences("appearance", MODE_PRIVATE)
                 .getInt("mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
+        com.shilei.gym.ui.Units.load(this);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
@@ -124,6 +125,8 @@ public final class MainActivity extends AppCompatActivity {
         });
         String[] dataset = {null};
         model.state().observe(this, value -> {
+            if (value!=null) com.shilei.gym.ui.Units.clearStaleSession(this,
+                    value.active()==null ? null : value.dataset+"/"+value.active().id);
             state = value;
             heartbeat();
             if (!value.dataset.equals(dataset[0])) {

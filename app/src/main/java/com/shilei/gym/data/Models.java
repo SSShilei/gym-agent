@@ -29,6 +29,9 @@ public final class Models {
         public String name;
         public boolean enabled = true;
         public int minGrams, stepGrams;
+        // Optional nameplate values in thousandths of a pound. Null means exact metric grams.
+        public Integer minMilliLb, stepMilliLb;
+        public java.util.Map<Integer,Integer> levelMilliLb;
         public List<Integer> levels = new ArrayList<>();
     }
 
@@ -139,6 +142,8 @@ public final class Models {
         public Profile profile;
         public boolean active;
         public int barGrams = 20000;
+        public Integer barMilliLb;
+        public java.util.Map<Integer,Integer> plateMilliLb;
         public java.util.Map<Integer,Integer> plates = new java.util.LinkedHashMap<>();
     }
 

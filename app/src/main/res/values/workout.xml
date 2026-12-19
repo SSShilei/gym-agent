@@ -1,7 +1,8 @@
 <resources>
     <string name="confirm_set">完成</string>
     <string name="set_minimize">收起训练</string>
-    <string name="set_grams">实绩 kg</string>
+    <string name="set_grams">实绩 %1$s</string>
+    <string name="weight_switch">%1$s ⇄</string>
     <string name="set_seconds">秒</string>
     <string name="set_reps">次数</string>
 </resources>

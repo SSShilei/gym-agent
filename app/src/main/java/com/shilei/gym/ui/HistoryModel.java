@@ -12,7 +12,7 @@ import java.util.concurrent.Executors;
 /** Distinct query and snapshot identities prevent late chart results from replacing corrections. */
 public final class HistoryModel extends ViewModel {
     enum Tab { OVERVIEW, CALENDAR, EXERCISE, REPORT }
-    record Query(String dataset, long version, Period period, LocalDate date, LocalDate today) {}
+    record Query(String dataset, long version, Period period, LocalDate date, LocalDate today, com.shilei.gym.training.MassUnit unit) {}
     record Data(Query request, Range range, Report current, Report prior, java.util.List<Bucket> buckets) {}
     final MutableLiveData<Data> result = new MutableLiveData<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -35,14 +35,14 @@ public final class HistoryModel extends ViewModel {
             selected = null;
             filter = null;
         }
-        Query query = new Query(state.dataset, state.version, requested, day, today);
+        Query query = new Query(state.dataset, state.version, requested, day, today, Units.training());
         if (!query.equals(active)) {
             active = query;
             worker.execute(() -> {
                 if (!query.equals(active)) return;
                 Range range = requested.range(day);
                 String cutoff = (day.isAfter(today) ? today : day).toString();
-                Report current = TrainingStats.report(state, range, cutoff);
+                Report current = TrainingStats.report(state, range, cutoff, null, query.unit());
                 if (!query.equals(active)) return;
                 Report previous = requested == Period.ALL ? null : TrainingStats.report(state,
                         requested.range(requested.move(day, -1)), cutoff);

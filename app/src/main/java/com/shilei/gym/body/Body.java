@@ -29,7 +29,8 @@ public final class Body {
     }
 
     private static int scale(String metric) {
-        return "kg".equals(unit(metric)) ? 3 : 1;
+        unit(metric); // Validate the metric independently of display preferences.
+        return "体重".equals(metric) ? 3 : 1;
     }
 
     public static Measurement create(String metric, String day, BigDecimal displayValue, long measuredAt) {
@@ -109,9 +110,13 @@ public final class Body {
         return new ArrayList<>(days.values());
     }
 
-    public record Average(BigDecimal kg, int days) {
+    public record Average(int totalGrams, int days) {
+        public BigDecimal kg() {
+            return days == 0 ? null : BigDecimal.valueOf(totalGrams, 3)
+                    .divide(BigDecimal.valueOf(days), 3, java.math.RoundingMode.HALF_UP).stripTrailingZeros();
+        }
         public String label() {
-            return days == 0 ? "近 7 日没有体重记录" : "7 日均重 " + kg.toPlainString() + " kg · 覆盖 " + days + "/7 天";
+            return days == 0 ? "近 7 日没有体重记录" : "7 日均重 " + kg().toPlainString() + " kg · 覆盖 " + days + "/7 天";
         }
     }
 
@@ -123,8 +128,7 @@ public final class Body {
             count++;
             grams += m.value;
         }
-        return new Average(count == 0 ? null : BigDecimal.valueOf(grams, 3)
-                .divide(BigDecimal.valueOf(count), 3, java.math.RoundingMode.HALF_UP).stripTrailingZeros(), count);
+        return new Average(grams, count);
     }
 
     public static Measurement on(State state, String metric, String day) {

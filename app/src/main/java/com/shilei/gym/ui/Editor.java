@@ -7,6 +7,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.shilei.gym.R;
+import com.shilei.gym.training.MassUnit;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.training.Training;
 import java.math.BigDecimal;
@@ -68,7 +69,24 @@ final class Editor {
     }
     EditText count(String label, int n) { return field(label, String.valueOf(n), InputType.TYPE_CLASS_NUMBER); }
     EditText weight(String label, Integer g) {
-        return field(label, kg(g), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        return weight(label,g,page.editorUnit());
+    }
+    EditText weight(String label, Integer grams, MassUnit initial) {
+        var input = field(label, initial.edit(grams), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        var toggle=page.label(box,"",14,true);
+        toggle.setTextColor(page.requireContext().getColor(R.color.v22_active));
+        Units.toggle(input,toggle,initial,label);
+        Runnable equivalent=() -> {
+            MassUnit unit=Units.unit(input);
+            String text=unit+" ⇄ "+unit.other();
+            try {
+                if (!value(input).isEmpty()) text=unit+"  ·  ≈ "+unit.convert(value(input))+" "+unit.other()+"  ⇄";
+            } catch (IllegalArgumentException ignored) { }
+            toggle.setText(text);
+        };
+        TextChanges.after(input, ignored -> equivalent.run());
+        equivalent.run();
+        return input;
     }
     MaterialCheckBox check(String label, boolean checked) {
         MaterialCheckBox checkbox = new MaterialCheckBox(box.getContext());
@@ -100,14 +118,7 @@ final class Editor {
         throw new IllegalArgumentException("请输入 " + min + " 到 " + max + " 之间的整数");
     }
     static Integer grams(EditText input) {
-        return input == null || value(input).isEmpty() ? null : parseWeight(value(input));
-    }
-    static int parseWeight(String value) {
-        try {
-            int g = new BigDecimal(value).movePointRight(3).intValueExact();
-            if (g >= 0 && g <= 5000000) return g;
-        } catch (NumberFormatException | ArithmeticException ignored) { }
-        throw new IllegalArgumentException("重量须为 0 至 5000 千克，最多三位小数");
+        return input == null || value(input).isEmpty() ? null : Units.unit(input).parse(value(input));
     }
 
     record Values(SetRow row, boolean recalculate) {}
@@ -116,7 +127,7 @@ final class Editor {
         String title = actual ? "更正实绩" : adding ? "增加一组" : "修改目标";
         Editor ui = new Editor(page, title + " · " + entry.name);
         page.label(ui.box, (initial.warmup ? "热身组" : "工作组") + "    ·    " + load(entry.load), 15, false);
-        EditText weight = entry.load == Load.BODY ? null : ui.weight(load(entry.load) + " kg（可空）",
+        EditText weight = entry.load == Load.BODY ? null : ui.weight(load(entry.load) + "（可空）",
                 actual ? initial.actualGrams : initial.grams);
         EditText reps = ui.count(entry.timed ? "时长（秒）" : "次数",
                 actual ? initial.actualCount : initial.count);
@@ -139,7 +150,7 @@ final class Editor {
         page.label(ui.box, e.instructions, 16, false);
         SetRow first=target==null ? null : target.sets.stream().filter(r -> !r.warmup).findFirst().orElse(null);
         EditText sets = ui.count("工作组数", target==null ? 3 : (int)target.sets.stream().filter(r -> !r.warmup).count());
-        EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + " kg（可空）", first==null ? null : first.grams);
+        EditText weight = e.load == Load.BODY ? null : ui.weight(load(e.load) + "（可空）", first==null ? null : first.grams);
         EditText reps = ui.count(e.timed ? "每组秒数" : "每组次数", first==null ? (e.timed ? 30 : 10) : first.count);
         EditText rest = ui.count("休息（秒）", first==null?90:first.restSeconds);
         MaterialCheckBox warm = weight == null || e.load == Load.ASSISTED ? null :

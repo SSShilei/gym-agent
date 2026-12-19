@@ -30,7 +30,7 @@ import com.shilei.gym.security.CloudFragment;
 import com.shilei.gym.training.Training;
 import com.shilei.gym.stats.TrainingStats;
 import static com.shilei.gym.data.Models.*;
-import java.math.BigDecimal;
+import com.shilei.gym.ui.Units;
 import java.time.*;
 import java.util.*;
 
@@ -583,7 +583,7 @@ public final class CoachFragment extends ToolsFragment {
         feed.message("整理了 "+count+" 条本地建议。先看看前后差异，选择后再应用。",false);
         var card=feed.card(R.drawable.v22_sparkle,"计划建议 · 本地","待选择",false,true);
         feed.title(card,title+" · "+count+" 条建议",p.day()+" · 依据最近可比训练");
-        for(var change:p.changes())feed.delta(card,change.title(),change.detail());
+        for(var change:p.changes())feed.delta(card,change.title(),Units.changeDetail(change.detail()));
         feed.actions(card,"查看依据",()->LocalPanels.evidence(this,null),"逐项选择",false,
                 ()->LocalPanels.suggestions(this,p.day()));
         TextView another=text("选择其他训练日或查看决定  ›");
@@ -606,7 +606,7 @@ public final class CoachFragment extends ToolsFragment {
         feed.title(card,"调整结果",receipt.day());
         for(String line:receipt.decisions()) {
             int split=line.indexOf('\n');
-            if(split>0)feed.delta(card,line.substring(0,split),line.substring(split+1));
+            if(split>0)feed.delta(card,line.substring(0,split),Units.changeDetail(line.substring(split+1)));
             else feed.detail(card,line);
         }
         feed.actions(card,"查看决定",()->LocalPanels.receipt(this,id),"查看当前计划",false,
@@ -1043,7 +1043,7 @@ public final class CoachFragment extends ToolsFragment {
             var p=chat.preview(seen,active.day());
             if(p==null || p.changes().isEmpty())return false;
             StringJoiner lines=new StringJoiner("\n",p.day()+" · 根据最近可比训练\n","");
-            for(var item:p.changes())lines.add(item.title()+" · "+item.detail());
+            for(var item:p.changes())lines.add(item.title()+" · "+Units.changeDetail(item.detail()));
             response=lines.toString();
         } else if(candidatePlan!=null) {
             CoachTask task=candidatePlan;
@@ -1115,7 +1115,7 @@ public final class CoachFragment extends ToolsFragment {
         StringJoiner lines = new StringJoiner("\n");
         for (SetRow row : e.sets) {
             String load = e.load == Load.BODY ? "自重" : row.grams == null ? "重量待填" :
-                    BigDecimal.valueOf(row.grams, 3).stripTrailingZeros().toPlainString() + " kg";
+                    Units.training().label(row.grams);
             lines.add((row.warmup ? "热身 " : "工作 ") + load + " × " + row.count
                     + (e.timed ? " 秒" : " 次") + " · 休 " + row.restSeconds + " 秒");
         }

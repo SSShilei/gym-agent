@@ -52,6 +52,8 @@ final class HistoryChart extends View {
                 values[i] = Double.NaN;
                 captions[i] = "—";
             } else {
+                if (strength || !s.key.timed() && s.key.load()!=com.shilei.gym.data.Models.Load.BODY)
+                    value=Units.training().fromKg(value);
                 values[i] = value;
                 captions[i] = format.format(value);
                 peak = Math.max(peak, value);

@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.shilei.gym.R;
+import com.shilei.gym.training.MassUnit;
 import com.shilei.gym.data.*;
 import com.shilei.gym.data.Models.*;
 import com.shilei.gym.databinding.FragmentTrainingPageBinding;
@@ -161,16 +162,17 @@ public abstract class TrainingPage extends Fragment {
         Editor editor=new Editor(this,"开练前称重");
         var values=Body.history(data,"体重");
         Measurement last=values.stream().filter(m -> m.day.compareTo(today)<=0).findFirst().orElse(null);
-        label(editor.box,last==null ? "仅保存在本机" : last.day+"  ·  上次 "+kg(last.value)+" kg，仅供参考",15,false);
-        EditText value=editor.weight("体重 kg",null);
+        MassUnit body = Units.body();
+        label(editor.box,last==null ? "仅保存在本机" : last.day+"  ·  上次 "+body.label(last.value)+"，仅供参考",15,false);
+        EditText value=editor.weight("体重",null,body);
         var controls=line(editor.box);
-        for (int delta : new int[]{-100,100}) button(controls,delta<0 ? "− 0.1 kg":"＋ 0.1 kg",false,() -> {
-            try {
-                Integer current=Editor.grams(value);
-                if (current==null && last!=null) current=last.value;
-                if (current==null) { toast("请先填写体重"); return; }
-                value.setText(kg(Math.max(100,current+delta)));
-            } catch (IllegalArgumentException ex) { toast(ex.getMessage()); }
+        for (int delta : new int[]{-1,1}) button(controls,delta<0 ? "− 0.1":"＋ 0.1",false,() -> {
+            var unit=Units.unit(value);
+            BigDecimal current=Editor.value(value).isEmpty() ? null : unit.decimal(Editor.value(value));
+            if (current==null && last!=null) current=unit.number(last.value);
+            if (current==null) { toast("请先填写体重"); return; }
+            var next=current.add(BigDecimal.valueOf(delta,1));
+            if (next.signum()>0) value.setText(next.stripTrailingZeros().toPlainString());
         });
         button(editor.box,"跳过，直接开练",false,() -> { editor.sheet.dismiss(); launch.accept(null); });
         button(editor.box,"更换训练",false,() -> {
@@ -287,11 +289,12 @@ public abstract class TrainingPage extends Fragment {
             case BODY -> "自重";
         };
     }
-    protected static String kg(Integer grams) {
-        return grams == null ? "" : BigDecimal.valueOf(grams, 3).stripTrailingZeros().toPlainString();
-    }
+    protected MassUnit editorUnit() { return Units.training(); }
     protected static String amount(Entry e, Integer grams, int count) {
-        String weight = e.load == Load.BODY ? "" : grams == null ? "— kg × " : kg(grams) + " kg × ";
+        return amount(e,grams,count,Units.training());
+    }
+    protected static String amount(Entry e, Integer grams, int count, MassUnit unit) {
+        String weight = e.load == Load.BODY ? "" : (grams == null ? "— " + unit : unit.label(grams)) + " × ";
         return weight + count + (e.timed ? " 秒" : " 次");
     }
     protected static int sum(List<Entry> entries, Status status) {

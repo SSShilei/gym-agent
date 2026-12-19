@@ -220,7 +220,7 @@ public final class HistoryFragment extends TrainingPage {
             measured.sort(Comparator.comparingLong((Measurement m) -> m.measuredAt).reversed());
             if (measured.isEmpty()) label(box,"当日未测量",15,false);
             for (Measurement m : measured)
-                label(box,m.metric + "  " + Body.display(m).toPlainString() + " " + Body.unit(m.metric),15,false);
+                label(box,m.metric + "  " + Units.display(m).toPlainString() + " " + Units.symbol(m.metric),15,false);
             button(box,"身体趋势",false,() -> go(R.id.body,date,null));
         });
     }
@@ -246,7 +246,7 @@ public final class HistoryFragment extends TrainingPage {
         if (k.timed()) return v.seconds + " 秒";
         if (k.load() == Load.BODY) return v.reps + " 次";
         if (v.known == 0) return "缺重量";
-        return BigDecimal.valueOf(v.gramReps,3).stripTrailingZeros().toPlainString() + " kg·次"
+        return Units.training().label(v.gramReps) + "·次"
                 + (v.missing == 0 ? "" : " · 部分统计");
     }
 
@@ -254,7 +254,7 @@ public final class HistoryFragment extends TrainingPage {
         if (strength == null) return "缺少可估算组";
         String ratio = strength.relative() == null ? "" : " · 相对力量 " + display(strength.relative())
                 + " 倍（体重测于 " + strength.measuredDay() + "）";
-        return "估算 e1RM " + display(strength.kg()) + " kg · 来源第 " + strength.source().position() + " 组" + ratio;
+        return "估算 e1RM " + display(Units.training().fromKg(strength.kg())) + " "+Units.training()+" · 来源第 " + strength.source().position() + " 组" + ratio;
     }
 
     private void exercise(Report result) {
@@ -297,9 +297,9 @@ public final class HistoryFragment extends TrainingPage {
                 Sample prior = values.get(values.size()-2);
                 Double a = strength ? estimateValue(last) : last.volume.value(key);
                 Double b = strength ? estimateValue(prior) : prior.volume.value(key);
-                String unit = strength ? " kg" : key.timed() ? " 秒" : key.load() == Load.BODY ? " 次" : " kg·次";
+                String unit = strength ? " "+Units.training() : key.timed() ? " 秒" : key.load() == Load.BODY ? " 次" : " "+Units.training()+"·次";
                 var comparison = label(box, a == null || b == null ? "缺少完整实绩，暂不比较" :
-                        "较上次 " + (a > b ? "+" : "") + display(a-b) + unit,15,true);
+                        "较上次 " + (a > b ? "+" : "") + display(strength || !key.timed() && key.load()!=Load.BODY ? Units.training().fromKg(a-b) : a-b) + unit,15,true);
                 comparison.setTextColor(requireContext().getColor(R.color.pink_text));
                 var panel = new android.graphics.drawable.GradientDrawable();
                 panel.setColor(requireContext().getColor(R.color.pink_panel));
@@ -365,7 +365,7 @@ public final class HistoryFragment extends TrainingPage {
         current.series.forEach((key,points) -> card(box -> {
             label(box,points.get(points.size()-1).name + " · " + load(key.load()),18,true);
             boolean strength = points.stream().anyMatch(p -> p.estimate != null);
-            label(box,strength ? "估算力量 · kg" : "训练容量",15,false);
+            label(box,strength ? "估算力量 · "+Units.training() : "训练容量",15,false);
             chart(box,points,strength);
             button(box,"查看趋势与实绩",false,() -> trend(key,strength));
         }));
@@ -381,14 +381,14 @@ public final class HistoryFragment extends TrainingPage {
             if (current.changes.isEmpty()) label(box,"本期还没有测量",15,false);
             current.changes.forEach((metric,change) -> {
                 Measurement first = change.first(), last = change.last();
-                String unit = " " + Body.unit(metric);
+                String unit = " " + Units.symbol(metric);
                 label(box,metric + " · 测量 " + change.days() + " 天",16,true);
-                button(box,first.day + "   " + Body.display(first).toPlainString() + unit,false,
+                button(box,first.day + "   " + Units.display(first).toPlainString() + unit,false,
                         () -> go(R.id.body,first.day,null));
                 if (change.days() > 1) {
-                    button(box,last.day + "   " + Body.display(last).toPlainString() + unit,false,
+                    button(box,last.day + "   " + Units.display(last).toPlainString() + unit,false,
                             () -> go(R.id.body,last.day,null));
-                    BigDecimal diff = Body.display(last).subtract(Body.display(first));
+                    BigDecimal diff = Units.difference(last,first);
                     label(box,"变化 " + (diff.signum() > 0 ? "+" : "") + diff.toPlainString() + unit,15,false);
                 }
             });
