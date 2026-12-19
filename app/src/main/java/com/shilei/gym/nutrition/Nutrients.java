@@ -59,10 +59,6 @@ public final class Nutrients {
         return new Value(sum, count, portions.size() - count, estimated);
     }
 
-    public static String summary(State state, String day) {
-        return summary(portions(state, day), goal(state, day, false));
-    }
-
     public static String summary(Collection<Portion> portions, Goal goal) {
         StringJoiner text = new StringJoiner("\n");
         for (Metric metric : Metric.values()) text.add(total(portions, metric).label(metric, goal));

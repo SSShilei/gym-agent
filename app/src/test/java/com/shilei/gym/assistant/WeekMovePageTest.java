@@ -47,6 +47,10 @@ public class WeekMovePageTest {
             for (int i = 0; i < group.getChildCount(); i++) result.addAll(find(group.getChildAt(i), prefix));
         return result;
     }
+    private View sheet() {
+        var dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        return dialog!=null && dialog.isShowing()?dialog.getWindow().getDecorView():null;
+    }
     private static void await(BooleanSupplier ready, String description) throws Exception {
         for (int i = 0; i < 500; i++) {
             shadowOf(Looper.getMainLooper()).idle();
@@ -87,19 +91,22 @@ public class WeekMovePageTest {
             await(() -> gym.state().getValue() != null, "数据");
             root = activity.getWindow().getDecorView();
             NavHostFragment host = (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
-            host.getNavController().navigate(R.id.weekly);
-            String resume = "安排一周 · 待确认", cancel = "取消整项换日", restore = "恢复整项换日";
-            await(() -> find(root, resume).size() == 1, resume);
-            assertTrue(find(root, resume).get(0).performClick());
-            await(() -> find(root, cancel).size() == 2, cancel);
-            assertTrue(find(root, cancel).get(1).performClick());
-            await(() -> find(root, restore).size() == 2, restore);
+            var args=new android.os.Bundle();
+            args.putString("sessionId",initial.id());
+            host.getNavController().navigate(R.id.weekly,args);
+            String cancel = "取消整项换日", restore = "恢复整项换日";
+            await(() -> !find(root,"核对并导入").isEmpty(),"打开当前草案");
+            assertEquals(R.id.coach,host.getNavController().getCurrentDestination().getId());
+            assertTrue(find(root,"核对并导入").get(0).performClick());
+            await(() -> find(sheet(), cancel).size() == 2, cancel);
+            assertTrue(find(sheet(), cancel).get(1).performClick());
+            await(() -> find(sheet(), restore).size() == 2, restore);
             var off = sessions.open(state.dataset, initial.id()).draft();
             assertTrue(off.preview > initial.draft().preview);
             assertFalse(off.selected.contains(2));
             assertFalse(off.selected.contains(4));
-            assertTrue(find(root, restore).get(0).performClick());
-            await(() -> find(root, cancel).size() == 2, cancel);
+            assertTrue(find(sheet(), restore).get(0).performClick());
+            await(() -> find(sheet(), cancel).size() == 2, cancel);
             var on = sessions.open(state.dataset, initial.id()).draft();
             assertTrue(on.preview > off.preview);
             assertTrue(on.selected.containsAll(List.of(2, 4)));

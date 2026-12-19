@@ -182,11 +182,6 @@ public final class WeekSessions {
         }));
     }
     void delete(View v) { store.delete(v.dataset, v.id, v.revision); }
-    void deleteAll(String dataset, List<Summary> entries) {
-        db.runInTransaction(() -> {
-            for (Summary row : entries) store.delete(dataset, row.id, row.revision);
-        });
-    }
 
     View answer(View v, State s, Answer answer, String visible) {
         check(s.dataset.equals(v.dataset), "数据集已变化");

@@ -27,8 +27,12 @@ public class CoachTaskTest {
     }
     @After public void close() { db.close(); }
 
+    private CoachTask ask(long consent, String question, DailyThreads.Card previous) {
+        return CoachTask.ask(initial, consent, question, previous, "deepseek-flash");
+    }
+
     private CoachTask reply(DailyThreads.Card previous, String question, String answer) {
-        CoachTask task=CoachTask.ask(initial,7,question,previous);
+        CoachTask task=ask(7,question,previous);
         task.result=new Coach.Result();
         task.result.kind="chat";
         task.result.text=answer;
@@ -67,13 +71,13 @@ public class CoachTaskTest {
         assertTrue(repo.read().plans.isEmpty());
         assertEquals(1,new ConversationStore(db).list(initial.dataset).size());
         assertTrue(threads.read(initial,first.id,8).turns().isEmpty());
-        assertThrows(IllegalStateException.class,()->CoachTask.ask(initial,8,"继续",card));
+        assertThrows(IllegalStateException.class,()->ask(8,"继续",card));
         var late=reply(card,"还有其他选择吗","迟到结果");
         threads.begin(initial,late,()->true);
         threads.manage(initial,card,"archive",null);
         assertThrows(IllegalStateException.class,()->threads.finish(initial,late,()->true));
         var archived=threads.read(initial,first.id,7);
-        assertThrows(IllegalStateException.class,()->CoachTask.ask(initial,7,"继续",archived));
+        assertThrows(IllegalStateException.class,()->ask(7,"继续",archived));
         threads.manage(initial,archived,"archive",null);
         assertEquals(card.turns(),threads.read(initial,first.id,7).turns());
         WeekSessions.revoke(db,8);
@@ -91,7 +95,7 @@ public class CoachTaskTest {
             threads.finish(initial,task,()->true);
             card=task.reply;
         }
-        var next=CoachTask.ask(initial,7,"第二个",card);
+        var next=ask(7,"第二个",card);
         var history=next.input(initial).dialogueHistory;
         assertEquals(10,history.size());
         for (int i=0;i<questions.length;i++) assertEquals(questions[i],history.get(i).question());
@@ -201,16 +205,16 @@ public class CoachTaskTest {
         });
         var previous=threads.read(initial,first.id,7);
         var longText="练".repeat(998)+"💪";
-        var task=CoachTask.ask(initial,7,longText,previous);
+        var task=ask(7,longText,previous);
         assertEquals(longText,task.input(initial).instruction);
         assertTrue(task.dialoguePreview().contains("旧回答"));
-        assertThrows(IllegalArgumentException.class,()->CoachTask.ask(initial,7,longText+"多",previous));
+        assertThrows(IllegalArgumentException.class,()->ask(7,longText+"多",previous));
         task.goal="确认后被替换的问题";
         assertThrows(IllegalArgumentException.class,()->threads.begin(initial,task,()->true));
         var oversized=reply(previous,"继续","很".repeat(6100));
         threads.begin(initial,oversized,()->true);
         threads.finish(initial,oversized,()->true);
-        assertThrows(IllegalArgumentException.class,()->CoachTask.ask(initial,7,"第二个",oversized.reply));
+        assertThrows(IllegalArgumentException.class,()->ask(7,"第二个",oversized.reply));
         assertEquals(2,threads.read(initial,first.id,7).turns().size());
     }
     @Test public void earlierPendingCandidatesAndTheirOriginalOrderSurviveACompression() {

@@ -33,9 +33,6 @@ final class CoachTask {
     long threadRevision;
     transient DailyThreads.Card reply;
 
-    static CoachTask ask(State s, long consent, String question, DailyThreads.Card previous) {
-        return ask(s,consent,question,previous,"deepseek-flash");
-    }
     static CoachTask ask(State s, long consent, String question, DailyThreads.Card previous, String model) {
         if (consent < 0 || question == null || question.isBlank() || question.length() > Coach.DIALOGUE_QUESTION_CHARS)
             throw new IllegalArgumentException("请核对问题与云端授权");

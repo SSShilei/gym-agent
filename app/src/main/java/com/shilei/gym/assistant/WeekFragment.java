@@ -46,7 +46,7 @@ public final class WeekFragment extends ToolsFragment {
     private State seen;
     private WeekSessions.View session;
     private WeekViewModel.Screen screen;
-    private Key editing;
+    private boolean editing;
     private boolean details;
     private DatePickerDialog datePicker;
 
@@ -425,29 +425,29 @@ public final class WeekFragment extends ToolsFragment {
     public WeekFragment() { super(R.string.weekly); }
 
     @Override public void onViewCreated(@NonNull View view, Bundle saved) {
+        // The old navigation destination forwards to CoachFragment without owning a second session.
+        if(host()==null)return;
         vm = new ViewModelProvider(this).get(WeekViewModel.class);
         topic = new ViewModelProvider(this).get(WeekTopic.class);
-        if (host()!=null) {
-            topicBar = new LinearLayout(requireContext());
-            topicBar.setBackground(WeekStrip.round(requireContext(),18,requireContext().getColor(R.color.blue_panel)));
-            topicBar.setVisibility(View.GONE);
-            var barParams = new LinearLayout.LayoutParams(-1,-2);
-            barParams.setMargins(dp(14),0,dp(14),dp(5));
-            binding.getRoot().addView(topicBar,barParams);
-            binding.bar.setVisibility(View.GONE);
-            int margin=dp(getResources().getConfiguration().screenWidthDp<=360?10:15);
-            binding.content.setPadding(margin,0,margin,dp(10));
-            if(saved!=null) {
-                autoQuestion=saved.getBoolean("question",false);
-                expanded=saved.getBoolean("expanded");
-            }
+        topicBar = new LinearLayout(requireContext());
+        topicBar.setBackground(WeekStrip.round(requireContext(),18,requireContext().getColor(R.color.blue_panel)));
+        topicBar.setVisibility(View.GONE);
+        var barParams = new LinearLayout.LayoutParams(-1,-2);
+        barParams.setMargins(dp(14),0,dp(14),dp(5));
+        binding.getRoot().addView(topicBar,barParams);
+        binding.bar.setVisibility(View.GONE);
+        int margin=dp(getResources().getConfiguration().screenWidthDp<=360?10:15);
+        binding.content.setPadding(margin,0,margin,dp(10));
+        if(saved!=null) {
+            autoQuestion=saved.getBoolean("question",false);
+            expanded=saved.getBoolean("expanded");
         }
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
                 new OnBackPressedCallback(true) {
                     @Override public void handleOnBackPressed() { back(); }
                 });
         gym.state().observe(getViewLifecycleOwner(), s -> {
-            if(seen==null && host()!=null && saved==null) vm.target(s.dataset,requireArguments().getString("sessionId"));
+            if(seen==null && saved==null) vm.target(s.dataset,requireArguments().getString("sessionId"));
             seen = s;
             vm.attach(s);
         });
@@ -456,23 +456,35 @@ public final class WeekFragment extends ToolsFragment {
     private void displayScreen(WeekViewModel.Screen value) {
         boolean answered = session!=null && value.current()!=null && session.id().equals(value.current().id())
                 && value.current().header().answers>session.header().answers;
-        if (answered || (sheet!=null && sheet.isShowing() && panelQuestion && editing==null)) autoQuestion=true;
+        if (answered || (sheet!=null && sheet.isShowing() && panelQuestion && !editing)) autoQuestion=true;
         screen = value;
         session = value.current();
         topic.bind(session);
         vm.remember(session);
-        if(host()!=null) {
-            host().weekChanged(session,value.busy());
-            if(session==null) { host().history(); return; }
-            prefillQuestion();
-        }
+        host().weekChanged(session,value.busy());
+        if(session==null) { host().history(); return; }
+        prefillQuestion();
         details = false;
-        editing = null;
+        editing = false;
         if (value.applied()) gym.refresh();
         render();
     }
     @Override public void onResume() {
         super.onResume();
+        if(host()==null) {
+            requireView().post(()->{
+                if(!isResumed() || binding==null)return;
+                var nav=NavHostFragment.findNavController(this);
+                if(nav.getCurrentDestination()==null || nav.getCurrentDestination().getId()!=R.id.weekly)return;
+                Bundle args=getArguments();
+                String id=args==null?null:args.getString("sessionId");
+                String day=args==null?null:args.getString("dayOrMonday");
+                String draft=args==null?null:args.getString("draftId");
+                nav.popBackStack();
+                Hub.coach(this,id==null && day==null?"history":"week",day,id,null,draft);
+            });
+            return;
+        }
         if (session != null && !screen.busy() && (sheet == null || !sheet.isShowing())) vm.open(session.id());
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
@@ -481,16 +493,9 @@ public final class WeekFragment extends ToolsFragment {
         out.putBoolean("expanded",expanded);
     }
     @Override protected void back() {
-        if(host()!=null) {
-            if(sheet!=null) sheet.dismiss();
-            else if(details) { details=false;render(); }
-            else super.back();
-            return;
-        }
-        if (session == null) { super.back(); return; }
-        if (screen.busy()) { vm.cancel(); return; }
-        if (details || editing != null) { details = false; editing = null; render(); }
-        else vm.open(null);
+        if(sheet!=null) sheet.dismiss();
+        else if(details) { details=false;render(); }
+        else super.back();
     }
     @Override public void onDestroyView() {
         topicBar=null;
@@ -530,7 +535,6 @@ public final class WeekFragment extends ToolsFragment {
         }
         binding.content.removeAllViews();
         ((View) binding.content.getParent()).scrollTo(0, 0);
-        binding.bar.setTitle(session == null ? "教练会话" : session.header().title);
         if (!screen.message().isEmpty()) info(screen.message());
         if (screen.busy()) {
             heading("正在生成七日草案");
@@ -538,7 +542,7 @@ public final class WeekFragment extends ToolsFragment {
             button("取消本次请求", false, vm::cancel);
             return;
         }
-        if (session == null) { listSessions(); return; }
+        if (session == null) return;
         if (!session.dataset().equals(seen.dataset)) { vm.open(null); return; }
         WeekSessions.Header h = session.header();
         if (h.appliedAt>0 && h.current==null) {
@@ -550,15 +554,7 @@ public final class WeekFragment extends ToolsFragment {
             return;
         }
         if (details || h.archived) { conditions(); return; }
-        if (host()!=null) { conversation(); return; }
-        button("查看条件与会话记录", false, () -> { details = true; render(); });
-        Key current = editing == null ? session.survey().next(!conflicts().isEmpty()) : editing;
-        if ("已拒绝".equals(h.status)) { conditions();return; }
-        if (editing == null && session.draft() != null && session.draft().applied) preview(session.draft());
-        else if (current != null) question(current);
-        else if (session.draft() == null) review();
-        else preview(session.draft());
-        button("稍后继续 · 返回会话列表", false, () -> vm.open(null));
+        conversation();
     }
     private boolean panelQuestion;
     private void conversation() {
@@ -730,6 +726,18 @@ public final class WeekFragment extends ToolsFragment {
         panel.removeView(button);
         fixed.addView(button,-1,-2);
     }
+    private Runnable selectionButton(Collection<CheckBox> boxes, Collection<String> exercises, Runnable submit) {
+        MaterialButton save = button("", true, submit);
+        pin(save);
+        Runnable update = () -> {
+            int count = exercises.size();
+            for (CheckBox box : boxes) if (box.isChecked()) count++;
+            save.setText(getString(R.string.coach22_selected, count));
+        };
+        for (CheckBox box : boxes) box.setOnCheckedChangeListener((v, checked) -> update.run());
+        update.run();
+        return update;
+    }
     private void openPanel(String title,boolean question,Runnable build) {
         if(!isAdded() || binding==null)return;
         if(sheet!=null)sheet.dismiss();
@@ -784,28 +792,6 @@ public final class WeekFragment extends ToolsFragment {
         fixed=actions;
         try {
             build.run();
-            if(question && fields.getChildCount()>0 && fields.getChildAt(fields.getChildCount()-1) instanceof MaterialButton last
-                    && last.getText().toString().startsWith("保存")) {
-                pin(last);
-                Runnable update=()->{
-                    int n=0;
-                    for(int i=0;i<fields.getChildCount();i++) {
-                        View child=fields.getChildAt(i);
-                        if(child instanceof CheckBox box && box.isChecked())n++;
-                        if(child instanceof LinearLayout row && row.getChildAt(0) instanceof CheckBox day && day.isChecked())n++;
-                    }
-                    last.setText(getString(R.string.coach22_selected,n));
-                };
-                if(!"保存时长".contentEquals(last.getText()) && !"保存已有安排的处理方式".contentEquals(last.getText())) {
-                    for(int i=0;i<fields.getChildCount();i++) {
-                        View child=fields.getChildAt(i);
-                        if(child instanceof CheckBox box)box.setOnCheckedChangeListener((v,c)->update.run());
-                        if(child instanceof LinearLayout row && row.getChildAt(0) instanceof CheckBox day)
-                            day.setOnCheckedChangeListener((v,c)->update.run());
-                    }
-                    update.run();
-                }
-            }
         } finally {panel=fixed=null;}
         dialog.setContentView(wrap,new ViewGroup.LayoutParams(-1,-2));
         dialog.getBehavior().setMaxHeight(dp((int)(getResources().getConfiguration().screenHeightDp*.92)));
@@ -813,28 +799,6 @@ public final class WeekFragment extends ToolsFragment {
         dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
         dialog.setOnDismissListener(d->{if(sheet==dialog){sheet=null;expanded=false;}});
         dialog.show();
-    }
-    private void listSessions() {
-        heading("安排一周");
-        text("逐题保存在本机，确认发送前不会联网。也可以全程手动排课。");
-        button("新建会话", true, vm::create);
-        button("今日计划与训练复盘", false, () -> Hub.coach(this,"home",null,null));
-        if (!vm.vault.enabled()) button("配置云端功能", false, () ->
-                NavHostFragment.findNavController(this).navigate(R.id.cloud));
-        heading("历史会话 · " + screen.list().size());
-        if (screen.list().isEmpty()) text("还没有会话。删除会话不会删除已保存的训练计划。");
-        for (WeekSessions.Summary entry : screen.list()) {
-            WeekSessions.Header h = entry.header();
-            button((h.archived ? "已归档 · " : "") + h.title + " · " + h.status
-                    + "\n" + (h.monday == null ? "尚未选周" : h.monday + " 起")
-                    + "  ·  " + Instant.ofEpochMilli(h.updated).atZone(ZoneId.systemDefault()).toLocalDate(),
-                    false, () -> vm.open(entry.id()));
-        }
-        if (!screen.list().isEmpty()) {
-            List<WeekSessions.Summary> entries = screen.list();
-            button("清空本机会话", false, () -> confirm("删除全部 " + entries.size() + " 个会话？",
-                    "删除答案、消息、运行和草案。已确认的计划与偏好保留。", "全部删除", () -> vm.deleteAll(entries)));
-        }
     }
     private Set<Integer> conflicts() {
         return WeekPlanner.conflicts(seen, session.survey(), LocalDate.now());
@@ -845,8 +809,8 @@ public final class WeekFragment extends ToolsFragment {
     private String day(int i) { return DAYS[i] + " · " + session.survey().date(i); }
     private void edit(Key key) {
         details=false;
-        editing=key;
-        if(host()!=null) ask(key); else render();
+        editing=true;
+        ask(key);
     }
 
     private void conditions() {
@@ -882,7 +846,7 @@ public final class WeekFragment extends ToolsFragment {
         button(h.archived ? "恢复会话" : "归档为只读", false, () -> vm.archive(session));
         button("删除此会话", false, () -> confirm("删除此会话和 " + session.versions().size() + " 份草案？",
                 "将清除本会话答案与消息，保留已确认的计划和偏好。", "删除", () -> vm.delete(session)));
-        button("返回会话列表", false, () -> {if(host()!=null)host().history(); else vm.open(null);});
+        button("返回会话列表", false, host()::history);
     }
     private void earlier(WeekSessions.View source, long before) {
         long permission = vm.vault.version();
@@ -960,26 +924,22 @@ public final class WeekFragment extends ToolsFragment {
     }
 
     private void question(Key key) {
-        int total = conflicts().isEmpty() ? 8 : 9;
-        if(panel==null)text("问题 " + (key.ordinal() + 1) + " / " + total + "  ·  仅保存在本机");
         TextView title=heading(key.prompt);
-        if(panel!=null) {
-            title.setPadding(0,0,0,0);
-            title.setTextColor(requireContext().getColor(R.color.ink));
-            TextView hint=text(switch(key) {
-                case WEEK -> "选好日期后，再按你的时间安排训练。";
-                case GOAL -> "先选最重要的一项，之后可以再改。";
-                case EXPERIENCE -> "按最近的状态选，停练后回来也算重新开始。";
-                case AVAILABILITY -> "有空的日子可以多选，确定要练的那天勾选「必练」。";
-                case DURATION -> "先定每次的上限。某天时间少，可以单独填。";
-                case EQUIPMENT -> "勾选能用的器械，在家练也可以只选徒手。";
-                case STYLE -> "不确定怎么分？可以选「请教练安排」。";
-                case EXCLUSIONS -> "不想做的动作和不想用的器械都能排除，无需说明原因。";
-                case EXISTING -> "默认保留原计划。换日时需要一起核对两天。";
-            });
-            hint.setTextSize(13);
-            hint.setTextColor(requireContext().getColor(R.color.muted));
-        }
+        title.setPadding(0,0,0,0);
+        title.setTextColor(requireContext().getColor(R.color.ink));
+        TextView hint=text(switch(key) {
+            case WEEK -> "选好日期后，再按你的时间安排训练。";
+            case GOAL -> "先选最重要的一项，之后可以再改。";
+            case EXPERIENCE -> "按最近的状态选，停练后回来也算重新开始。";
+            case AVAILABILITY -> "有空的日子可以多选，确定要练的那天勾选「必练」。";
+            case DURATION -> "先定每次的上限。某天时间少，可以单独填。";
+            case EQUIPMENT -> "勾选能用的器械，在家练也可以只选徒手。";
+            case STYLE -> "不确定怎么分？可以选「请教练安排」。";
+            case EXCLUSIONS -> "不想做的动作和不想用的器械都能排除，无需说明原因。";
+            case EXISTING -> "默认保留原计划。换日时需要一起核对两天。";
+        });
+        hint.setTextSize(13);
+        hint.setTextColor(requireContext().getColor(R.color.muted));
         Answer old = session.survey().get(key);
         if (old != null) info("原答案  " + summary(old));
         if (key == GOAL || key == EQUIPMENT || key == EXCLUSIONS) preferences(key);
@@ -1016,7 +976,7 @@ public final class WeekFragment extends ToolsFragment {
                     days.add(day);
                     must.add(required);
                 }
-                button("保存日期", true, () -> {
+                selectionButton(days, List.of(), () -> {
                     Answer a = new Answer(key, target.getText().toString());
                     for (int i = 0; i < 7; i++) {
                         if (days.get(i).isChecked()) a.days.add(i);
@@ -1033,11 +993,11 @@ public final class WeekFragment extends ToolsFragment {
                 Map<Integer,EditText> inputs = new TreeMap<>();
                 for (int i : session.survey().get(AVAILABILITY).days)
                     inputs.put(i, field(day(i), old == null ? "" : old.overrides.getOrDefault(i, ""), InputType.TYPE_CLASS_NUMBER));
-                button("保存时长", true, () -> {
+                pin(button("保存时长", true, () -> {
                     Answer a = new Answer(key, minutes.getText().toString());
                     inputs.forEach((day, view) -> { if (view.length() > 0) a.overrides.put(day, view.getText().toString()); });
                     submit(a);
-                });
+                }));
             }
             case EQUIPMENT, EXCLUSIONS -> equipment(key, old);
             case STYLE -> {
@@ -1071,11 +1031,8 @@ public final class WeekFragment extends ToolsFragment {
                     submit(a);
                 });
             }
-            case EXISTING -> existing(old);
-            default -> {
-                if(panel==null)for(String choice:key.choices)button(choice,false,()->submit(new Answer(key,choice)));
-                else options(key,old);
-            }
+            case EXISTING -> existing();
+            default -> options(key,old);
         }
     }
 
@@ -1136,7 +1093,18 @@ public final class WeekFragment extends ToolsFragment {
         }
         for (String name : available)
             boxes.put(name, add(checkbox(name, old == null ? gear : old.items.contains(name))));
-        Answer a = new Answer(key);
+        List<String> excluded = new ArrayList<>();
+        Runnable updateCount = selectionButton(boxes.values(), excluded, () -> {
+            Answer a = new Answer(key);
+            a.items.addAll(excluded);
+            locations.forEach((i, spinner) -> {
+                String code = codes.get(spinner.getSelectedItemPosition());
+                if (code.isEmpty()) code = WeekVenues.current(seen);
+                if (!code.isEmpty()) a.overrides.put(i, code);
+            });
+            boxes.forEach((id, box) -> { if (box.isChecked()) a.items.add(id); });
+            submit(a);
+        });
         if (gear) {
             text("可勾选多个场地的器械。每天仅使用对应场地已启用的器械。场地名称只保留在本机。");
             for (int i : session.survey().get(AVAILABILITY).days) {
@@ -1152,35 +1120,28 @@ public final class WeekFragment extends ToolsFragment {
             for (int i = 0; i < all.size(); i++) {
                 Exercise x = all.get(i);
                 labels[i] = x.name;
-                if (old != null && old.items.contains(x.id)) { selected[i] = true; a.items.add(x.id); }
+                if (old != null && old.items.contains(x.id)) { selected[i] = true; excluded.add(x.id); }
             }
+            updateCount.run();
             button("勾选要排除的动作", false, () -> {
                 boolean[] temp = selected.clone();
                 showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("不安排这些动作")
                         .setMultiChoiceItems(labels, temp, (d, i, checked) -> temp[i] = checked)
                         .setPositiveButton("保存", (d, i) -> {
-                            a.items.clear();
+                            excluded.clear();
                             for (int j = 0; j < temp.length; j++) {
                                 selected[j] = temp[j];
-                                if (selected[j]) a.items.add(all.get(j).id);
+                                if (selected[j]) excluded.add(all.get(j).id);
                             }
-                            toast("已排除 " + a.items.size() + " 个动作");
+                            updateCount.run();
+                            toast("已排除 " + excluded.size() + " 个动作");
                         }).setNegativeButton("取消", null));
             });
             button("没有排除项", false, () -> submit(new Answer(EXCLUSIONS)));
         }
-        button(gear ? "保存器械" : "保存排除项", true, () -> {
-            locations.forEach((i, spinner) -> {
-                String code = codes.get(spinner.getSelectedItemPosition());
-                if (code.isEmpty()) code = WeekVenues.current(seen);
-                if (!code.isEmpty()) a.overrides.put(i, code);
-            });
-            boxes.forEach((id, box) -> { if (box.isChecked()) a.items.add(id); else a.items.remove(id); });
-            submit(a);
-        });
     }
 
-    private void existing(Answer old) {
+    private void existing() {
         text("过去的日期和已经开练的日期不能更改。");
         Answer a = new Answer(EXISTING);
         Map<Integer,Spinner> fields = new TreeMap<>();
@@ -1195,14 +1156,14 @@ public final class WeekFragment extends ToolsFragment {
             if (plan != null) options.addAll(destinations.keySet());
             fields.put(i, spinner(options, "保留"));
         }
-        button("保存已有安排的处理方式", true, () -> {
+        pin(button("保存已有安排的处理方式", true, () -> {
             fields.forEach((i, spinner) -> {
                 if (spinner.getSelectedItemPosition() > 0) a.days.add(i);
                 if (spinner.getSelectedItemPosition() > 1)
                     a.overrides.put(i, String.valueOf(destinations.get(spinner.getSelectedItem().toString())));
             });
             submit(a);
-        });
+        }));
     }
 
     private void review() {
@@ -1347,8 +1308,7 @@ public final class WeekFragment extends ToolsFragment {
         }
     }
     private void preview(Draft draft) {
-        if(panel!=null)range(draft);
-        else heading((draft.applied ? "已应用" : "七日草案") + " · 版本 " + draft.preview);
+        range(draft);
         if (draft.applied) {
             text(draft.receipt==null ? "本次写入 " + draft.selected.size() + " 天，已确认记录独立保留。"
                     : draft.receipt+"\n"+Instant.ofEpochMilli(draft.appliedAt).atZone(ZoneId.systemDefault()).toLocalDateTime().withNano(0));
@@ -1357,35 +1317,25 @@ public final class WeekFragment extends ToolsFragment {
             });
             for (int i=0;i<7;i++) {
                 boolean selected=draft.selected.contains(i);
-                if(panel==null && !selected)continue;
-                int start=panel==null?0:panel.getChildCount();
-                if(panel==null)heading(day(i) + " · 已写入");
+                int start=panel.getChildCount();
                 text(selected?describe(draft.plans[i]):"未修改当天安排");
-                if(panel!=null)foldDay(start,draft,null,i,selected?draft.plans[i]:null,selected?"已写入":"保留",false);
+                foldDay(start,draft,null,i,selected?draft.plans[i]:null,selected?"已写入":"保留",false);
             }
             button("沿用并检查 · 另排下周", false, () -> vm.reuse(session));
             return;
         }
         if(!Objects.equals(approvedDraft,draft.id)) {approvedDraft=draft.id;approvals.clear();}
-        if(panel==null)button("返回核对并重做草案", false, () -> vm.review(session));
         WeekPlanner p;
         try {
             p = planner();
             p.current(draft);
         } catch (RuntimeException changed) {
             info("日期、来源或条件已变化。旧版可在会话记录中查看，请重新核对后再提交。");
-            if(panel!=null)button("返回核对并重做草案",false,()->vm.review(session));
+            button("返回核对并重做草案",false,()->vm.review(session));
             return;
         }
-        if(panel==null)info(draft.monday + " 起  ·  训练 " + p.planned(draft) + " / " + draft.target + " 天");
         int added = 0, replaced = 0, rest = 0;
         Map<Integer,CheckBox> removalApprovals = new HashMap<>();
-        StringBuilder removals = new StringBuilder();
-        for (Map.Entry<Integer,Integer> move : p.moves.entrySet()) {
-            int from = move.getKey(), to = move.getValue();
-            if (draft.selected.contains(from)) removals.append("\n\n").append(day(from)).append(" 移除原训练，改为休息\n")
-                    .append(day(to)).append(" 新增\n").append(describe(draft.plans[to]));
-        }
         for (int i = 0; i < 7; i++) {
             final int index = i;
             Plan old = seen.plan(p.day(i));
@@ -1396,15 +1346,13 @@ public final class WeekFragment extends ToolsFragment {
             if (selected) {
                 if (plan == null) rest++;
                 else if ("新增".equals(status)) added++; else replaced++;
-                if (old != null && plan == null && !p.linked(i)) removals.append("\n").append(day(i)).append(" 移除\n").append(describe(old));
             }
-            int start=panel==null?0:panel.getChildCount();
-            if(panel==null)heading(day(i) + " · " + status);
+            int start=panel.getChildCount();
             if (p.locked.contains(i) && !p.retainedTraining(i))
                 text("无计入本周目标的训练，保留原安排。");
             text(!selected && plan == null && !WeekPlanner.rest(seen, p.day(i)) ? "未安排" : describe(plan));
             if (!p.editable.contains(i)) {
-                if(panel!=null)foldDay(start,draft,p,i,plan,status,false);
+                foldDay(start,draft,p,i,plan,status,false);
                 continue;
             }
             if (selected && old != null) {
@@ -1448,12 +1396,10 @@ public final class WeekFragment extends ToolsFragment {
                 check(before == session && p.state == seen, "草案已更新，请重新核对");
                 vm.save(before, p, p.toggle(draft, index), DAYS[index] + " · " + action);
             }));
-            if(panel!=null) {
-                boolean risk=selected && (old!=null || p.linked(i) || WeekPlanner.rest(seen,p.day(i)));
-                if(p.linked(i))status=selected?"换日":"保留";
-                else if(selected && plan==null && old!=null)status="移除训练，改为休息";
-                foldDay(start,draft,p,i,plan,status,risk);
-            }
+            boolean risk=selected && (old!=null || p.linked(i) || WeekPlanner.rest(seen,p.day(i)));
+            if(p.linked(i))status=selected?"换日":"保留";
+            else if(selected && plan==null && old!=null)status="移除训练，改为休息";
+            foldDay(start,draft,p,i,plan,status,risk);
         }
         if (p.split()) {
             Set<String> missing = p.missing(draft);
@@ -1461,16 +1407,14 @@ public final class WeekFragment extends ToolsFragment {
         }
         String explanation = "本周按" + session.survey().value(STYLE) + "安排，保留已锁定及未授权修改的日期。"
                 + "仅新排 " + names(draft.selected) + " 范围内的训练或休息，按可用器械、排除项和较短的时长上限校验。";
-        int extra=panel==null?0:panel.getChildCount();
+        int extra=panel.getChildCount();
         button("为什么这样安排？", false, () -> {
             vm.explain(session, rationale(p,draft));
             toast(explanation);
         });
-        if(panel!=null) {
-            button("返回核对并重做草案",false,()->vm.review(session));
-            button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
-            fold(extra,"更多操作 · 草案第 "+draft.preview+" 版","",false);
-        }
+        button("返回核对并重做草案",false,()->vm.review(session));
+        button("暂不采用",false,()->confirm("拒绝这份草案？","保留当前计划和训练记录。","拒绝",()->vm.reject(session)));
+        fold(extra,"更多操作 · 草案第 "+draft.preview+" 版","",false);
         if (p.planned(draft) != draft.target) {
             int target = p.planned(draft);
             if (target > 0) button("改为本周练 " + target + " 天", false, () -> confirm("修改这份草案的目标？",
@@ -1492,31 +1436,22 @@ public final class WeekFragment extends ToolsFragment {
         WeekSessions.View shown=session;
         MaterialButton apply=button(action,true,() -> safely(() -> {
             check(shown==session && p.state==seen && approvals.containsAll(removalApprovals.keySet()),"请重新核对待移除训练");
-            if(host()!=null) {
-                p.validate(draft);
-                vm.confirm(shown);
-                return;
-            }
             p.validate(draft);
-            WeekSessions.View before = session;
-            confirm("写入本周 " + draft.selected.size() + " 天？", action + "。未选日期与训练实绩保持原样。" + removals,
-                    "确认写入", () -> { if (before == session) vm.confirm(before); });
+            vm.confirm(shown);
         }));
         apply.setEnabled(approvals.containsAll(removalApprovals.keySet()));
         removalApprovals.forEach((index,box)->box.setOnCheckedChangeListener((v,checked)-> {
             if(checked) approvals.add(index);else approvals.remove(index);
             apply.setEnabled(approvals.containsAll(removalApprovals.keySet()));
         }));
-        if(fixed!=null) {
-            boolean pure=rest==0 && replaced==0 && moved==0;
-            if(pure)apply.setText(getString(R.string.v22_confirm_added,added));
-            apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(pure?R.color.lime:R.color.coach22_primary)));
-            apply.setTextColor(pure?requireContext().getColor(R.color.ink):android.graphics.Color.WHITE);
-            apply.setMinHeight(dp(58));
-            apply.setTextSize(15);
-            apply.setCornerRadius(dp(16));
-            pin(apply);
-        }
+        boolean pure=rest==0 && replaced==0 && moved==0;
+        if(pure)apply.setText(getString(R.string.v22_confirm_added,added));
+        apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(pure?R.color.lime:R.color.coach22_primary)));
+        apply.setTextColor(pure?requireContext().getColor(R.color.ink):android.graphics.Color.WHITE);
+        apply.setMinHeight(dp(58));
+        apply.setTextSize(15);
+        apply.setCornerRadius(dp(16));
+        pin(apply);
     }
 
     private void revise(WeekPlanner p, Draft old, int index, Consumer<Draft> change, String reason) {

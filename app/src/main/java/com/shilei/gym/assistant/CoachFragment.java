@@ -360,14 +360,11 @@ public final class CoachFragment extends ToolsFragment {
             if(owner!=active || busy() || seen==null || !isResumed() || !page.dataset().equals(seen.dataset))return;
             var dialog=sheet("历史会话");
             dialog.option("＋ 新建会话",()->go("home"));
+            dialog.option("＋ 新建周排课",()->go("newWeek"));
             if(!page.message().isEmpty())dialog.option(page.message(),null);
             else if(page.rows().isEmpty())dialog.option("还没有会话",null);
-            for(var row:page.rows())dialog.option(row.title()+"\n"+row.detail(),
-                    ()->entry(ChatViewModel.route(row.daily()?"daily":"week",row.id())));
-            if(!page.rows().isEmpty())dialog.option("清空本机会话",()->confirm("清空 "+page.rows().size()+" 个会话？",
-                    "已确认的计划、训练和长期偏好保留。","清空",()->{
-                        if(active==owner && !busy()){vm.select(seen,null);chat.deleteAll(page);}
-                    }));
+            for(var row:page.rows())dialog.option(row.title()+"\n"+row.detail(),()->openItem(row));
+            if(!page.rows().isEmpty())dialog.option("清空本机会话",()->clearHistory(owner,page));
             dialog.show();
         });
     }
@@ -532,12 +529,23 @@ public final class CoachFragment extends ToolsFragment {
         button("配置云端功能",false,() -> NavHostFragment.findNavController(this).navigate(R.id.cloud));
         button("手动安排训练",false,() -> Hub.plan(this,today()));
     }
+    private void openItem(ChatViewModel.Item item) {
+        entry(ChatViewModel.route(item.daily()?"daily":"week",item.id()));
+    }
+    private void clearHistory(ChatViewModel.Page owner,ChatViewModel.Page history) {
+        confirm("清空 "+history.rows().size()+" 个会话？","已确认的计划、训练和长期偏好保留。","清空",()->{
+            if(active!=owner || busy())return;
+            vm.select(seen,null);
+            chat.deleteAll(history);
+        });
+    }
     private void list() {
+        if("history".equals(active.mode()))button("新建周排课",false,()->go("newWeek"));
         heading("历史会话 · "+active.rows().size());
         if (active.rows().isEmpty()) text("还没有会话。点新建后选择任务即可开始。");
         for (var item:active.rows())
             button(item.title()+"\n"+item.detail(),false,
-                    () -> entry(ChatViewModel.route(item.daily()?"daily":"week",item.id())));
+                    () -> openItem(item));
         if ("choose".equals(active.mode())) {
             button("另建本周会话",false,()->{
                 Bundle args=ChatViewModel.route("newWeek",null);
@@ -546,10 +554,7 @@ public final class CoachFragment extends ToolsFragment {
             });
         } else if (!active.rows().isEmpty()) {
             var rows=active;
-            button("清空本机会话",false,()->confirm("清空 "+rows.rows().size()+" 个会话？",
-                    "已确认的计划、训练和长期偏好保留。","清空",()->{
-                        if (active==rows && !busy()) { vm.select(seen,null); chat.deleteAll(rows); }
-                    }));
+            button("清空本机会话",false,()->clearHistory(rows,rows));
         }
     }
     private void bubble(TextView view,boolean me) {
@@ -884,7 +889,7 @@ public final class CoachFragment extends ToolsFragment {
         if ("history".equals(active.mode()) || "choose".equals(active.mode())) { list(); return; }
         if ("chooseImport".equals(active.mode())) {
             for(var row:active.rows())button(row.title()+"\n"+row.detail(),false,
-                    ()->entry(ChatViewModel.route(row.daily()?"daily":"week",row.id())));
+                    ()->openItem(row));
             button("AI 排课",true,()->go("week"));
             return;
         }

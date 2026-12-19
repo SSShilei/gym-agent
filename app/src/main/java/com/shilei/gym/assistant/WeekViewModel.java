@@ -9,7 +9,6 @@ import com.shilei.gym.coach.WeekProtocol;
 import com.shilei.gym.data.*;
 import com.shilei.gym.security.Vault;
 import java.time.*;
-import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -25,7 +24,7 @@ public final class WeekViewModel extends AndroidViewModel {
     private volatile boolean cancelled, closed;
     private final AtomicBoolean working = new AtomicBoolean();
     private volatile State attached;
-    record Screen(View current, List<Summary> list, String message, boolean busy, boolean applied) {}
+    record Screen(View current, String message, boolean busy, boolean applied) {}
     final MutableLiveData<Screen> screen = new MutableLiveData<>();
 
     // Re-read the device time zone on each validation, even across a paused confirmation dialog.
@@ -74,10 +73,9 @@ public final class WeekViewModel extends AndroidViewModel {
         if (!matches(s)) return;
         try {
             View current = id == null ? null : sessions.open(s.dataset, id);
-            screen.postValue(new Screen(current, current == null ? sessions.list(s.dataset)
-                    : Collections.emptyList(), message, false, applied));
+            screen.postValue(new Screen(current, message, false, applied));
         } catch (RuntimeException stale) {
-            screen.postValue(new Screen(null, Collections.emptyList(), "无法打开，请刷新会话列表", false, false));
+            screen.postValue(new Screen(null, "无法打开，请刷新会话列表", false, false));
         }
     }
     private void submit(View previous, Callable<View> action, boolean applied) {
@@ -88,8 +86,7 @@ public final class WeekViewModel extends AndroidViewModel {
             try {
                 if (!matches(s)) return;
                 View next = action.call();
-                if (matches(s)) screen.postValue(new Screen(next, next != null ? Collections.emptyList()
-                        : sessions.list(s.dataset), "", false, applied));
+                if (matches(s)) screen.postValue(new Screen(next, "", false, applied));
             } catch (Exception error) {
                 String message = error.getMessage();
                 if (!(error instanceof IllegalStateException || error instanceof IllegalArgumentException)
@@ -117,10 +114,6 @@ public final class WeekViewModel extends AndroidViewModel {
         State s = attached;
         submit(null, () -> id == null ? null : sessions.open(s.dataset, id), false);
     }
-    void create() {
-        State s = attached;
-        submit(null, () -> sessions.create(s), false);
-    }
     void answer(View v, WeekSurvey.Answer a, String visible) {
         State s = attached;
         submit(v, () -> sessions.answer(v, s, a, visible), false);
@@ -136,10 +129,6 @@ public final class WeekViewModel extends AndroidViewModel {
     void delete(View v) {
         cancel();
         submit(v, () -> { sessions.delete(v); return null; }, false);
-    }
-    void deleteAll(List<Summary> summaries) {
-        State s = attached;
-        submit(null, () -> { sessions.deleteAll(s.dataset, summaries); return null; }, false);
     }
     void save(View v, WeekPlanner planner, Draft d, String reason) {
         submit(v, () -> {
@@ -188,7 +177,7 @@ public final class WeekViewModel extends AndroidViewModel {
         if (!matches(repository.read())) throw new IllegalStateException("数据已变化，请刷新");
         View started = sessions.start(v, run, question);
         try {
-            screen.postValue(new Screen(started, Collections.emptyList(), "正在生成…", true, false));
+            screen.postValue(new Screen(started, "正在生成…", true, false));
             validateRequest(run, s, d);
             WeekProtocol service = new WeekProtocol(vault.unlock(), vault.model(), run.id, input,
                     new WeekProtocol.Ports() {
@@ -197,7 +186,7 @@ public final class WeekViewModel extends AndroidViewModel {
                     if (cp.requests != run.requests) throw new IllegalStateException("已达到请求上限");
                 }
                 @Override public void event(String message) {
-                    if (valid()) screen.postValue(new Screen(started, Collections.emptyList(), message, true, false));
+                    if (valid()) screen.postValue(new Screen(started, message, true, false));
                 }
             });
             client = service;

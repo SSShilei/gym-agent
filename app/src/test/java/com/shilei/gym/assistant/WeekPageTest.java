@@ -43,6 +43,14 @@ public class WeekPageTest {
             }
         return null;
     }
+    private View sheet() {
+        var dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        return dialog!=null && dialog.isShowing()?dialog.getWindow().getDecorView():null;
+    }
+    private void choose(String label) throws Exception {
+        await(()->find(sheet(),label)!=null,label);
+        assertTrue(label,find(sheet(),label).performClick());
+    }
     private void click(String label) throws Exception {
         await(() -> find(root, label) != null, label);
         assertTrue(label, find(root, label).performClick());
@@ -241,6 +249,24 @@ public class WeekPageTest {
         }
     }
 
+    @Test public void legacyWeekEntryReusesCoachWithoutLeavingAnExtraBackStackEntry() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity = controller.get();
+            root = activity.getWindow().getDecorView();
+            var host = (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            var nav = host.getNavController();
+            int start = nav.getCurrentDestination().getId();
+            nav.navigate(R.id.coach);
+            await(() -> find(root,"今天想怎么练") != null, "教练首页");
+            nav.navigate(R.id.weekly);
+            await(() -> find(root,"新建周排课") != null, "兼容入口转到教练历史");
+            assertEquals(R.id.coach, nav.getCurrentDestination().getId());
+            assertTrue(nav.popBackStack());
+            assertEquals(start, nav.getCurrentDestination().getId());
+            assertTrue(new ConversationStore(db).list(new GymRepository(db).read().dataset).isEmpty());
+        }
+    }
+
     @Test public void offlineQuestionnaireRotatesReopensAndEditsWithoutCreatingPlans() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();
@@ -249,26 +275,44 @@ public class WeekPageTest {
             root = activity.getWindow().getDecorView();
             NavHostFragment host = (NavHostFragment) activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
             host.getNavController().navigate(R.id.weekly);
-            click("新建会话");
-            click("下周 · ");
-            click("增肌");
-            click("规律训练");
-            click("保存日期");
-            click("保存时长");
-            await(() -> find(root, "保存器械") != null, "器械");
+            click("新建周排课");
+            assertEquals(R.id.coach,host.getNavController().getCurrentDestination().getId());
+            choose("下周 · ");
+            choose("增肌");
+            choose("规律训练");
+            await(() -> find(sheet(),"确定 · 已选 7 项") != null, "下周默认全选");
+            var monday = (android.widget.CheckBox) find(sheet(), "周一 · ");
+            monday.performClick();
+            assertFalse(monday.isChecked());
+            assertNotNull(find(sheet(), "确定 · 已选 6 项"));
+            monday.performClick();
+            assertTrue(monday.isChecked());
+            choose("确定 · 已选 7 项");
+            choose("保存时长");
+            await(() -> find(sheet(), "确定 · 已选") != null, "器械");
             controller.recreate();
             root = controller.get().getWindow().getDecorView();
-            click("保存器械");
-            click("胸、背、肩、腿分日");
-            click("没有排除项");
-            click("手动排这一周");
-            await(() -> find(root, "七日草案") != null, "预览");
-            click("稍后继续");
-            click("安排一周 · 待确认");
+            choose("确定 · 已选");
+            choose("胸、背、肩、腿分日");
+            await(() -> find(sheet(),"确定 · 已选 0 项") != null, "排除项默认空");
+            View exclusions = sheet();
+            choose("勾选要排除的动作");
+            var picker = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            var list = picker.getListView();
+            list.performItemClick(list.getAdapter().getView(0, null, list), 0, 0);
+            picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+            await(() -> find(exclusions,"确定 · 已选 1 项") != null, "排除动作计入已选数量");
+            assertTrue(find(exclusions,"没有排除项").performClick());
+            click("核对条件与排课方式");
+            choose("手动排这一周");
+            await(() -> find(root, "七日训练计划") != null, "预览");
+            click("查看条件与会话记录");
+            click("返回会话列表");
+            click("安排一周\n待确认");
             click("查看条件与会话记录");
             click("修改 · 增肌");
-            click("提高力量");
-            await(() -> find(root, "手动排这一周") != null, "重新核对");
+            choose("提高力量");
+            await(() -> find(root, "核对条件与排课方式") != null, "重新核对");
             State current = new GymRepository(db).read();
             assertTrue(current.plans.isEmpty());
             assertEquals(0, current.version);
