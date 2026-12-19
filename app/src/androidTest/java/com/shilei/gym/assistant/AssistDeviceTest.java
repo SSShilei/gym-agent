@@ -21,11 +21,14 @@ import com.shilei.gym.data.GymRepository;
 import com.shilei.gym.data.GymViewModel;
 import com.shilei.gym.data.Models.Plan;
 import com.shilei.gym.data.State;
+import com.shilei.gym.backup.BackupCodec;
 import com.shilei.gym.security.Vault;
 import com.shilei.gym.agent.AgentRunner;
 import com.shilei.gym.training.CoachFollow;
 import com.shilei.gym.training.LocalChanges;
 import com.shilei.gym.training.Training;
+import com.shilei.gym.training.PlanFill;
+import com.shilei.gym.nutrition.Nutrition;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -191,11 +194,11 @@ public class AssistDeviceTest {
                         assertEquals(1,only.size());
                         assertFalse(only.get(0).ready());
                         assertFalse(CoachFollow.receipt(source,only.get(0).id()).isBlank());
-                        button(scene,"查看跟进");
+                        adjust(scene);
                         visible(scene,"等待训练结果");
                         button(scene,"在计划页手动编辑");
                     } else {
-                        button(scene,"训练协助");
+                        adjust(scene);
                         visible(scene,"试排 30 分钟");
                         scene.onActivity(a->{
                             try {client.set(new ViewModelProvider(coach(a)).get(AssistViewModel.class),fake);}
@@ -209,6 +212,10 @@ public class AssistDeviceTest {
                         assertEquals(0,calls.get());
                         dialogButton(scene,"确认发送");
                         visible(scene,"末两项没做完是时间不够吗");
+                        button(scene,"已核对 2 项依据 · 执行记录与用量  ›");
+                        visible(scene,"本机 · 训练概况");
+                        capture(scene,"evidence");
+                        button(scene,"已核对 2 项依据 · 执行记录与用量  ▴");
                         assertEquals(2,calls.get());
                         say(scene,"时间不够，今天只有半小时，卧推和划船保留");
                         visible(scene,"调整预览");
@@ -300,7 +307,7 @@ public class AssistDeviceTest {
             assertEquals(1,saved.plan(next).revision);
             try(var scene=ActivityScenario.launch(MainActivity.class)){
                 openCoach(scene,saved.dataset);
-                button(scene,"查看跟进");
+                button(scene,day+" · 上次调整复查 ›");
                 visible(scene,"记录用时 28 分钟");
                 button(scene,"在计划页手动编辑");
                 visible(scene,"上次调整复查");
@@ -342,7 +349,7 @@ public class AssistDeviceTest {
             State start=repo.write(repo.read(),s->seed(s,day));
             try(var scene=ActivityScenario.launch(MainActivity.class)){
                 openCoach(scene,start.dataset);
-                button(scene,"训练协助");
+                adjust(scene);
                 button(scene,"试排 30 分钟");
                 button(scene,"只观察原计划");
                 dialogButton(scene,"返回预览");
@@ -380,7 +387,16 @@ public class AssistDeviceTest {
         }
     }
 
-    @Test public void previewConfirmAndReopenOneFollowUp() throws Exception {
+    @androidx.annotation.RequiresApi(29)
+    private static void adjust(ActivityScenario<MainActivity> scene){
+        visible(scene,"帮我安排训练");
+        scene.onActivity(a->a.findViewById(R.id.coach22_more).performClick());
+        dialogButton(scene,"教练技能  ›");
+        dialogButton(scene,"调整训练");
+    }
+
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void previewConfirmAndReopenOneFollowUp() throws Exception {
         var app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assumeTrue("仅运行于独立验证包", "com.shilei.gym.v22verify".equals(app.getPackageName()));
         assertFalse("验证环境必须关闭在线教练", new Vault(app).enabled());
@@ -398,7 +414,7 @@ public class AssistDeviceTest {
             String reviewId;
             try (var scene = ActivityScenario.launch(MainActivity.class)) {
                 openCoach(scene, seed.dataset);
-                button(scene, "训练协助");
+                adjust(scene);
                 button(scene, "试排 30 分钟");
                 visible(scene, "调整预览");
                 State preview = repo.read();
@@ -411,8 +427,7 @@ public class AssistDeviceTest {
             }
             try (var reopened = ActivityScenario.launch(MainActivity.class)) {
                 openCoach(reopened, seed.dataset);
-                visible(reopened, day + " · 跟进中");
-                button(reopened, "查看跟进");
+                adjust(reopened);
                 visible(reopened, "等待训练结果");
                 assertEquals(reviewId, verifyApplied(repo.read(), initial));
             }
@@ -420,6 +435,282 @@ public class AssistDeviceTest {
             instance.set(null, previous);
             db.close();
         }
+    }
+
+    private static void tab(ActivityScenario<MainActivity> scene,int id){
+        scene.onActivity(a->assertTrue(a.findViewById(id).performClick()));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    // Opt-in capture only on the isolated verification package while the test owns focus.
+    @androidx.annotation.RequiresApi(29)
+    private static void capture(ActivityScenario<MainActivity> scene,String name)throws Exception{
+        if(!"yes".equals(InstrumentationRegistry.getArguments().getString("screens")))return;
+        var instrumentation=InstrumentationRegistry.getInstrumentation();
+        var app=instrumentation.getTargetContext();
+        assertEquals("com.shilei.gym.v22verify",app.getPackageName());
+        SystemClock.sleep(520);
+        instrumentation.waitForIdleSync();
+        Rect area=new Rect();
+        scene.onActivity(a->{
+            boolean focus=false;
+            for(View w:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(w.hasWindowFocus() && w.getContext().getPackageName().equals(app.getPackageName()))focus=true;
+            }
+            assertTrue(focus);
+            a.getWindow().getDecorView().getWindowVisibleDisplayFrame(area);
+        });
+        var screen=instrumentation.getUiAutomation().takeScreenshot();
+        assertNotNull(screen);
+        var crop=android.graphics.Bitmap.createBitmap(screen,area.left,area.top,area.width(),area.height());
+        try(var out=app.openFileOutput("skills-"+name+".png",0)){
+            assertTrue(crop.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));
+        } finally {crop.recycle();screen.recycle();}
+    }
+
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void noContinuationAfterBackgroundDuringFirstRequest()throws Exception{
+        interruptFirstRequest("background");
+    }
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void lateReplyAfterRevocation()throws Exception{
+        interruptFirstRequest("revoke");
+    }
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void lateReplyAfterReplacingDataset()throws Exception{
+        interruptFirstRequest("replace");
+    }
+    @androidx.annotation.RequiresApi(29)
+    private void interruptFirstRequest(String cause)throws Exception{
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assumeTrue("com.shilei.gym.v22verify".equals(app.getPackageName()));
+        assertFalse(new Vault(app).hasKey());
+        var prefs=app.getSharedPreferences("private_cloud",0);
+        var db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        var field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        var old=field.get(null);
+        var sent=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        var count=new AtomicInteger();
+        try{
+            field.set(null,db);
+            var repo=new GymRepository(db);
+            var start=repo.write(repo.read(),s->seed(s,LocalDate.now(CLOCK).toString()));
+            assertTrue(prefs.edit().putString("cipher","test-marker").putBoolean("enabled",true)
+                    .putLong("version",9).commit());
+            AssistViewModel.Client fake=(protocol,model)->new AgentRunner.Model(){
+                public int estimate(AgentRunner.Request r){return 1000;}
+                public void cancel(){release.countDown();}
+                public AgentRunner.Reply complete(AgentRunner.Request r,Runnable guard,java.util.function.Consumer<String> delta){
+                    guard.run();
+                    count.incrementAndGet();
+                    sent.countDown();
+                    try{assertTrue(release.await(10,java.util.concurrent.TimeUnit.SECONDS));}
+                    catch(InterruptedException e){throw new IllegalStateException(e);}
+                    if(!cause.equals("background"))
+                        return new AgentRunner.Reply("{\"kind\":\"SHORTEN\",\"minutes\":30}",List.of(),null);
+                    return new AgentRunner.Reply("",List.of(new AgentRunner.Call("q","training_overview","{}")),null);
+                }
+            };
+            var client=AssistViewModel.class.getDeclaredField("client");
+            client.setAccessible(true);
+            try(var scene=ActivityScenario.launch(MainActivity.class)){
+                openCoach(scene,start.dataset);
+                adjust(scene);
+                visible(scene,"试排 30 分钟");
+                scene.onActivity(a->{
+                    try{client.set(new ViewModelProvider(coach(a)).get(AssistViewModel.class),fake);}
+                    catch(IllegalAccessException e){throw new AssertionError(e);}
+                    coach(a).composeText("帮我分析最近的训练");
+                    a.findViewById(R.id.coach22_send).performClick();
+                });
+                dialogButton(scene,"允许查记录");
+                dialogButton(scene,"确认发送");
+                assertTrue(sent.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                if(cause.equals("background")){
+                    scene.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+                    assertFalse(com.shilei.gym.CoachForeground.ticket()>0);
+                }else if(cause.equals("revoke")){
+                    assertTrue(prefs.edit().putLong("version",10).putBoolean("enabled",false).commit());
+                }else{
+                    repo.replace(start,BackupCodec.decode(new java.io.ByteArrayInputStream(BackupCodec.encode(start))));
+                    assertNotEquals(start.dataset,repo.read().dataset);
+                }
+                release.countDown();
+                if(cause.equals("background"))scene.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                await(scene,cause,a->{
+                    var vm=new ViewModelProvider(coach(a)).get(AssistViewModel.class);
+                    return !vm.busy && !vm.paused && !vm.hasResult()
+                            && (vm.session==null || vm.session.preview()==null && vm.session.turns().isEmpty())
+                            && (!cause.equals("background") || vm.status.contains("未自动续发"));
+                });
+                assertEquals(1,count.get());
+                assertTrue(CoachFollow.reviews(repo.read(),CLOCK).isEmpty());
+                if(!cause.equals("replace"))assertEquals(start.version,repo.read().version);
+            }
+        }finally{
+            release.countDown();
+            prefs.edit().remove("cipher").remove("enabled").remove("version").commit();
+            field.set(null,old);
+            db.close();
+        }
+    }
+
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void inlineAndReferenceScreens()throws Exception{
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assumeTrue("com.shilei.gym.v22verify".equals(app.getPackageName()));
+        assertFalse(new Vault(app).enabled());
+        var field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        var old=field.get(null);
+        var db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        try {
+            field.set(null,db);
+            var repo=new GymRepository(db);
+            var date=LocalDate.now(CLOCK);
+            // Keep next week's three days free. A future seed on a weekend can occupy Monday.
+            String day=date.toString();
+            var start=repo.write(repo.read(),s->{seedHistory(s,date);seed(s,day);});
+            try(var scene=ActivityScenario.launch(MainActivity.class)){
+                openCoach(scene,start.dataset);
+                visible(scene,"上次练得怎么样");
+                visible(scene,"帮我安排训练");
+                visible(scene,"最近有进步吗");
+                capture(scene,"home");
+                tab(scene,R.id.coach22_more);
+                capture(scene,"plus");
+                dialogButton(scene,"引用计划");
+                dialogButton(scene,day+" · 4 项");
+                scene.onActivity(a->coach(a).composeText("想调整这次"));
+                tab(scene,R.id.coach22_more);
+                dialogButton(scene,"选择动作");
+                visible(scene,day+" 计划");
+                await(scene,"first action",a->{
+                    for(View w:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                        if(!w.hasWindowFocus() || w==a.getWindow().getDecorView())continue;
+                        View label=find(w,"1 · ",false);
+                        if(label!=null && label.isClickable())return label.performClick();
+                    }
+                    return false;
+                });
+                tab(scene,R.id.history);
+                tab(scene,R.id.coach);
+                visible(scene,"第 1 项");
+                scene.onActivity(a->assertEquals("想调整这次",coach(a).typed()));
+                button(scene,day+" 计划  ×");
+                scene.onActivity(a->coach(a).composeText(""));
+                button(scene,"帮我安排训练");
+                button(scene,"下周");
+                visible(scene,"下周想练几天");
+                scene.onActivity(a->{
+                    coach(a).composeText("3 天，主要想增肌");
+                    a.findViewById(R.id.coach22_send).performClick();
+                });
+                visible(scene,"每次不一样");
+                capture(scene,"single");
+                button(scene,"45 分钟");
+                visible(scene,"下周哪几天方便");
+                for(String choice:List.of("一","三","五"))button(scene,choice);
+                visible(scene,"确认这 3 天");
+                capture(scene,"multi");
+                scene.onActivity(a->coach(a).composeText("还想再补充"));
+                tab(scene,R.id.week);
+                tab(scene,R.id.history);
+                tab(scene,R.id.coach);
+                visible(scene,"确认这 3 天");
+                scene.recreate();
+                visible(scene,"确认这 3 天");
+                scene.onActivity(a->assertEquals("还想再补充",coach(a).typed()));
+                tab(scene,R.id.coach22_history);
+                await(scene,"drawer owns focus",a->{
+                    for(View w:android.view.inspector.WindowInspector.getGlobalWindowViews())
+                        if(w.hasWindowFocus() && find(w,"目标与复查",true)!=null)return true;
+                    return false;
+                });
+                capture(scene,"drawer");
+                InstrumentationRegistry.getInstrumentation().getUiAutomation().performGlobalAction(
+                        android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                await(scene,"drawer dismissed",MainActivity::hasWindowFocus);
+                button(scene,"确认这 3 天");
+                capture(scene,"ready");
+                visible(scene,"核对条件与排课方式");
+                assertEquals(start.version,repo.read().version);
+            }
+        } finally {field.set(null,old);db.close();}
+    }
+
+    @Test @SdkSuppress(minSdkVersion=29)
+    public void mealManualRebaseAndReceiptAfterTabSwitch()throws Exception{
+        var app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assumeTrue("com.shilei.gym.v22verify".equals(app.getPackageName()));
+        assertFalse(new Vault(app).enabled());
+        var field=GymDatabase.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        var old=field.get(null);
+        var db=Room.inMemoryDatabaseBuilder(app,GymDatabase.class).build();
+        try {
+            field.set(null,db);
+            var repo=new GymRepository(db);
+            String day=LocalDate.now(CLOCK).plusDays(2).toString();
+            var start=repo.write(repo.read(),s->seed(s,day));
+            try(var scene=ActivityScenario.launch(MainActivity.class)){
+                openCoach(scene,start.dataset);
+                adjust(scene);
+                button(scene,"试排 30 分钟");
+                visible(scene,"调整预览");
+                var preview=new java.util.concurrent.atomic.AtomicReference<CoachFollow.Preview>();
+                scene.onActivity(a->{
+                    var vm=new ViewModelProvider(coach(a)).get(AssistViewModel.class);
+                    preview.set(vm.session.preview());
+                    coach(a).composeText("还有半句");
+                });
+                tab(scene,R.id.today);
+                scene.onActivity(a->{
+                    var gym=gym(a);
+                    var state=gym.state().getValue();
+                    var meal=Nutrition.draft(LocalDate.now(CLOCK).toString(),"午餐");
+                    meal.portions.add(Nutrition.portion(Nutrition.search(state,"白米饭").get(0),
+                            new java.math.BigDecimal("150"),"g",false));
+                    gym.confirm(state,Nutrition.RECEIPT,meal.id,s->Nutrition.confirm(s,meal,null,0),null);
+                });
+                await(scene,"meal saved",a->gym(a).state().getValue().meals.size()==1);
+                tab(scene,R.id.coach);
+                visible(scene,"调整预览");
+                scene.onActivity(a->{
+                    var proposal=new ViewModelProvider(coach(a)).get(AssistViewModel.class).session.preview();
+                    assertNotEquals(preview.get().id(),proposal.id());
+                    assertEquals(preview.get().summary(),proposal.summary());
+                    assertEquals("还有半句",coach(a).typed());
+                });
+                tab(scene,R.id.week);
+                scene.onActivity(a->{
+                    var gym=gym(a);
+                    gym.write(gym.state().getValue(),s->{
+                        Plan p=s.plan(day);
+                        var edit=new PlanFill.Draft(s,p,p.entries.get(0).id);
+                        edit.fill(PlanFill.Field.WEIGHT,65000);
+                        edit.preview().apply(s);
+                    });
+                });
+                await(scene,"manual weight",a->gym(a).state().getValue().plan(day).revision==2);
+                tab(scene,R.id.coach);
+                visible(scene,"已改为 65 kg");
+                scene.onActivity(a->assertNull(find(a.getWindow().getDecorView(),"只改 "+day,true)));
+                button(scene,"保留新重量重新试排");
+                button(scene,"应用 "+day+" 并复查一次");
+                tab(scene,R.id.history);
+                await(scene,"applied off tab",a->gym(a).state().getValue().plan(day).revision==3);
+                tab(scene,R.id.coach);
+                visible(scene,"操作回执");
+                var end=repo.read();
+                assertEquals(1,CoachFollow.reviews(end,CLOCK).size());
+                assertEquals(1,end.local.stream().filter(l->CoachFollow.RECEIPT.equals(l.kind)).count());
+                assertEquals(65000,(int)end.plan(day).entries.get(0).sets.get(0).grams);
+                assertEquals(1,end.meals.size());
+            }
+        } finally {field.set(null,old);db.close();}
     }
 
     private static String verifyApplied(State state, Plan initial) {

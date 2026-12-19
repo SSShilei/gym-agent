@@ -78,12 +78,19 @@ public class AssistPageTest {
     private CoachFragment enter(MainActivity activity)throws Exception{
         root=activity.getWindow().getDecorView();
         root.findViewById(R.id.coach).performClick();
-        click("训练协助");
+        await(()->find(root,"帮我安排训练")!=null,"home");
+        root.findViewById(R.id.coach22_more).performClick();
+        option("教练技能  ›");
+        option("调整训练");
         await(()->find(root,"试排 30 分钟")!=null,"plan selected");
         var nav=(NavHostFragment)activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
         return (CoachFragment)nav.getChildFragmentManager().getPrimaryNavigationFragment();
     }
 
+    private void option(String title)throws Exception{
+        await(()->find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),title)!=null,title);
+        find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),title).performClick();
+    }
     private AlertDialog dialog(){return (AlertDialog)ShadowDialog.getLatestDialog();}
     private void submit(CoachFragment page,String text){
         page.composeText(text);
@@ -140,6 +147,178 @@ public class AssistPageTest {
         } finally {prefs.edit().clear().commit();}
     }
 
+    @Test public void foregroundTabRetainsOriginalRunAndDraft()throws Exception{
+        var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("private_cloud",0);
+        prefs.edit().putString("cipher","test-marker").putLong("version",9).putBoolean("enabled",true).commit();
+        var gate=new java.util.concurrent.CountDownLatch(1);
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            var page=enter(activity.get());
+            var vm=new ViewModelProvider(page).get(AssistViewModel.class);
+            var calls=new AtomicInteger();
+            AssistViewModel.Client fake=(protocol,model)->new Model(){
+                public int estimate(Request r){return 800;}
+                public void cancel(){gate.countDown();}
+                public Reply complete(Request r,Runnable guard,Consumer<String> delta){
+                    calls.incrementAndGet();
+                    try{gate.await(12,java.util.concurrent.TimeUnit.SECONDS);}
+                    catch(InterruptedException e){Thread.currentThread().interrupt();}
+                    guard.run();
+                    return new Reply("{\"kind\":\"ANSWER\",\"text\":\"模拟结果只交付一次\"}",List.of(),null);
+                }
+            };
+            ReflectionHelpers.setField(vm,"client",fake);
+            submit(page,"最近有进步吗");
+            await(()->calls.get()==1,"model started");
+            page.composeText("未发送的新要求");
+            root.findViewById(R.id.coach22_history).performClick();
+            await(()->ShadowDialog.getLatestDialog() instanceof CoachOverlays,"drawer");
+            ShadowDialog.getLatestDialog().dismiss();
+            assertTrue(vm.busy);
+            root.findViewById(R.id.history).performClick();
+            await(()->root.findViewById(R.id.coach22_input)==null,"off tab");
+            assertTrue(vm.busy);
+            gate.countDown();
+            await(()->!vm.busy,"settled in foreground");
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"模拟结果只交付一次")!=null,"return to task");
+            assertEquals("未发送的新要求",((EditText)root.findViewById(R.id.coach22_input)).getText().toString());
+            assertEquals(1,calls.get());
+            assertEquals(1,vm.session.turns().size());
+        } finally {gate.countDown();prefs.edit().clear().commit();}
+    }
+
+    @Test @Config(sdk=34,qualifiers="w320dp-h640dp-night")
+    public void skillsDrawerAndOfflineFirstStep()throws Exception{
+        var app=RuntimeEnvironment.getApplication();
+        var settings=app.getResources().getConfiguration();
+        var large=new android.content.res.Configuration(settings);
+        large.fontScale=1.35f;
+        app.getResources().updateConfiguration(large,app.getResources().getDisplayMetrics());
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            root=activity.get().getWindow().getDecorView();
+            root.findViewById(R.id.coach).performClick();
+            await(()->find(root,"帮我安排训练")!=null,"welcome");
+            assertEquals(3,CoachSkill.HOME.size());
+            assertEquals(5,Arrays.stream(CoachSkill.values()).map(s->s.id).distinct().count());
+            for(var skill:CoachSkill.HOME)assertNotNull(find(root,skill.title));
+            assertNull(find(root,"试排 30 分钟"));
+            assertNull(find(root,"调整训练"));
+            var start=repository.read();
+            for(var skill:CoachSkill.values()){
+                var input=(EditText)root.findViewById(R.id.coach22_input);
+                input.setText("保留我的草稿");
+                root.findViewById(R.id.coach22_more).performClick();
+                option("教练技能  ›");
+                option(skill.title);
+                String result=switch(skill){
+                    case REVIEW,RECENT->"没有可复盘的有效场次";
+                    case PLAN->"完整周排课";
+                    case ADJUST->"试排 30 分钟";
+                    case NEXT->"选择训练日与查看决定";
+                };
+                await(()->find(root,result)!=null,skill.id);
+                assertEquals("保留我的草稿",input.getText().toString());
+                root.findViewById(R.id.coach22_new).performClick();
+                await(()->find(root,"今天想怎么练？")!=null,"new");
+                assertEquals("",input.getText().toString());
+            }
+            assertEquals(start.version,repository.read().version);
+            assertTrue(new ConversationStore(db).list(start.dataset).isEmpty());
+        }
+    }
+
+    @Test public void searchAndManageHistoryOnDeviceOnly()throws Exception{
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            var first=new ChatViewModel.Item("a",1,true,"卧推复盘","历史",System.currentTimeMillis(),false);
+            var second=new ChatViewModel.Item("b",1,false,"下周安排","排课",1,false);
+            var selected=new ArrayList<String>();
+            for(boolean manage:List.of(false,true)){
+                var drawer=new CoachOverlays(activity.get());
+                drawer.drawer(List.of(first,second),"a",()->fail("new"),row->selected.add(row.id()),
+                        row->selected.add("manage-"+row.id()),()->fail("goals"),()->fail("settings"));
+                View decor=drawer.getWindow().getDecorView();
+                assertTrue(find(decor,first.title()).isSelected());
+                var search=(EditText)find(decor,"");
+                search.setText("不匹配");
+                assertNotNull(find(decor,"没有匹配的会话"));
+                search.setText("排课");
+                assertNull(find(decor,first.title()));
+                assertNotNull(find(decor,second.title()));
+                search.setText("");
+                if(manage)assertTrue(find(decor,first.title()).performLongClick());
+                else assertTrue(find(decor,second.title()).performClick());
+                assertFalse(drawer.isShowing());
+            }
+            assertEquals(List.of("b","manage-a"),selected);
+        }
+    }
+
+    @Test public void removingFocusInvalidatesConsentAndProjection()throws Exception{
+        var prefs=RuntimeEnvironment.getApplication().getSharedPreferences("private_cloud",0);
+        prefs.edit().putString("cipher","test-marker").putLong("version",9).putBoolean("enabled",true).commit();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            var page=enter(activity.get());
+            var vm=new ViewModelProvider(page).get(AssistViewModel.class);
+            var refs=new ViewModelProvider(page).get(ChatViewModel.class).references;
+            var sent=new ArrayList<String>();
+            AssistViewModel.Client fake=(protocol,model)->new Model(){
+                public void cancel(){}
+                public int estimate(Request r){return 1000;}
+                public Reply complete(Request r,Runnable guard,Consumer<String> delta){
+                    guard.run();
+                    assertFalse(r.tools());
+                    sent.add(ReflectionHelpers.getField(protocol,"projection").toString());
+                    return new Reply("{\"kind\":\"ANSWER\",\"text\":\"已核对范围\"}",List.of(),null);
+                }
+            };
+            ReflectionHelpers.setField(vm,"client",fake);
+            var p=page.snapshot().plan(day);
+            refs.select(page.snapshot(),p,p.entries.get(1));
+            page.composeText("看一下安排");
+            root.findViewById(R.id.coach22_send).performClick();
+            assertTrue(((TextView)dialog().findViewById(android.R.id.message)).getText().toString().contains(" · 当前"));
+            refs.removeEntry();
+            dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            assertTrue(sent.isEmpty());
+            assertEquals("看一下安排",page.typed());
+            submit(page,"看一下安排");
+            await(()->!vm.busy && sent.size()==1,"one approved request");
+            assertFalse(sent.get(0).contains("\"focus\""));
+            assertFalse(sent.get(0).contains(p.entries.get(1).id));
+            assertTrue(refs.empty());
+        } finally {prefs.edit().clear().commit();}
+    }
+
+    @Test public void referenceBoundToRevisionAndEntryNotName(){
+        var state=repository.read();
+        var p=state.plan(day);
+        var second=Training.entry(state,"bench-press",3,60000,10,155);
+        p.entries.add(second);
+        var refs=new CoachReferences();
+        refs.select(state,p,second);
+        var task=new AssistSession(AssistSession.Scope.of(state,4,Clock.systemDefaultZone()),day);
+        assertEquals(second.id,refs.focus(state,task));
+        refs.removeEntry();
+        assertNull(refs.focus(state,task));
+        refs.select(state,p,second);
+        p.revision++;
+        assertFalse(refs.refresh(state));
+        assertTrue(refs.empty());
+        refs.select(state,p,second);
+        state.dataset=Models.id();
+        assertFalse(refs.refresh(state));
+        assertTrue(refs.empty());
+    }
+
+    @Test public void groupedHistoryHasNoOverlappingCalendarDays(){
+        var now=LocalDate.of(2026,1,1);
+        var zone=java.time.ZoneId.of("Asia/Shanghai");
+        int[] expected={0,1,2,2,2,2,2,3,3};
+        for(int days=0;days<expected.length;days++)
+            assertEquals(expected[days],CoachOverlays.group(now.minusDays(days).atStartOfDay(zone)
+                    .toInstant().toEpochMilli(),now,zone));
+    }
+
     @Test public void offlinePreviewRotationAndOneReview()throws Exception{
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
             enter(activity.get());
@@ -168,7 +347,7 @@ public class AssistPageTest {
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
             root=activity.get().getWindow().getDecorView();
             root.findViewById(R.id.coach).performClick();
-            await(()->find(root,"训练协助")!=null,"home");
+            await(()->find(root,"帮我安排训练")!=null,"home");
             var nav=(NavHostFragment)activity.get().getSupportFragmentManager().findFragmentById(R.id.nav_host);
             var page=(CoachFragment)nav.getChildFragmentManager().getPrimaryNavigationFragment();
             var vm=new ViewModelProvider(page).get(AssistViewModel.class);

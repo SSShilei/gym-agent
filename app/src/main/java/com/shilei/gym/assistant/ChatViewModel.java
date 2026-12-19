@@ -40,6 +40,10 @@ public final class ChatViewModel extends AndroidViewModel {
     private record PendingQuestion(long revision,String text) {}
     private final Map<String,PendingQuestion> questions = new HashMap<>();
     private String anonymousDraft = "";
+    final CoachReferences references=new CoachReferences();
+    int readingY=-1;
+    boolean reviewingSteps;
+    private String carryDraft;
     private long draftGrant = Long.MIN_VALUE;
     private boolean switching;
     boolean ownsInput(Page owner) {
@@ -128,6 +132,10 @@ public final class ChatViewModel extends AndroidViewModel {
         draftGrant=vault.version();
         if (newScope && previous!=null) {
             ticket++;
+            references.clear();
+            carryDraft=null;
+            readingY=-1;
+            reviewingSteps=false;
             weekHints=null;
             drafts.clear();
             questions.clear();
@@ -154,7 +162,10 @@ public final class ChatViewModel extends AndroidViewModel {
         Bundle args = route(kind == null ? "recent" : kind, kind == null ? null : saved.get("session"));
         args.putString("dayOrMonday", saved.get("day"));
         args.putString("workoutId", saved.get("workout"));
-        request(args);
+        String keep=!newScope ? anonymousDraft : "";
+        String original=!newScope ? command : null;
+        request(args,original);
+        anonymousDraft=keep;
     }
     void remember(String mode, String id, String day, String workout) {
         saved.set("dataset", source.dataset);
@@ -167,7 +178,7 @@ public final class ChatViewModel extends AndroidViewModel {
         request(args,null);
     }
     void draftAfterSwitch(String text) {
-        if(switching)anonymousDraft=text;
+        if(switching)carryDraft=text;
     }
 
     /** Explicit action on the model's week card. Only create a local questionnaire, never a plan. */
@@ -183,15 +194,7 @@ public final class ChatViewModel extends AndroidViewModel {
         submit(s -> db.runInTransaction(()->{
             if(expected!=ticket || consent!=grant() || !repository.current(bound) || consent<=0)
                 throw new IllegalStateException("条件已变化");
-            var answers=WeekSeed.answers(s,seed,monday);
-            var v=weeks.create(s);
-            for (var answer:answers) {
-                String label=answer.key.prompt+" · "+answer.value;
-                if(!answer.days.isEmpty())label+=" · 可用日 "+answer.days.stream()
-                        .map(day->"周"+"一二三四五六日".charAt(day)).collect(java.util.stream.Collectors.joining("、"));
-                if(!answer.items.isEmpty())label+=String.join("、",answer.items);
-                v=weeks.answer(v,s,answer,label);
-            }
+            var v=weeks.inline(s,monday,seed);
             if(expected!=ticket || consent!=grant() || !zone.equals(ZoneId.systemDefault())
                     || !today.equals(LocalDate.now(zone)))throw new IllegalStateException("授权或日期已变化");
             weekHints=new WeekSeed.Hints(s.dataset,v.id(),consent,monday.toString(),
@@ -202,6 +205,7 @@ public final class ChatViewModel extends AndroidViewModel {
     void request(Bundle args, String original) {
         if (source == null) { pending = new Bundle(args); return; }
         switching=true;
+        carryDraft=null;
         visibleTurns=WINDOW;
         anonymousDraft="";
         question = null;
@@ -310,6 +314,30 @@ public final class ChatViewModel extends AndroidViewModel {
         if(!Objects.equals(last.id(),id))
             page.setValue(new Page(source.dataset,"week",id,monday,null,null,List.of(),""));
     }
+    void manageItem(Item item,String action,String title) {
+        if(!ownsInput(page.getValue()))return;
+        long permission=grant();
+        switching=true;
+        submit(s->db.runInTransaction(()->{
+            if(permission!=grant())throw new IllegalStateException("授权已变化");
+            if(item.daily){
+                var card=detail(s,item.id,permission);
+                if(card.revision()!=item.revision)throw new IllegalStateException("会话已变化");
+                daily.manage(s,card,action,title);
+            }else{
+                var v=weeks.open(s.dataset,item.id);
+                if(v.revision()!=item.revision)throw new IllegalStateException("会话已变化");
+                switch(action){
+                    case "rename" -> weeks.rename(v,title);
+                    case "archive" -> weeks.archive(v);
+                    case "delete" -> weeks.delete(v);
+                    default -> throw new IllegalArgumentException("未知操作");
+                }
+            }
+            return resolve(s,"delete".equals(action)?route("home",null):route(item.daily?"daily":"week",item.id));
+        }));
+        if("delete".equals(action)){drafts.remove(item.id);questions.remove(item.id);}
+    }
     void manage(DailyThreads.Card card, String action, String title) {
         if ("delete".equals(action)) {
             drafts.remove(card.id());
@@ -362,6 +390,11 @@ public final class ChatViewModel extends AndroidViewModel {
                 }
             }
             remember(value.mode, value.id, value.day, value.workout);
+            if(carryDraft!=null){
+                if(value.id==null)anonymousDraft=carryDraft;
+                else if(!carryDraft.isEmpty())drafts.putIfAbsent(value.id,carryDraft);
+                carryDraft=null;
+            }
             page.setValue(value);
         });
     }
@@ -391,7 +424,8 @@ public final class ChatViewModel extends AndroidViewModel {
                 rows.add(new Item(r.id,r.sequence,false,h.title,
                         (h.archived ? "归档 · " : "") + h.status + " · "
                                 + (h.monday == null ? "尚未选周" : h.monday + " 起")
-                                + (h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"),
+                                + (h.inline!=null && !h.inline.advanced?" · "+h.inline.known()
+                                : h.question == null ? "" : " · 第 " + (h.question.ordinal() + 1) + " 题"),
                         h.updated,!h.archived && "待确认".equals(h.status)));
             }
         }
@@ -449,6 +483,14 @@ public final class ChatViewModel extends AndroidViewModel {
                 kind = item.daily ? "daily" : "week";
                 id = item.id;
             }
+        }
+        if ("inlineWeek".equals(kind)) {
+            LocalDate monday=LocalDate.parse(day);
+            return db.runInTransaction(()->{
+                if(!repository.current(s))throw new IllegalStateException("数据已变化");
+                var view=weeks.inline(s,monday,null);
+                return new Page(s.dataset,"week",view.id(),monday.toString(),null,null,List.of(),"");
+            });
         }
         if ("week".equals(kind)) {
             if (id == null) {

@@ -23,8 +23,12 @@ final class AssistSession {
     private final ArrayList<CoachFollow.Preview> versions = new ArrayList<>();
     private final ArrayList<Turn> turns = new ArrayList<>();
     private String pending = "";
+    private CoachFollow.Preview manualWeight;
+    String notice="";
     boolean planOnly, blocked;
     String focus;
+    private TrainingStats.Key focusKey;
+    private String focusPlan;
     AssistDecision week;
     String retryId;
     int revision;
@@ -32,6 +36,63 @@ final class AssistSession {
     AssistSession(Scope scope, String day) {
         this.scope = scope;
         this.day = LocalDate.parse(day).toString();
+    }
+    /** Restore a discussion, never an in-flight request. Rebuild against the new snapshot
+     * so even a meal-only change cannot reuse an old confirmation object. */
+    AssistSession refresh(State s,Scope next,Clock clock,boolean submitted) {
+        AssistSession fresh=new AssistSession(next,day);
+        if(!scope.dataset().equals(next.dataset()) || scope.grant()!=next.grant())return fresh;
+        fresh.turns.addAll(turns);
+        fresh.revision=revision+1;
+        if(submitted)return fresh;
+        if(!scope.today().equals(next.today()) || !scope.zone().equals(next.zone())) {
+            fresh.notice="日期或时区已变化，请核对训练日。";
+            return fresh;
+        }
+        Plan plan=s.plan(day);
+        if(focus!=null && plan!=null && plan.id.equals(focusPlan) && plan.entries.stream()
+                .anyMatch(e->focus.equals(e.id) && TrainingStats.Key.of(e).equals(focusKey)))
+            fresh.focus(plan,focus);
+        fresh.week=week;
+        fresh.planOnly=planOnly;
+        fresh.pending=pending;
+        fresh.blocked=blocked;
+        var last=preview()!=null?preview():manualWeight;
+        if(last==null)return fresh;
+        if(retryId!=null && CoachFollow.reviews(s,clock).stream()
+                .noneMatch(r->retryId.equals(r.id()) && r.canRetry() && r.nextDay().equals(day))){
+            fresh.notice="上次复查的依据已变化，请重新核对。";
+            fresh.pending="";
+            return fresh;
+        }
+        fresh.retryId=retryId;
+        try {
+            if(manualWeight!=null)fresh.versions.add(CoachFollow.rebuild(s,manualWeight,false,clock));
+            else for(var p:versions)fresh.versions.add(CoachFollow.rebuild(s,p,false,clock));
+            fresh.notice="已在本机重新核对预览，尚未应用。";
+        } catch(IllegalArgumentException | IllegalStateException stale) {
+            fresh.versions.clear();
+            fresh.pending="";
+            fresh.focus=null;
+            fresh.notice="原预览已失效，请核对当前计划。";
+            try {
+                String changes=CoachFollow.changedWeight(s,last,clock);
+                if(!changes.isEmpty()) {
+                    fresh.notice=changes+"\n旧版已失效，正式计划保持手动修改。";
+                    fresh.manualWeight=last;
+                }
+            } catch(IllegalArgumentException | IllegalStateException invalid) {
+                fresh.retryId=null;
+            }
+        }
+        return fresh;
+    }
+    boolean canRecalculate(){ return manualWeight!=null; }
+    void recalculate(State s,Clock clock) {
+        if(manualWeight==null || !scope.equals(Scope.of(s,scope.grant(),clock)))
+            throw new IllegalStateException("来源已变化，请重新核对");
+        stage(CoachFollow.rebuild(s,manualWeight,true,clock));
+        notice="已保留手动重量，重新试排如下。";
     }
     List<Turn> turns() { return List.copyOf(turns); }
     String context() { return pending; }
@@ -67,6 +128,8 @@ final class AssistSession {
     }
     void stage(CoachFollow.Preview candidate) {
         if (!candidate.day().equals(day)) throw new IllegalArgumentException("目标日期已改变");
+        manualWeight=null;
+        notice="";
         week=null;
         if (versions.size()==12) versions.remove(0);
         versions.add(candidate);
@@ -74,9 +137,14 @@ final class AssistSession {
         revision++;
     }
     void select(State s, String id) {
-        Entry e=State.require(plan(s).entries,id);
-        focus=e.id;
+        focus(plan(s),id);
         revision++;
+    }
+    private void focus(Plan plan,String id) {
+        Entry e=State.require(plan.entries,id);
+        focus=e.id;
+        focusKey=TrainingStats.Key.of(e);
+        focusPlan=plan.id;
     }
 
     /** A new instruction overrides only supplied fields. Preserve prior manual edits across turns. */
@@ -177,7 +245,8 @@ final class AssistSession {
                 var p=propose(s,d.minutes(),edits,keep,clock);
                 if(d.planOnly())planOnly=true;
                 stage(p);
-                if(!edits.isEmpty())focus=edits.size()==1?edits.get(0).entryId():null;
+                if(edits.size()==1)focus(p.plan(),edits.get(0).entryId());
+                else if(!edits.isEmpty())focus=null;
                 yield "已核对 "+day+" 的修改，正式计划尚未变更。";
             }
         };

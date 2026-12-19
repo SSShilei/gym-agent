@@ -16,6 +16,9 @@ import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.shilei.gym.R;
 import com.shilei.gym.Hub;
+import com.shilei.gym.CoachForeground;
+import com.shilei.gym.agent.AssistDecision;
+import com.shilei.gym.assistant.WeekInline.Step;
 import com.google.android.material.button.MaterialButton;
 import android.view.Gravity;
 import android.graphics.drawable.GradientDrawable;
@@ -46,6 +49,8 @@ public final class WeekFragment extends ToolsFragment {
     private WeekViewModel.Screen screen;
     private boolean editing;
     private boolean details;
+    private int inlineGeneration;
+    private TextView latest;
     private DatePickerDialog datePicker;
 
     private CoachMenu sheet;
@@ -67,6 +72,12 @@ public final class WeekFragment extends ToolsFragment {
         render();
     }
     boolean busy() { return screen!=null && screen.busy(); }
+    boolean inlineQuestion() {
+        if(session==null || session.draft()!=null || details)return false;
+        var h=session.header();
+        return h.inline!=null && !h.inline.advanced && !h.archived && h.run==null
+                && ("答题".equals(h.status) || "核对".equals(h.status));
+    }
     void stop() { vm.cancel(); }
     private String rationale(WeekPlanner p, Draft draft) {
         StringBuilder result=new StringBuilder("按").append(session.survey().value(GOAL))
@@ -176,10 +187,15 @@ public final class WeekFragment extends ToolsFragment {
     }
 
     boolean canAssist(){
-        return session!=null && !session.header().archived && session.draft()!=null
+        return inlineQuestion() && !busy() || session!=null && !session.header().archived && session.draft()!=null
                 && !session.draft().applied && "待确认".equals(session.header().status) && !busy();
     }
     private String assistKey(){
+        if(inlineQuestion()){
+            check(!vm.waiting() && session.dataset().equals(seen.dataset),"请等本地条件保存完成");
+            return session.dataset()+"/"+session.id()+"/"+session.revision()+"/"+session.header().monday
+                    +"/"+vm.inline.revision+"/"+LocalDate.now()+"/"+ZoneId.systemDefault();
+        }
         topic.require(session);
         var p=planner();
         editable(p,session.draft());
@@ -195,6 +211,21 @@ public final class WeekFragment extends ToolsFragment {
         catch(IllegalArgumentException | IllegalStateException stale){ return false; }
     }
     void offerAssist(String text,AssistViewModel model,Consumer<AssistViewModel.Send> send){
+        if(inlineQuestion()){
+            String key=assistKey();
+            String monday=session.header().monday;
+            var form=session.header().inline;
+            String step=switch(vm.inline.step(form)){
+                case COUNT -> "目标天数"; case GOAL -> "目标"; case MINUTES -> "每次时长";
+                case DAYS -> "可用星期"; case READY -> "核对条件";
+            };
+            String context="正在排课，周一为 "+monday+"。已知条件 "+form.known()+"。当前问题为"+step
+                    +"。补充或更正条件用 WEEK，不能替用户推断星期，改周请提示重新选择。";
+            model.open(monday);
+            var protocol=new com.shilei.gym.coach.AssistProtocol(seen,monday,null,null,List.of(),text,context,false);
+            send.accept(new AssistViewModel.Send(model.session,model.session.revision,id(),text,vm.vault.model(),false,protocol,key));
+            return;
+        }
         var p=planner();
         Draft d=topic.current(session.draft());
         String key=assistKey();
@@ -234,6 +265,20 @@ public final class WeekFragment extends ToolsFragment {
         long grant=result.send().session().scope.grant();
         check(vm.vault.enabled() && grant>0 && grant==vm.vault.version(),"本次授权已撤销");
         var decision=result.decision();
+        if(inlineQuestion()){
+            switch(decision.kind()){
+                case WEEK -> vm.answerInline(session,decision,null,grant);
+                case QUESTION,ANSWER,INFEASIBLE,CONVERT -> {
+                    vm.inline.explanation=decision.kind()==AssistDecision.Kind.CONVERT
+                            ? AssistSession.convert(decision.value(),decision.unit()):decision.text();
+                    vm.inline.explanationGrant=grant;
+                    vm.inline.revision++;
+                    render();
+                }
+                default -> throw new IllegalArgumentException("请先补充本周排课条件");
+            }
+            return;
+        }
         var protocol=result.send().protocol();
         var p=planner();
         Draft base=session.draft(), current=topic.current(base);
@@ -298,6 +343,15 @@ public final class WeekFragment extends ToolsFragment {
 
     boolean adjust(String instruction) {
         if (session==null || session.header().archived) return false;
+        if(inlineQuestion()){
+            safely(()->{
+                check(!vm.waiting(),"排课条件正在保存，请稍后再试");
+                var fields=WeekInline.offline(instruction,vm.inline.step(session.header().inline),LocalDate.now());
+                check(fields!=null,"请选择下方条件，或用天数、目标、分钟、星期直接回答");
+                vm.answerInline(session,fields,null,0);
+            });
+            return true;
+        }
         if (session.draft()==null)return replyToQuestion(instruction);
         if (session.draft().applied || !"待确认".equals(session.header().status)) return false;
         var request=WeekFollowUp.parse(instruction);
@@ -565,6 +619,16 @@ public final class WeekFragment extends ToolsFragment {
         var barParams = new LinearLayout.LayoutParams(-1,-2);
         barParams.setMargins(dp(14),0,dp(14),dp(5));
         binding.getRoot().addView(topicBar,barParams);
+        latest=ViewStyles.text(requireContext(),"回到最新 ↓",14,true,requireContext().getColor(R.color.v22_active));
+        latest.setGravity(Gravity.CENTER);
+        latest.setMinHeight(dp(48));
+        latest.setVisibility(View.GONE);
+        latest.setOnClickListener(button->{
+            vm.reading=null;
+            latest.setVisibility(View.GONE);
+            ((View)binding.content.getParent()).scrollTo(0,binding.content.getHeight());
+        });
+        binding.getRoot().addView(latest,-1,-2);
         binding.bar.setVisibility(View.GONE);
         int margin=dp(getResources().getConfiguration().screenWidthDp<=360?10:15);
         binding.content.setPadding(margin,0,margin,dp(10));
@@ -583,18 +647,32 @@ public final class WeekFragment extends ToolsFragment {
         });
         vm.screen.observe(getViewLifecycleOwner(), this::displayScreen);
     }
+    private void rememberReading(){
+        if(session==null || binding==null || details || busy() || binding.content.getHeight()==0)return;
+        View scroll=(View)binding.content.getParent();
+        if(inlineQuestion()){
+            vm.inline.scroll=scroll.getScrollY();
+            return;
+        }
+        if(scroll.getHeight()<=0)return;
+        boolean reading=binding.content.getHeight()-scroll.getScrollY()-scroll.getHeight()>dp(56);
+        vm.reading=reading?new WeekViewModel.Reading(session.dataset(),session.id(),session.revision(),scroll.getScrollY()):null;
+    }
     private void displayScreen(WeekViewModel.Screen value) {
+        if(seen==null || binding==null)return;
+        rememberReading();
         boolean answered = session!=null && value.current()!=null && session.id().equals(value.current().id())
                 && value.current().header().answers>session.header().answers;
         if (answered || (sheet!=null && sheet.isShowing() && panelQuestion && !editing)) autoQuestion=true;
         screen = value;
         session = value.current();
+        details=false;
+        if(inlineQuestion())vm.inline.bind(session,seen,LocalDate.now(),vm.vault.enabled()?vm.vault.version():-1);
         topic.bind(session);
         vm.remember(session);
         host().weekChanged(session,value.busy());
         if(session==null) { host().history(); return; }
         prefillQuestion();
-        details = false;
         editing = false;
         if (value.applied()) gym.refresh();
         render();
@@ -621,7 +699,10 @@ public final class WeekFragment extends ToolsFragment {
             topic.bind(session);
             if(session!=null)render();
         }
-        if (session != null && !screen.busy() && (sheet == null || !sheet.isShowing())) vm.open(session.id());
+        if(inlineQuestion()){
+            vm.inline.bind(session,seen,LocalDate.now(),vm.vault.enabled()?vm.vault.version():-1);
+            if(sheet==null || !sheet.isShowing())render();
+        } else if (session != null && !screen.busy() && (sheet == null || !sheet.isShowing())) vm.open(session.id());
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
@@ -634,6 +715,9 @@ public final class WeekFragment extends ToolsFragment {
         else super.back();
     }
     @Override public void onDestroyView() {
+        rememberReading();
+        latest=null;
+        inlineGeneration++;
         topicBar=null;
         if (sheet!=null) sheet.dismiss();
         if (datePicker != null) datePicker.dismiss();
@@ -663,7 +747,9 @@ public final class WeekFragment extends ToolsFragment {
     }
     private void render() {
         if (binding == null || screen == null || seen == null) return;
+        inlineGeneration++;
         if(topicBar!=null)topicBar.setVisibility(View.GONE);
+        if(latest!=null)latest.setVisibility(View.GONE);
         if(sheet!=null) {
             var previous=sheet;
             sheet=null;
@@ -690,9 +776,106 @@ public final class WeekFragment extends ToolsFragment {
             return;
         }
         if (details || h.archived) { conditions(); return; }
+        var trace=vm.trace;
+        if(trace!=null && trace.dataset().equals(seen.dataset) && trace.session().equals(session.id())
+                && trace.consent()==vm.vault.version() && vm.vault.enabled()
+                && (session.draft()==null || trace.run().equals(session.draft().runId)))
+            progress(trace.status(),trace.detail());
+        if(inlineQuestion()){ inlineConversation(); return; }
         conversation();
     }
     private boolean panelQuestion;
+    private void progress(String label,String detail){
+        var toggle=text(getString(vm.traceExpanded?R.string.coach_process_open:R.string.coach_process_closed,label));
+        toggle.setMinHeight(dp(48));
+        toggle.setTextSize(13);
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        toggle.setTextColor(requireContext().getColor(R.color.v22_active));
+        var body=text(detail);
+        body.setVisibility(vm.traceExpanded?View.VISIBLE:View.GONE);
+        body.setTextSize(14);
+        body.setTextColor(requireContext().getColor(R.color.muted));
+        toggle.setOnClickListener(v->{
+            vm.traceExpanded=body.getVisibility()!=View.VISIBLE;
+            body.setVisibility(vm.traceExpanded?View.VISIBLE:View.GONE);
+            toggle.setText(getString(vm.traceExpanded?R.string.coach_process_open:R.string.coach_process_closed,label));
+        });
+    }
+
+    private void inlineConversation(){
+        var owner=session;
+        var form=owner.header().inline;
+        var memory=vm.inline;
+        int generation=inlineGeneration;
+        var today=LocalDate.now();
+        java.util.function.BooleanSupplier valid=()->binding!=null && owner==session
+                && generation==inlineGeneration && inlineQuestion() && !vm.waiting() && !busy()
+                && today.equals(LocalDate.now()) && owner.dataset().equals(seen.dataset);
+        Consumer<Step> change=step->{
+            if(!valid.getAsBoolean())return;
+            if(step==null && memory.editing==Step.DAYS && form.next()==Step.READY){
+                memory.picked.clear();
+                memory.picked.addAll(form.days);
+                memory.bind(owner,seen,today,vm.vault.enabled()?vm.vault.version():-1);
+            }
+            memory.edit(step);
+            render();
+        };
+        Runnable all=()->openPanel("已知条件",false,()->{
+            text(owner.header().monday+" 至 "+owner.survey().date(6));
+            button("目标天数 · "+(form.target.isEmpty()?"待选":form.target+" 天"),false,()->change.accept(Step.COUNT));
+            if(!form.target.isEmpty())button("训练目标 · "+(form.goal.isEmpty()?"待选":form.goal),false,()->change.accept(Step.GOAL));
+            if(!form.goal.isEmpty() && !form.target.isEmpty()){
+                button("修改每次时长",false,()->change.accept(Step.MINUTES));
+                if(form.minutes>0)button("修改方便训练的日期",false,()->change.accept(Step.DAYS));
+            }
+            text("可用日只说明有空，必练日、各日场地与器械、动作排除及原安排可在完整问卷中核对。");
+            button("查看全部条件",true,()->{if(valid.getAsBoolean())vm.advanced(owner);});
+        });
+        Runnable custom=()->openPanel("每次不一样",false,()->{
+            text("填写有空的日期和可用分钟。留空的日期不会列入可用日。");
+            Map<Integer,EditText> inputs=new TreeMap<>();
+            for(int i=0;i<7;i++){
+                if(WeekPlanner.locked(seen,owner.survey().date(i).toString(),today))continue;
+                String initial=form.days.contains(i) && form.minutes>0
+                        ? form.overrides.getOrDefault(i,String.valueOf(form.minutes)):"";
+                inputs.put(i,field(day(i)+" · 分钟",initial,InputType.TYPE_CLASS_NUMBER));
+            }
+            pin(button("确认分日时长与可用日",true,()->safely(()->{
+                if(!valid.getAsBoolean())return;
+                Map<Integer,String> values=new TreeMap<>();
+                inputs.forEach((i,item)->{
+                    if(item.length()>0)values.put(i,String.valueOf(com.shilei.gym.agent.WeekSurvey.number(item.getText().toString(),300)));
+                });
+                check(values.size()>=Integer.parseInt(form.target),"请为足够的可用日填写时长，或修改目标天数");
+                var fields=WeekInline.fields("","",Integer.parseInt(values.values().iterator().next()),values.keySet());
+                vm.answerInline(owner,fields,values,0);
+            })));
+        });
+        Runnable ready=()->{
+            Key missing=owner.survey().next(!conflicts().isEmpty());
+            if(vm.trace==null)progress("本机 · 已核对排课条件",form.known()+"\n"
+                    +"经验暂选不确定，按本机可用器械与既有排除项安排。尚未发送或写入正式计划。");
+            if(missing==null){
+                button("核对条件与排课方式",true,()->{
+                    if(valid.getAsBoolean())openPanel("发送前核对",false,this::review);
+                });
+            }else button(missing==EXISTING?"核对已有安排":"补充"+missing.prompt,true,()->{
+                if(valid.getAsBoolean())ask(missing);
+            });
+        };
+        var ui=new WeekInlineUi(binding.content,owner,seen,memory,valid,fields->{
+            inlineGeneration++;
+            vm.answerInline(owner,fields,fields.minutes()>0?Map.of():null,0);
+        },change);
+        ui.draw(custom,all,ready);
+        View scroll=(View)binding.content.getParent();
+        int previous=memory.scroll;
+        scroll.post(()->{
+            if(binding==null || generation!=inlineGeneration || session!=owner)return;
+            scroll.scrollTo(0,previous<0?binding.content.getHeight():previous);
+        });
+    }
     private void conversation() {
         var h=session.header();
         var d=session.draft();
@@ -760,15 +943,28 @@ public final class WeekFragment extends ToolsFragment {
                 if(expanded && !topic.pending()) openPanel("核对导入范围",false,()->preview(d));
             } catch(IllegalArgumentException | IllegalStateException error) {
                 info("日期、来源或约束已变化，旧草案只能查看。");
+                if(vm.canRecheck(session) && !topic.pending()){
+                    var displayed=session;
+                    button("本机重新核对原草案",true,()->{
+                        if(session==displayed && binding!=null && !busy())vm.recheck(displayed);
+                    });
+                }
                 button("返回核对",true,()->vm.review(session));
             }
         }
         View scroll=(View)binding.content.getParent();
         var content=binding.content;
         View options=topic.choices==null?null:content.findViewWithTag(topic.choices);
+        var owner=session;
+        var reading=vm.reading;
+        int generation=inlineGeneration;
         scroll.post(()->{
-            if(binding==null || binding.content!=content)return;
+            if(binding==null || binding.content!=content || owner!=session || generation!=inlineGeneration)return;
             if(options!=null && options.getParent()==content)scroll.scrollTo(0,Math.max(0,options.getTop()-dp(6)));
+            else if(reading!=null && reading.dataset().equals(owner.dataset()) && reading.session().equals(owner.id())){
+                scroll.scrollTo(0,reading.offset());
+                if(owner.revision()!=reading.revision())latest.setVisibility(View.VISIBLE);
+            }
             else scroll.scrollTo(0,content.getHeight());
         });
     }
@@ -1031,6 +1227,7 @@ public final class WeekFragment extends ToolsFragment {
         hint.setTextColor(requireContext().getColor(R.color.muted));
         Answer old = session.survey().get(key);
         var defaults=new ViewModelProvider(host()).get(ChatViewModel.class).hints(session);
+        var guided=session.header().inline;
         if (old != null) info("原答案  " + summary(old));
         if (key == GOAL || key == EQUIPMENT || key == EXCLUSIONS) preferences(key);
         switch (key) {
@@ -1051,6 +1248,7 @@ public final class WeekFragment extends ToolsFragment {
             }
             case AVAILABILITY -> {
                 String targetDays=old!=null?old.value:suggestedDays!=null?suggestedDays:
+                        guided!=null && !guided.target.isEmpty()?guided.target:
                         defaults!=null && !defaults.target().isEmpty()?defaults.target():"4";
                 EditText target = field("目标天数 · 1–7", targetDays, InputType.TYPE_CLASS_NUMBER);
                 text("已练和保留的训练日都算在目标天数里。");
@@ -1058,7 +1256,8 @@ public final class WeekFragment extends ToolsFragment {
                 for (int i = 0; i < 7; i++) {
                     boolean locked = WeekPlanner.locked(seen, session.survey().date(i).toString(), LocalDate.now());
                     LinearLayout row = add(new LinearLayout(requireContext()));
-                    boolean selected=old!=null ? old.days.contains(i) : defaults==null || defaults.days().isEmpty()
+                    boolean selected=old!=null ? old.days.contains(i) : guided!=null?guided.days.contains(i):
+                            defaults==null || defaults.days().isEmpty()
                             || defaults.days().contains(String.valueOf(i+1));
                     CheckBox day = checkbox(day(i) + (locked ? " 已锁定" : ""), !locked && selected);
                     CheckBox required = checkbox("必练", !locked && old != null && old.required.contains(i));
@@ -1079,7 +1278,8 @@ public final class WeekFragment extends ToolsFragment {
                 });
             }
             case DURATION -> {
-                String duration=old!=null?old.value:defaults!=null && defaults.minutes()>0
+                String duration=old!=null?old.value:guided!=null && guided.minutes>0?String.valueOf(guided.minutes):
+                        defaults!=null && defaults.minutes()>0
                         ? String.valueOf(defaults.minutes()):"45";
                 EditText minutes = field("分钟 · 1–300", duration, InputType.TYPE_CLASS_NUMBER);
                 for (int n : new int[] {30, 45, 60, 90})
@@ -1300,9 +1500,11 @@ public final class WeekFragment extends ToolsFragment {
         out.append("\n不发送个人备注、其他会话、体重、饮食、照片或私有场地名。\n")
                 .append(vm.vault.model()).append(" · 单次请求，最多 45 秒，服务商可能收费。");
         long consent = vm.vault.version();
+        long ticket=CoachForeground.ticket();
         WeekSessions.View before = session;
         confirm("确认发送到 DeepSeek？", out.toString(), "确认发送", () -> {
-            if (before == session && seen == p.state) vm.send(before, p, d, input, consent, question);
+            if(!CoachForeground.current(ticket))toast("发送确认已失效，请重新核对");
+            else if (before == session && seen == p.state) vm.send(before, p, d, input, consent, question);
             else toast("内容已变化，请重新核对");
         });
     }

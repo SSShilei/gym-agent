@@ -161,7 +161,11 @@ public final class AssistCoordinator {
         } else {
             // AgentRunner clears its buffers on exit. Retain only completed, allowlisted tags,
             // while accounting for a request interrupted after its last persisted checkpoint.
-            synchronized (this) { closed = true; }
+            synchronized (this) {
+                closed = true;
+                if (phase == Phase.RUNNING && runner.interruptedInBackground()
+                        && runner.stats().completedRounds > 0) phase = Phase.PAUSED;
+            }
             Checkpoint completed = latest;
             latest = snapshot(runner.stats());
             boolean validPause = verifiedPause();

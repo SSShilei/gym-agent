@@ -7,6 +7,7 @@ import android.widget.Toast;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.*;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.shilei.gym.CoachForeground;
 import com.shilei.gym.agent.AgentRunner;
 import com.shilei.gym.coach.Coach;
 import com.shilei.gym.data.*;
@@ -152,6 +153,7 @@ public final class Insights extends AndroidViewModel {
 
     private static void show(Fragment page, State seen, Scope scope) {
         Insights vm = new ViewModelProvider(page).get(Insights.class);
+        long foreground = CoachForeground.ticket();
         long consent = vm.vault.version();
         boolean enabled = vm.vault.enabled();
         String preview = scope.facts + "\n\n" + (enabled ? "仅发送今天日期、以上内容和下列指令。DeepSeek 单次请求，可能收费。\n"
@@ -180,6 +182,11 @@ public final class Insights extends AndroidViewModel {
         if (!enabled) return;
         var send = dialog.getButton(-1);
         send.setOnClickListener(v -> {
+            if (!CoachForeground.current(foreground) || !vm.vault.enabled() || vm.vault.version() != consent) {
+                dialog.setMessage("发送授权已失效，请关闭后重新核对。");
+                send.setEnabled(false);
+                return;
+            }
             if (cancelled.get() || !WeekSessions.BUSY.compareAndSet(false, true)) {
                 dialog.setMessage("已有教练任务在运行，请稍后重试。");
                 send.setEnabled(false);
@@ -188,19 +195,20 @@ public final class Insights extends AndroidViewModel {
             send.setVisibility(android.view.View.GONE);
             dialog.getButton(-2).setText("取消");
             dialog.setMessage("正在获取解释…");
-            vm.io.execute(() -> vm.run(seen, scope, consent, cancelled, answer -> {
+            vm.io.execute(() -> vm.run(seen, scope, consent, foreground, cancelled, answer -> {
                 if (cancelled.get() || !dialog.isShowing() || vm.vault.version() != consent) return;
-                dialog.setMessage(answer);
+                dialog.setMessage(CoachForeground.current(foreground) ? answer : "发送已中断，请重新核对。");
                 dialog.getButton(-2).setText("关闭");
             }));
         });
     }
 
-    private void run(State seen, Scope scope, long consent, AtomicBoolean cancelled,
+    private void run(State seen, Scope scope, long consent, long foreground, AtomicBoolean cancelled,
                      java.util.function.Consumer<String> output) {
         RunMetrics metrics = new RunMetrics(RunMetrics.Operation.REVIEW);
         long start = android.os.SystemClock.elapsedRealtime();
         try {
+            if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
             CoachTask request = CoachTask.create(seen, consent, scope.prompt, true, false, false, 0, Collections.emptyList());
             Coach.Input input = new Coach.Input();
             input.taskId = request.id;
@@ -213,10 +221,12 @@ public final class Insights extends AndroidViewModel {
             input.context = scope.facts;
             request.check(repo.read(), vault.version());
             if (cancelled.get()) return;
+            if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
             Coach service = new Coach(vault.unlock(), vault.model());
             active = service;
             Coach.Result result = service.run(input, new Coach.Ports() {
-                public boolean valid() { return !cancelled.get() && vault.enabled() && vault.version() == consent
+                public boolean valid() { return !cancelled.get() && CoachForeground.current(foreground)
+                        && vault.enabled() && vault.version() == consent
                         && LocalDate.now().toString().equals(input.day) && repo.current(seen); }
                 public String recent(String id, int days) { throw new AgentRunner.Invalid(); }
                 public String weight() { throw new AgentRunner.Invalid(); }

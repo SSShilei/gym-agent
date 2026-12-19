@@ -43,20 +43,24 @@ public final class CoachFragment extends ToolsFragment {
     private TextView live, events;
     private LinearLayout contextBar;
     private MaterialButton subject;
+    private MaterialButton jumpToLatest;
+    private boolean readingEarlier;
     private Discussion discussion;
     private CoachTask candidatePlan;
     private EditText clarification,clarificationLimit;
     private boolean detachedTopic,preparing;
     private int readingY=-1;
     private ImageButton send;
-    private HorizontalScrollView shortcuts;
+    private LinearLayout attachments;
+    private String pendingReference;
+    private int pendingRevision;
     private EditText input;
     private FragmentContainerView week;
     private View scroll;
     private State seen;
     private final List<String> excluded = new ArrayList<>();
     private boolean weeklyBusy;
-    private CoachMenu menu;
+    private android.app.Dialog menu;
     private String requestedMonday;
 
     public CoachFragment() { super(R.string.coach); }
@@ -95,7 +99,7 @@ public final class CoachFragment extends ToolsFragment {
         assistance.status=status;
         center.addView(status);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(icon(R.id.coach22_new,R.drawable.coach22_plus,"新建会话",()->go("home")));
+        header.addView(icon(R.id.coach22_new,R.drawable.coach_write,"新建对话",()->go("home")));
         binding.bar.setVisibility(View.GONE);
         root.addView(header,0,new LinearLayout.LayoutParams(-1,-2));
         scroll = (View)binding.content.getParent();
@@ -117,30 +121,28 @@ public final class CoachFragment extends ToolsFragment {
         contextBar.addView(close,dp(48),dp(48));
         contextBar.setVisibility(View.GONE);
         root.addView(contextBar,-1,-2);
-        shortcuts=new HorizontalScrollView(requireContext());
-        shortcuts.setHorizontalScrollBarEnabled(false);
-        shortcuts.setVisibility(View.VISIBLE);
-        LinearLayout links=new LinearLayout(requireContext());
-        links.setPadding(dp(12),0,dp(12),dp(4));
-        shortcuts.addView(links);
-        for (Prompt prompt:List.of(Prompt.NEXT,Prompt.REVIEW,Prompt.TREND,Prompt.WEEK)) {
-            MaterialButton chip=flat(prompt.shortText,()->choose(prompt,prompt.shortText));
-            chip.setTextSize(13);
-            chip.setPadding(dp(10),0,dp(10),0);
-            chip.setStrokeWidth(dp(1));
-            chip.setStrokeColor(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.edge)));
-            if(prompt==Prompt.NEXT) {
-                chip.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.blue_panel)));
-                chip.setIconPadding(dp(4));
-                chip.setIconResource(R.drawable.v22_sparkle);
-                chip.setIconSize(dp(16));
-            }
-            chip.setCornerRadius(dp(20));
-            var p=new LinearLayout.LayoutParams(-2,-2);
-            p.setMarginEnd(dp(6));
-            links.addView(chip,p);
-        }
-        root.addView(shortcuts,-1,-2);
+        jumpToLatest=flat("回到最新",()->{
+            chat.readingY=readingY=-1;
+            readingEarlier=false;
+            jumpToLatest.setVisibility(View.GONE);
+            latest();
+        });
+        jumpToLatest.setVisibility(View.GONE);
+        root.addView(jumpToLatest,-1,-2);
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+            if(v!=scroll)return;
+            if(!v.canScrollVertically(1)){
+                readingEarlier=false;
+                jumpToLatest.setVisibility(View.GONE);
+            }else if(y<oldY)readingEarlier=true;
+        });
+        attachments=new LinearLayout(requireContext());
+        attachments.setPadding(dp(14),0,dp(14),0);
+        attachments.setVisibility(View.GONE);
+        var strip=new HorizontalScrollView(requireContext());
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.addView(attachments);
+        root.addView(strip,-1,-2);
         LinearLayout composer = new LinearLayout(requireContext());
         composer.setGravity(Gravity.CENTER_VERTICAL);
         composer.setPadding(dp(2),dp(2),dp(2),dp(2));
@@ -148,7 +150,7 @@ public final class CoachFragment extends ToolsFragment {
         pill.setCornerRadius(dp(30));
         pill.setStroke(dp(1),requireContext().getColor(R.color.edge));
         composer.setBackground(pill);
-        composer.addView(icon(R.id.coach22_more,R.drawable.coach22_plus,"快捷提问和设置",this::shortcuts));
+        composer.addView(icon(R.id.coach22_more,R.drawable.coach22_plus,"教练技能和引用",this::shortcuts));
         input = new EditText(requireContext());
         input.setHint("给教练发消息…");
         input.setContentDescription("教练消息");
@@ -241,6 +243,7 @@ public final class CoachFragment extends ToolsFragment {
             assist.attach(s);
             // attach clears the old draft if a backup was restored while the coach tab was detached.
             chat.attach(s);
+            renderReferences();
             vm.attach(s);
         });
         Hub.receive(this, this::entry);
@@ -273,8 +276,37 @@ public final class CoachFragment extends ToolsFragment {
         entry(args,null);
     }
     private void entry(Bundle args, String original) {
-        if (assist.busy || assist.paused) assist.stop();
-        if (busy()) { toast("先停止当前任务再切换会话"); return; }
+        switchTask(()->navigate(args,original,false));
+    }
+    private void switchTask(Runnable next){
+        var owner=active;
+        if(!busy() && !assist.paused){
+            var task=assist.session;
+            if(task==null || task.preview()==null){next.run();return;}
+            var preview=task.preview();
+            confirm("切换任务？","当前未应用的预览将放弃，正式计划和已有复查不受影响。","放弃并切换",()->{
+                if(binding!=null && owner==active && task==assist.session && preview==task.preview()
+                        && !busy() && !assist.paused)next.run();
+            });
+            return;
+        }
+        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("切换对话？")
+                .setMessage("切换会停止当前任务，已保存的计划和复查不受影响。")
+                .setNegativeButton("留在当前",null).setPositiveButton("停止并切换",(d,i)->{
+                    if(binding==null || owner!=active)return;
+                    if(assist.busy || assist.paused)assist.stop();
+                    else if(weeklyBusy && weekly()!=null)weekly().stop();
+                    else if(busy())vm.cancel();
+                    next.run();
+                }));
+    }
+    private void navigate(Bundle args,String original,boolean carry) {
+        String draft=carry?typed():"";
+        if(!carry)chat.references.clear();
+        chat.readingY=-1;
+        readingEarlier=false;
+        jumpToLatest.setVisibility(View.GONE);
+        chat.reviewingSteps=false;
         assist.clear();
         if ("home".equals(args.getString("taskKind"))) CoachMemory.clear(this);
         detachedTopic=false;
@@ -286,6 +318,7 @@ public final class CoachFragment extends ToolsFragment {
         active=null;
         vm.select(seen,null);
         chat.request(args,original);
+        if(carry)chat.draftAfterSwitch(draft);
         if (input!=null) {
             input.setText("");
             input.setEnabled(false);
@@ -304,7 +337,8 @@ public final class CoachFragment extends ToolsFragment {
         updateSend(busy());
         if (current != null) {
             chat.revisitWeek(current.id(),current.header().monday);
-            input.setHint(weekHint(current));
+            input.setHint(weekly()!=null && weekly().inlineQuestion()?"也可以直接回答…":weekHint(current));
+            if(assist.hasResult())assistance.update();
         }
     }
     private String weekHint(WeekSessions.View current) {
@@ -330,12 +364,13 @@ public final class CoachFragment extends ToolsFragment {
     private void show(ChatViewModel.Page page) {
         if (binding == null || seen==null || getChildFragmentManager().isStateSaved()) return;
         boolean embedded=page!=null && "week".equals(page.mode());
-        input.setHint("给教练发消息…");
+        input.setHint("和教练聊聊…");
         week.setVisibility(embedded?View.VISIBLE:View.GONE);
         scroll.setVisibility(embedded?View.GONE:View.VISIBLE);
         clearTopic();
         active = page;
         if(page!=null && page.dataset().equals(seen.dataset)) assistance.bind(page);
+        renderReferences();
         String draft=chat.draft(page);
         input.setEnabled(chat.ownsInput(page));
         if (!draft.contentEquals(input.getText())) {
@@ -372,6 +407,14 @@ public final class CoachFragment extends ToolsFragment {
         if (page.mode().equals("duration") && chat.consumePanel(page))
             LocalPanels.duration(this,page.day()==null?today():page.day());
         assistance.pageShown();
+        if(assist.hasResult())assistance.update();
+        if(pendingReference!=null && "assist".equals(page.mode())){
+            String text=pendingReference;
+            pendingReference=null;
+            if(pendingRevision==chat.references.revision && text.equals(typed().trim())
+                    && vm.vault.enabled())assistance.intercept(text);
+        }
+        restoreReading();
 
     }
     private static String today() { return LocalDate.now().toString(); }
@@ -382,37 +425,263 @@ public final class CoachFragment extends ToolsFragment {
         current.setOnDismissListener(ignored->{if(menu==current)menu=null;});
         return current;
     }
+    private CoachOverlays overlay(){
+        if(menu!=null)menu.dismiss();
+        var current=new CoachOverlays(requireContext());
+        menu=current;
+        current.setOnDismissListener(d->{if(menu==current)menu=null;});
+        return current;
+    }
     private void openHistory() {
-        if(busy()){toast("先停止当前任务再切换会话");return;}
+        if(active==null || !chat.ownsInput(active))return;
         var owner=active;
         chat.history().observe(getViewLifecycleOwner(),page->{
-            if(owner!=active || busy() || seen==null || !isResumed() || !page.dataset().equals(seen.dataset))return;
-            var dialog=sheet("历史会话");
-            dialog.option("＋ 新建会话",()->go("home"));
-            dialog.option("＋ 新建周排课",()->go("newWeek"));
-            if(!page.message().isEmpty())dialog.option(page.message(),null);
-            else if(page.rows().isEmpty())dialog.option("还没有会话",null);
-            for(var row:page.rows())dialog.option(row.title()+"\n"+row.detail(),()->openItem(row));
-            if(!page.rows().isEmpty())dialog.option("清空本机会话",()->clearHistory(owner,page));
-            dialog.show();
+            if(page==null || owner!=active || seen==null || !isResumed() || !page.dataset().equals(seen.dataset))return;
+            if(!page.message().isEmpty()){toast(page.message());return;}
+            overlay().drawer(page.rows(),owner.id(),()->go("home"),row->{
+                if(!row.id().equals(owner.id()))openItem(row);
+            },this::manageItem,assistance::manage,()->settings(owner,page));
         });
     }
-    private void shortcuts() {
-        var dialog=sheet("快捷提问");
-        dialog.option("训练协助 · 调整与复查",()->openAssist(null));
-        dialog.option("本周目标与复查",assistance::manage);
-        dialog.option("重量换算 · 本机",assistance::convert);
-        if(vm.vault.enabled() && !typed().isBlank())dialog.option("仅在本机处理输入",()->{
-            if(!busy() && chat.ownsInput(active))localOnly(typed().trim());
+    private void manageItem(ChatViewModel.Item item){
+        var options=sheet(item.title());
+        boolean archived=item.detail().startsWith("归档");
+        if(!archived)options.option("重命名",()->{
+            EditText field=new EditText(requireContext());
+            field.setText(item.title());
+            field.selectAll();
+            showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("会话名称").setView(field)
+                    .setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->
+                            changeItem(item,"rename",field.getText().toString())));
         });
-        for(Prompt prompt:Prompt.values())dialog.option(prompt.title,()->choose(prompt,prompt.title));
-        dialog.option("手动编辑计划",()->Hub.plan(this,today()));
+        options.option(archived?"恢复会话":"归档",()->changeItem(item,"archive",null));
+        options.option("删除会话",()->confirm("删除会话？","已确认的计划、训练和长期偏好保留。","删除",
+                ()->changeItem(item,"delete",null)));
+        options.show();
+    }
+    private void changeItem(ChatViewModel.Item item,String action,String name){
+        switchTask(()->{
+            if(active==null || !chat.ownsInput(active))return;
+            assist.clear();
+            vm.select(seen,null);
+            chat.references.clear();
+            chat.manageItem(item,action,name);
+        });
+    }
+    private void settings(ChatViewModel.Page owner,ChatViewModel.Page history){
+        var dialog=sheet("教练设置");
+        dialog.option("模型、授权与教练偏好",()->NavHostFragment.findNavController(this).navigate(R.id.cloud));
         dialog.option("对话用量（本机）",()->chat.usage().observe(getViewLifecycleOwner(),summary->{
             if(binding!=null && summary!=null)showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("对话用量")
                     .setMessage(summary).setPositiveButton("关闭",null));
         }));
-        dialog.option("云端设置",()->NavHostFragment.findNavController(this).navigate(R.id.cloud));
+        localOption(dialog);
+        dialog.option("重量换算 · 本机",assistance::convert);
+        dialog.option("手动编辑计划",()->Hub.plan(this,today()));
+        dialog.option("计划草案与导入",()->go("import"));
+        dialog.option("完整周排课",()->go("newWeek"));
+        if(seen.local.stream().anyMatch(l->"preferenceCandidate".equals(l.kind)
+                && l.revision==vm.vault.version() && l.expiresAt>System.currentTimeMillis()))
+            dialog.option("待确认的教练偏好",()->go("preferences"));
+        dialog.option("本地数据管理",()->NavHostFragment.findNavController(this).navigate(R.id.settings));
+        if(!history.rows().isEmpty())dialog.option("清空本机会话",()->clearHistory(owner,history));
         dialog.show();
+    }
+    private void shortcuts() {
+        if(active==null)return;
+        var anchor=requireView().findViewById(R.id.coach22_more);
+        var popup=overlay();
+        popup.plus(anchor,()->{
+            var menu=sheet("教练技能");
+            for(var skill:CoachSkill.values())menu.option(skill.title,()->skill(skill));
+            menu.show();
+        },()->plans(false),this::records,()->plans(true));
+    }
+    private void skill(CoachSkill skill){
+        if(!chat.ownsInput(active))return;
+        if(!chat.references.refresh(seen)){renderReferences();toast("引用已变化，请重新选择");return;}
+        String day=chat.references.day();
+        if(skill==CoachSkill.ADJUST && "assist".equals(active.mode()) && assist.session!=null
+                && (day==null || day.equals(assist.session.day))){
+            scroll.scrollTo(0,0);
+            return;
+        }
+        if(day==null && assist.session!=null && "assist".equals(active.mode()))day=assist.session.day;
+        if(skill==CoachSkill.PLAN && day!=null){Hub.plan(this,day);return;}
+        if(skill==CoachSkill.ADJUST && seen.active()!=null && day==null){
+            var choice=sheet("调整哪次训练？");
+            choice.option("继续本场 · 保留已完成组",()->requireActivity().findViewById(R.id.resume_workout).performClick());
+            choice.option("调整未开练的计划",()->carry("assist",null,null));
+            choice.show();
+            return;
+        }
+        carry(skill.route,skill==CoachSkill.ADJUST || skill==CoachSkill.NEXT?day:null,
+                skill==CoachSkill.REVIEW?chat.references.recordId():null);
+    }
+    private void carry(String kind,String day,String workout){
+        var args=ChatViewModel.route(kind,null);
+        args.putString("dayOrMonday",day);
+        args.putString("workoutId",workout);
+        switchTask(()->navigate(args,null,true));
+    }
+    private void planning(){
+        var cards=new ChatCards(binding.content);
+        cards.message(CoachSkill.PLAN.title,true);
+        cards.message("想安排哪段时间的训练？",false);
+        LocalDate mon=LocalDate.now().with(DayOfWeek.MONDAY);
+        var row=new LinearLayout(requireContext());
+        for(String label:List.of("今天","本周","下周","选日期")){
+            var option=flat(label,()->{
+                if("选日期".equals(label)){
+                    var date=LocalDate.now();
+                    var picker=new android.app.DatePickerDialog(requireContext(),(v,y,m,d)->
+                            Hub.plan(this,LocalDate.of(y,m+1,d).toString()),date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());
+                    menu=picker;
+                    picker.show();
+                }else if("今天".equals(label))carry("today",today(),null);
+                else carry("inlineWeek",("本周".equals(label)?mon:mon.plusWeeks(1)).toString(),null);
+            });
+            option.setPadding(dp(2),0,dp(2),0);
+            row.addView(option,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        binding.content.addView(row,-1,-2);
+        button("手动排课",false,()->Hub.plan(this,today()));
+        button("完整周排课",false,()->carry("week",null,null));
+        button("计划草案与导入",false,()->carry("import",null,null));
+    }
+    private void plans(boolean actions){
+        if(actions && chat.references.day()!=null){entries(seen.plan(chat.references.day()));return;}
+        State snapshot=seen;
+        var dialog=sheet(actions?"先选择动作所在的计划":"引用计划 · 发送前另行核对");
+        var days=new ArrayList<>(snapshot.plans);
+        days.sort(Comparator.comparing((Plan p)->p.day.compareTo(today())<0)
+                .thenComparingLong(p->Math.abs(LocalDate.parse(p.day).toEpochDay()-LocalDate.now().toEpochDay())));
+        for(Plan p:days){
+            if(p.entries.isEmpty())continue;
+            dialog.option(p.day+" · "+p.entries.size()+" 项"+(Planning.locked(seen,p.day)?" · 已锁定":""),()->{
+                if(snapshot!=seen){toast("计划已变化，请重新选择");return;}
+                if(actions)entries(p);
+                else {chat.references.select(seen,p,null);renderReferences();}
+            });
+        }
+        if(days.stream().noneMatch(p->!p.entries.isEmpty()))
+            dialog.option("还没有动作计划 · 去排课",()->Hub.plan(this,today()));
+        dialog.show();
+    }
+    private void entries(Plan plan){
+        if(plan==null)return;
+        var dialog=sheet("选择动作 · "+plan.day);
+        int i=0;
+        for(Entry e:plan.entries){
+            dialog.option((++i)+" · "+e.name+" · "+com.shilei.gym.ui.TrainingPage.load(e.load)
+                    +" · "+PlanFill.groupCount(e)+" 组",()->{
+                if(seen==null || seen.plan(plan.day)!=plan){toast("动作已变化，请重新选择");return;}
+                chat.references.select(seen,plan,e);
+                renderReferences();
+            });
+        }
+        dialog.show();
+    }
+    private void records(){
+        State source=seen;
+        var dialog=sheet("引用记录 · 仅用于本机复盘");
+        int count=0;
+        for(var record:Training.history(seen)){
+            if(!TrainingStats.validSession(record))continue;
+            String start=Instant.ofEpochMilli(record.startedAt).atZone(ZoneId.systemDefault()).toLocalTime()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+            dialog.option((++count)+" · "+record.day+" "+start+" · "+TrainingStats.completedGroups(record)+" 组",()->{
+                if(source!=seen){toast("记录已变化，请重新选择");return;}
+                chat.references.select(seen,record);
+                renderReferences();
+            });
+        }
+        if(count==0)dialog.option("没有可引用的有效场次",null);
+        dialog.show();
+    }
+    private void attachment(String title,Runnable remove){
+        var chip=flat(title+"  ×",()->{remove.run();renderReferences();});
+        chip.setContentDescription("移除引用 "+title);
+        chip.setTextSize(13);
+        chip.setMinHeight(dp(48));
+        attachments.addView(chip);
+    }
+    private void renderReferences(){
+        if(attachments==null || seen==null)return;
+        attachments.removeAllViews();
+        var refs=chat.references;
+        if(!refs.refresh(seen))toast("已移除来源发生变化的引用");
+        attachments.setVisibility(refs.empty()?View.GONE:View.VISIBLE);
+        if(refs.day()!=null)attachment(refs.day()+" 计划",refs::removePlan);
+        var action=refs.action(seen);
+        if(action!=null)attachment(action.name+" · 第 "+(seen.plan(refs.day()).entries.indexOf(action)+1)+" 项",refs::removeEntry);
+        if(refs.recordId()!=null){
+            attachment(refs.recordDay()+" 记录 · 本机",refs::removeRecord);
+            attachments.addView(flat("查看复盘",()->carry("review",null,refs.recordId())));
+        }
+    }
+    String referenceFocus(AssistSession task){
+        return chat.references.focus(seen,task);
+    }
+    int referenceRevision(){return chat.references.revision;}
+    void sentReferences(){chat.references.clear();renderReferences();}
+    private boolean sendReferences(String value){
+        var refs=chat.references;
+        if(refs.empty())return false;
+        if(!refs.refresh(seen)){renderReferences();toast("引用变化，请核对后重新发送");return true;}
+        if(!vm.vault.enabled()){
+            if(refs.recordId()!=null){
+                if("review".equals(active.mode()) && refs.recordId().equals(active.workout()))
+                    toast("这条记录仅供本机复盘，移除引用后可继续其他提问");
+                else carry("review",null,refs.recordId());
+            }else if("assist".equals(active.mode()) && assist.session!=null && assist.session.day.equals(refs.day())){
+                try{
+                    var focus=referenceFocus(assist.session);
+                    if(focus!=null)assist.session.select(seen,focus);
+                    sentReferences();
+                    refreshAssist();
+                    toast("已在本机选中，请用调整控件预览变化。输入已保留");
+                } catch(IllegalArgumentException | IllegalStateException stale){
+                    toast("当前预览中找不到该动作，请重新选择");
+                }
+            }else carry("assist",refs.day(),null);
+            return true;
+        }
+        if("week".equals(active.mode())){
+            toast("周排课只使用本周条件，请先移除单日引用");
+            return true;
+        }
+        if(refs.recordId()==null && "assist".equals(active.mode()) && assist.session!=null
+                && assist.session.day.equals(refs.day()))return false;
+        var owner=active;
+        int revision=refs.revision;
+        long ticket=com.shilei.gym.CoachForeground.ticket();
+        String note=refs.recordId()==null?"":"记录仅供本机查看，不随本次提问发送。\n";
+        var dialog=new MaterialAlertDialogBuilder(requireContext()).setTitle("本次使用哪些资料？")
+                .setMessage(note+"普通问答只发送提问。训练协助会先展示本轮可用的计划与动作。")
+                .setNegativeButton("保留输入",null)
+                .setNeutralButton("普通问答",(d,i)->{
+                    if(owner==active && revision==refs.revision && value.equals(typed().trim())
+                            && com.shilei.gym.CoachForeground.current(ticket))ordinary(value);
+                });
+        if(refs.day()!=null)dialog.setPositiveButton("训练协助",(d,i)->{
+            if(active!=owner || revision!=refs.revision || !value.equals(typed().trim())
+                    || !com.shilei.gym.CoachForeground.current(ticket))return;
+            if("assist".equals(active.mode()) && assist.session!=null && assist.session.day.equals(refs.day())){
+                assistance.intercept(value);
+            }else if(assist.session!=null && assist.session.preview()!=null){
+                toast("请先处理当前日期的预览");
+            }else{
+                pendingReference=value;
+                pendingRevision=revision;
+                carry("assist",refs.day(),null);
+            }
+        });
+        else dialog.setPositiveButton("本机复盘",(d,i)->{
+            if(owner==active && revision==refs.revision)carry("review",null,refs.recordId());
+        });
+        showDialog(dialog);
+        return true;
     }
     private void talk() {
         if (seen==null || busy() || !chat.ownsInput(active)) return;
@@ -424,12 +693,25 @@ public final class CoachFragment extends ToolsFragment {
         }
         ((android.view.inputmethod.InputMethodManager)requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE))
                 .hideSoftInputFromWindow(input.getWindowToken(),0);
+        if(sendReferences(value))return;
         if(vm.vault.enabled()) {
             if(assistance.intercept(value))return;
             ordinary(value);
             return;
         }
         localOnly(value);
+    }
+    void localOption(CoachMenu menu){
+        if(!vm.vault.enabled() || typed().isBlank())return;
+        var owner=active;
+        menu.option("仅在本机处理输入",()->{
+            if(owner!=active || !chat.ownsInput(owner) || busy() || assist.paused || typed().isBlank())return;
+            if(!chat.references.empty()){
+                toast("本机指令不附带引用，请先移除引用或选择对应技能");
+                return;
+            }
+            localOnly(typed().trim());
+        });
     }
     private void localOnly(String value) {
         if (active!=null && "week".equals(active.mode()) && weekly()!=null && weekly().adjust(value)) {
@@ -482,9 +764,6 @@ public final class CoachFragment extends ToolsFragment {
             this.mode=mode;
         }
     }
-    private void choose(Prompt prompt,String text) {
-        entry(ChatViewModel.route(prompt.mode,null),text);
-    }
     static String intent(String text) {
         return intent(text,false);
     }
@@ -514,7 +793,7 @@ public final class CoachFragment extends ToolsFragment {
     private GradientDrawable rounded(int color) {
         return ViewStyles.round(requireContext(),16,requireContext().getColor(color));
     }
-    private void action(Prompt prompt,int icon,int tint,int tile) {
+    private void action(CoachSkill prompt,int icon,int tint,int tile) {
         TextView item=add(new TextView(requireContext()));
         item.setText(prompt.title);
         item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -539,17 +818,16 @@ public final class CoachFragment extends ToolsFragment {
         bg.setCornerRadius(dp(18));
         bg.setStroke(dp(1),requireContext().getColor(R.color.edge));
         item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x203163D8),bg,null));
-        item.setOnClickListener(v->choose(prompt,prompt.title));
+        item.setOnClickListener(v->skill(prompt));
     }
     private void welcome() {
-        assistance.home();
         boolean compact=getResources().getConfiguration().screenHeightDp<850;
-        binding.content.addView(new Space(requireContext()),-1,dp(5));
+        binding.content.addView(new Space(requireContext()),-1,dp(compact?26:65));
         ImageView logo=new ImageView(requireContext());
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         logo.setImageResource(R.drawable.v22_robot);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        binding.content.addView(logo,-1,dp(compact?60:66));
+        binding.content.addView(logo,-1,dp(compact?76:92));
         TextView title=heading("今天想怎么练？");
         title.setGravity(Gravity.CENTER);
         title.setTextSize(22);
@@ -562,13 +840,17 @@ public final class CoachFragment extends ToolsFragment {
         if(compact)((LinearLayout.LayoutParams)subtitle.getLayoutParams()).topMargin=dp(4);
         subtitle.setPadding(0,0,0,dp(compact?4:12));
         subtitle.setTextColor(requireContext().getColor(R.color.muted));
-        action(Prompt.WEEK,R.drawable.v22_sparkle,R.color.coach22_primary,R.color.coach22_sky);
-        if(seen.plan(today())!=null && !Planning.locked(seen,today()))
-            action(Prompt.SHORTER,R.drawable.v22_dumbbell,R.color.coach22_rose,R.color.coach22_blush);
-        action(Prompt.REVIEW,R.drawable.coach22_history,R.color.coach22_violet,R.color.coach22_lilac);
-        action(Prompt.NEXT,R.drawable.v22_dumbbell,R.color.coach22_rose,R.color.coach22_blush);
-        action(Prompt.TREND,R.drawable.coach22_chart,R.color.coach22_green,R.color.coach22_mint);
-        action(Prompt.IMPORT,R.drawable.tab_week,R.color.coach22_primary,R.color.coach22_sky);
+        for(var skill:CoachSkill.HOME){
+            switch(skill){
+                case REVIEW -> action(skill,R.drawable.coach22_history,R.color.coach22_violet,R.color.coach22_lilac);
+                case PLAN -> action(skill,R.drawable.v22_sparkle,R.color.coach22_primary,R.color.coach22_sky);
+                case RECENT -> action(skill,R.drawable.coach22_chart,R.color.coach22_green,R.color.coach22_mint);
+                default -> throw new IllegalStateException();
+            }
+        }
+        assistance.homeHint();
+    }
+    private void preferences(){
         for (Local l : seen.local)
             if ("preferenceCandidate".equals(l.kind) && l.revision == vm.vault.version()
                     && l.expiresAt > System.currentTimeMillis())
@@ -691,10 +973,32 @@ public final class CoachFragment extends ToolsFragment {
                         : w.id.equals(selected)).collect(java.util.stream.Collectors.toList());
         ChatCards feed=new ChatCards(binding.content);
         feed.message(chat.command!=null?chat.command:four?"看看最近四周":"复盘这次训练",true);
+        String range=four?LocalDate.now().minusDays(27)+" 至 "+today():
+                records.isEmpty()?"所选训练":records.get(0).day;
+        int groups=records.stream().mapToInt(TrainingStats::completedGroups).sum();
+        String source=range+" · "+records.size()+" 场有效训练 · "+groups+" 个工作组";
+        StringJoiner days=new StringJoiner("\n");
+        for(var w:records)days.add(w.day+" · "+TrainingStats.completedGroups(w)+" 个工作组"
+                +(w.snapshot==null?" · 手动训练":" · 计划 "+TrainingStats.plannedGroups(w.snapshot)+" 组"));
+        String count="本机 · 已核对 "+records.size()+" 场训练";
+        var toggle=flat(count+(chat.reviewingSteps?"  ⌃":"  ›"),()->{
+            chat.reviewingSteps=!chat.reviewingSteps;
+            render(vm.screen.getValue());
+        });
+        binding.content.addView(toggle);
+        if(chat.reviewingSteps)text(source+"\n按已结束的有效训练筛选，排除热身及无效组。"
+                +(records.isEmpty()?"未找到符合条件的记录。":"\n"+days));
         if (records.isEmpty()) { heading("没有可复盘的有效场次"); button("去计划页",true,()->Hub.plan(this,today()));return; }
         var record=records.get(0);
+        if(four)feed.message(source+"。总量变化不代表力量增长，需要对照同动作、同口径实绩。",false);
+        else{
+            long duration=record.endedAt-record.startedAt;
+            boolean reliable=record.startedAt>0 && duration>0 && record.entries.stream().flatMap(e->e.sets.stream())
+                    .noneMatch(row->row.status==Status.DONE && (row.completedAt<record.startedAt || row.completedAt>record.endedAt));
+            feed.message(record.day+" · 实际完成 "+groups+" 个工作组"
+                    +(reliable?" · 记录用时 "+((duration+59999)/60000)+" 分钟":" · 用时无法核对"),false);
+        }
         String title=record.snapshot==null ? null : record.snapshot.title;
-        feed.message("找到 "+records.size()+" 场有效训练。以下统计仅在本机计算。",false);
         report(selected,four?"近四周复盘":record.day+" · "+(title==null || title.isBlank()?"训练复盘":title));
         if (!vm.vault.enabled()) return;
         button("核对并请求云端复盘",false,()->{
@@ -786,9 +1090,26 @@ public final class CoachFragment extends ToolsFragment {
         }
     }
     private void latest() {
+        if(chat.readingY>=0 || readingEarlier){
+            jumpToLatest.setVisibility(View.VISIBLE);
+            return;
+        }
         var target=scroll;
         var content=binding.content;
         content.post(()->{if (target==scroll) target.scrollTo(0,content.getHeight());});
+    }
+    private void restoreReading(){
+        if(chat.readingY<0 || scroll==null)return;
+        View target=scroll;
+        int y=chat.readingY;
+        target.post(()->{
+            if(target==scroll && chat.readingY==y){
+                target.scrollTo(0,y);
+                readingEarlier=target.canScrollVertically(1);
+                if(!readingEarlier)jumpToLatest.setVisibility(View.GONE);
+                chat.readingY=-1;
+            }
+        });
     }
     static Exercise localExample(String question) {
         if (question.matches(".*(痛|疼|受伤|损伤|不适|治疗|康复|诊断|扭伤|拉伤).*")) return null;
@@ -910,11 +1231,6 @@ public final class CoachFragment extends ToolsFragment {
             events=text(screen.events());
             events.setTextSize(12);
             events.setTextColor(requireContext().getColor(R.color.muted));
-            MaterialButton latest=add(flat("回到最新",()->scroll.scrollTo(0,binding.content.getHeight())));
-            latest.setVisibility(View.GONE);
-            live.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-                if(scroll!=null)latest.setVisibility(scroll.canScrollVertically(1)?View.VISIBLE:View.GONE);
-            });
             latest();
             return;
         }
@@ -957,6 +1273,8 @@ public final class CoachFragment extends ToolsFragment {
         }
         if (task==null) {
             switch(active.mode()) {
+                case "planChoice" -> planning();
+                case "preferences" -> preferences();
                 case "today" -> { if (vm.vault.enabled()) form(null); else offline(); }
                 case "review","four" -> inspect(active.workout(),"four".equals(active.mode()));
                 default -> welcome();
@@ -1060,10 +1378,12 @@ public final class CoachFragment extends ToolsFragment {
                     + " 个可用动作和生效时长偏好。" + (task.react ? "允许查近 90 天内的相关训练，每动作最多四场。" : "")
                     + "\n" + in.context;
             var owner=active;
+            long foreground=com.shilei.gym.CoachForeground.ticket();
             confirm("发送到 DeepSeek？", task.goal + "\n\n" + details
                     + "\n\n服务商可能收费。请勿在指令中填写隐私信息。", "确认发送", () -> {
                 if (binding == null || snapshot != seen || active!=owner) return;
-                try { vm.start(snapshot, task); } catch (RuntimeException e) { toast("已过期，请重新发起"); }
+                if(!com.shilei.gym.CoachForeground.current(foreground)){toast("发送授权已失效，请重新核对");return;}
+                try { vm.start(snapshot, task); sentReferences(); } catch (RuntimeException e) { toast("已过期，请重新发起"); }
             });
         } catch (RuntimeException e) { toast(e.getMessage()); }
     }
@@ -1261,11 +1581,7 @@ public final class CoachFragment extends ToolsFragment {
     }
     void rememberAssist(String day){chat.remember("assist",null,day,null);}
     void openAssist(String day) {
-        Bundle route=ChatViewModel.route("assist",null);
-        route.putString("dayOrMonday",day);
-        String pending=input.getText().toString();
-        entry(route);
-        chat.draftAfterSwitch(pending);
+        carry("assist",day,null);
     }
     void refreshAssist() {
         if(binding==null || active==null || seen==null || !chat.ownsInput(active))return;
@@ -1286,7 +1602,11 @@ public final class CoachFragment extends ToolsFragment {
     void inform(String text){toast(text);}
     void scrollResult(){ latest(); }
     @Override public void onDestroyView() {
-        if (!requireActivity().isChangingConfigurations() && (assist.busy || assist.paused)) assist.stop();
+        if(scroll!=null && active!=null && !"week".equals(active.mode()))
+            chat.readingY=scroll.canScrollVertically(1)?scroll.getScrollY():-1;
+        jumpToLatest=null;
+        readingEarlier=false;
+        pendingReference=null;
         assistance=null;
         if (menu!=null)menu.dismiss();
         menu=null;
@@ -1295,7 +1615,7 @@ public final class CoachFragment extends ToolsFragment {
         contextBar=null;
         subject=null;
         preparing=false;
-        input=null; send=null; shortcuts=null; week=null; scroll=null; active=null; seen=null;
+        input=null; send=null; attachments=null; week=null; scroll=null; active=null; seen=null;
         weeklyBusy=false;
         live = events = null;
         super.onDestroyView();

@@ -66,8 +66,24 @@ public final class MainActivity extends AppCompatActivity {
         binding.resumeWorkout.setVisibility(View.VISIBLE);
     }
 
-    @Override protected void onResume() { super.onResume(); heartbeat(); }
-    @Override protected void onStop() { binding.getRoot().removeCallbacks(timer); super.onStop(); }
+    @Override protected void onStart() {
+        super.onStart();
+        CoachForeground.enter(this);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        CoachForeground.enter(this);
+        heartbeat();
+    }
+    @Override protected void onUserLeaveHint() {
+        CoachForeground.leave();
+        super.onUserLeaveHint();
+    }
+    @Override protected void onStop() {
+        if (!isChangingConfigurations()) CoachForeground.leave();
+        binding.getRoot().removeCallbacks(timer);
+        super.onStop();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

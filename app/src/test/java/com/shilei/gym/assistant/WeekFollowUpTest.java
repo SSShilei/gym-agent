@@ -201,6 +201,34 @@ public class WeekFollowUpTest {
         assertFalse(hints.matches(v,5));
     }
 
+    @Test public void unrelatedMealRebuildsPreviewOnlyAndTrainingChangesRejectIt(){
+        var planner=planner(false);
+        var old=draft(planner);
+        var latest=CoachTask.JSON.fromJson(CoachTask.JSON.toJson(state),State.class);
+        latest.version++;
+        var meal=new com.shilei.gym.data.Models.Meal();
+        meal.day=planner.day(0);
+        latest.meals.add(meal);
+        var current=new WeekPlanner(latest,planner.survey,clock);
+        assertThrows(IllegalArgumentException.class,()->current.current(old));
+        var checked=current.recheck(state,old);
+        current.validate(checked);
+        assertNotEquals(old.id,checked.id);
+        assertNotEquals(old.commitId,checked.commitId);
+        assertEquals(old.id,checked.parentId);
+        assertEquals(old.version+1,checked.version);
+        assertEquals(CoachTask.JSON.toJson(old.plans),CoachTask.JSON.toJson(checked.plans));
+        assertTrue(latest.plans.isEmpty());
+        latest.startedDays.add(planner.day(2));
+        assertThrows(IllegalArgumentException.class,()->new WeekPlanner(latest,planner.survey,clock).recheck(state,old));
+        latest.startedDays.clear();
+        latest.plans.add(checked.plans[2]);
+        assertThrows(IllegalArgumentException.class,()->new WeekPlanner(latest,planner.survey,clock).recheck(state,old));
+        latest.plans.clear();
+        latest.dataset="different";
+        assertThrows(IllegalArgumentException.class,()->new WeekPlanner(latest,planner.survey,clock).recheck(state,old));
+    }
+
     @Test public void batchCreatesOneChildAndCannotBeReplayedAfterChanges() {
         WeekPlanner p = planner(false);
         Draft d = draft(p);

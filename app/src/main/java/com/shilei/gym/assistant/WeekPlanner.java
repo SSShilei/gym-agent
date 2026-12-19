@@ -208,6 +208,58 @@ final class WeekPlanner {
         return d;
     }
 
+    /** A previously displayed, complete draft may be rechecked on this device. Start from a
+     * fresh calendar, never retag the old preview. Reject a changed source or different effect. */
+    Draft recheck(State prior,Draft old) {
+        check(prior!=null && state.dataset.equals(prior.dataset) && prior.version==old.version
+                && !old.applied && old.previewDay!=null,"原始快照已失效，请重新核对条件");
+        WeekPlanner before=new WeekPlanner(prior,survey,clock);
+        before.validate(old);
+        check(before.locked.equals(locked) && before.editable.equals(editable)
+                && before.moves.equals(moves) && before.required.equals(required)
+                && before.target==target,"训练日或原安排已变化，请重新排课");
+        // Conservative equality for the inputs actually used by scheduling, including rotations.
+        // Never read or compare food, meals, body measurements or conversation payloads.
+        check(same(prior.profiles,state.profiles) && same(prior.venues,state.venues)
+                && same(prior.preferences,state.preferences) && same(prior.exercises,state.exercises)
+                && same(prior.templates,state.templates) && same(prior.schedules,state.schedules)
+                && same(prior.splits,state.splits) && same(prior.restDays,state.restDays)
+                && same(prior.plans,state.plans),"计划、场地或训练限制有变化，请重新排课");
+        if(!old.historyIds.isEmpty()){
+            String from=today.minusDays(27).toString();
+            Set<String> ids=new HashSet<>();
+            for(Session w:Training.history(state))
+                if(w.day.compareTo(from)>=0 && w.day.compareTo(today.toString())<=0)ids.add(w.id);
+            check(ids.equals(old.historyIds) && CoachTask.historySummary(prior,today)
+                    .equals(CoachTask.historySummary(state,today)),"历史依据已变化，请重新排课");
+        }
+        for(int i=0;i<7;i++){
+            check(Objects.equals(JSON.toJson(before.evidence(i)),JSON.toJson(evidence(i))),
+                    "本周训练记录已变化，请重新排课");
+        }
+        Draft fresh=blank(old.answers,old.zone);
+        Draft copy=derive(old);
+        fresh.parentId=old.id;
+        fresh.preview=old.preview+1;
+        fresh.selected=copy.selected;
+        fresh.target=copy.target;
+        fresh.consent=old.consent; // A read dependency only. This action never dispatches a model.
+        fresh.historyIds=copy.historyIds;
+        fresh.minutes=copy.minutes;
+        fresh.home=copy.home;
+        fresh.plans=copy.plans;
+        validate(fresh);
+        for(int i:fresh.selected)check(before.limit(old,i)==limit(fresh,i)
+                && (fresh.plans[i]==null || before.seconds(old,i)==seconds(fresh,i)),
+                "预估时长有变化，请重新排课");
+        return fresh;
+    }
+    private static boolean same(List<?> before,List<?> after){
+        if(before.size()!=after.size())return false;
+        for(int i=0;i<before.size();i++)if(!JSON.toJson(before.get(i)).equals(JSON.toJson(after.get(i))))return false;
+        return true;
+    }
+
     boolean linked(int i) { return moves.containsKey(i) || moves.containsValue(i); }
     int moveSource(int endpoint) {
         for (Map.Entry<Integer,Integer> move : moves.entrySet())

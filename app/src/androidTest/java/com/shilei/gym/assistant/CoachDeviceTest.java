@@ -330,7 +330,7 @@ public class CoachDeviceTest {
             view(second,false,false);
             waitUntil("键盘发送后仍在会话中",a->content(history(a))==null && a.hasWindowFocus());
             scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_more).performClick()));
-            waitUntil("加号打开快捷提问",a->match(content(history(a)),"快捷提问")!=null);
+            waitUntil("加号打开教练技能",a->match(content(history(a)),"教练技能")!=null);
             assertTrue(repo.read().plans.isEmpty());
         });
     }
@@ -470,7 +470,9 @@ public class CoachDeviceTest {
     @Test public void suggestionsExpireAfterConcurrentEdit() throws Exception {
         withCoach(true,(db,repo,seed)->{
             String today=LocalDate.now().toString();
-            view("下次训练该怎么调整？",false,true);
+            scenario.onActivity(a->a.findViewById(R.id.coach22_more).performClick());
+            waitUntil("教练技能",a->pressIn(content(history(a)),"教练技能"));
+            waitUntil("进阶建议",a->pressIn(content(history(a)),"下次怎么练"));
             view("逐项选择",false,true);
             local("应用已选 0 项",false);
             scenario.onActivity(a->assertFalse(match(content(decision(a)),"应用已选").isEnabled()));
@@ -506,7 +508,7 @@ public class CoachDeviceTest {
 
     @Test public void followUpUsesLocalReviewAndCanBeClosed() throws Exception {
         withCoach(true,(db,repo,seed)->{
-            view("上次练得如何？",false,true);
+            view("上次练得怎么样",false,true);
             view("正在讨论 · ",false,false);
             scenario.onActivity(a->{
                 EditText input=a.findViewById(R.id.coach22_input);
@@ -529,7 +531,7 @@ public class CoachDeviceTest {
     @Test public void reviewWeekChartAndExpandDetails() throws Exception {
         withCoach(true,(db,repo,seed)->{
             LocalDate today=LocalDate.now();
-            view("近四周有进步吗？",false,true);
+            view("最近有进步吗",false,true);
             waitUntil("点击第三周柱形",a->pressIn(a.getWindow().getDecorView(),"第 3 周"));
             waitUntil("第三周仅含三场训练",a->match(content(evidence(a)),"查看 3 场训练明细")!=null);
             scenario.onActivity(a->{
@@ -571,7 +573,8 @@ public class CoachDeviceTest {
     @Test public void historyResumeAndStopStream() throws Exception {
         withCoach(false,(db,repo,seed)->{
             var service=new WeekSessions(db,Clock.systemDefaultZone(),()->-1);
-            view("帮我安排一周训练",false,true);
+            view("帮我安排训练",false,true);
+            view("完整周排课",false,true);
             view("增肌",true,true);
             view(EXPERIENCE.prompt,true,false);
             var saved=service.list(seed.dataset);
@@ -584,7 +587,7 @@ public class CoachDeviceTest {
             scenario.onActivity(a->assertTrue(a.findViewById(R.id.coach22_history).performClick()));
             waitUntil("历史会话保留回答进度",a->{
                 var row=match(content(history(a)),"安排一周");
-                return row!=null && row.isLaidOut() && row.getText().toString().contains("第 3 题");
+                return row!=null && row.isLaidOut() && row.getContentDescription().toString().contains("第 3 题");
             });
             capture("coach-history");
             waitUntil("从历史会话继续",a->pressIn(content(history(a)),"安排一周"));
@@ -662,10 +665,12 @@ public class CoachDeviceTest {
                 });
                 waitUntil("keyboard hidden",a->!a.getWindow().getDecorView().getRootWindowInsets()
                         .isVisible(WindowInsets.Type.ime()));
-            } else view("近四周有进步吗？",false,true);
+            } else view("最近有进步吗",false,true);
             view("第 4 周",false,false);
             capture("coach-report");
-            view("上次练得如何？",false,true);
+            scenario.onActivity(a->a.findViewById(R.id.coach22_more).performClick());
+            waitUntil("教练技能",a->pressIn(content(history(a)),"教练技能"));
+            waitUntil("上次练得怎么样",a->pressIn(content(history(a)),"上次练得怎么样"));
             view("训练场次",false,false);
             String day=LocalDate.now().minusDays(2).toString();
             view(day+" · 训练复盘",false,false);
@@ -879,7 +884,8 @@ public class CoachDeviceTest {
             scenario.onActivity(a->a.findViewById(R.id.coach).performClick());
             view("今天想怎么练",false,false);
             capture("coach-welcome");
-            view("帮我安排一周训练",false,true);
+            view("帮我安排训练",false,true);
+            view("完整周排课",false,true);
             view(GOAL.prompt,true,false);
             view("先选最重要的一项",true,false);
             view("增肌",true,false);

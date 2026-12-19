@@ -4,6 +4,7 @@ import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.lifecycle.*;
+import com.shilei.gym.CoachForeground;
 import com.shilei.gym.agent.AgentRunner;
 import com.shilei.gym.coach.Coach;
 import com.shilei.gym.data.*;
@@ -74,6 +75,8 @@ public final class CoachViewModel extends AndroidViewModel {
     void start(State s, CoachTask task) {
         if (running || seen != s) return;
         task.check(s, vault.version());
+        long foreground = CoachForeground.ticket();
+        if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
         if (!WeekSessions.BUSY.compareAndSet(false, true))
             throw new IllegalStateException("已有其他教练任务在运行");
         int ticket = ++generation;
@@ -81,11 +84,11 @@ public final class CoachViewModel extends AndroidViewModel {
         userTurn=task.goal;
         running = true;
         screen.setValue(new Screen(null, true, "正在准备…", ""));
-        io.execute(() -> run(ticket, s, task));
+        io.execute(() -> run(ticket, s, task, foreground));
     }
 
-    private void run(int ticket, State s, CoachTask task) {
-        StringBuilder answer = new StringBuilder(), log = new StringBuilder();
+    private void run(int ticket, State s, CoachTask task, long foreground) {
+        StringBuilder log = new StringBuilder();
         long started = android.os.SystemClock.elapsedRealtime();
         RunMetrics stats = new RunMetrics(task.threadId!=null ? RunMetrics.Operation.DIALOGUE : task.review ? RunMetrics.Operation.REVIEW :
                 task.react ? RunMetrics.Operation.REACT : RunMetrics.Operation.PLAN);
@@ -96,6 +99,7 @@ public final class CoachViewModel extends AndroidViewModel {
         stats.resumed = task.checkpoint != null;
         if (!stats.resumed) task.deadline = System.currentTimeMillis() + 45000;
         try {
+            if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
             Coach.Input input = task.input(s);
             if (ticket != generation) return;
             java.util.function.BooleanSupplier allowed = () -> ticket == generation && vault.enabled()
@@ -103,6 +107,7 @@ public final class CoachViewModel extends AndroidViewModel {
             daily.begin(s, task, allowed);
             if (!allowed.getAsBoolean()) throw new IllegalStateException("授权或数据已变化，请重新核对");
             Coach service = new Coach(vault.unlock(), vault.model());
+            if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
             client = service;
             Coach.Result result = service.run(input, new Coach.Ports() {
                 @Override public void usage(AgentRunner.Checkpoint c) { stats.collect(c); }
@@ -112,6 +117,7 @@ public final class CoachViewModel extends AndroidViewModel {
                             && repository.current(s);
                 }
                 @Override public String recent(String id, int days) {
+                    if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
                     if (!valid() || !task.react || days < 1 || days > 90) throw new IllegalStateException("查询未授权");
                     var exercise = State.require(input.exercises, id);
                     Map<String,StringBuilder> samples = new LinkedHashMap<>();
@@ -127,6 +133,7 @@ public final class CoachViewModel extends AndroidViewModel {
                     return exercise.load + " " + samples.size() + "场 " + samples.values();
                 }
                 @Override public String weight() {
+                    if (!CoachForeground.current(foreground)) throw new AgentRunner.Background();
                     if (!valid() || !task.weight) throw new IllegalStateException("未授权体重");
                     return CoachTask.latestWeight(s);
                 }
@@ -139,12 +146,17 @@ public final class CoachViewModel extends AndroidViewModel {
                 }
                 @Override public void event(String type, String text) {
                     if (!valid()) return;
+                    if ("model.started".equals(type) && !CoachForeground.current(foreground))
+                        throw new AgentRunner.Background();
                     if ("answer.delta".equals(type)) {
-                        if(stats.firstMillis<0 && !text.isEmpty())
-                            stats.firstMillis=android.os.SystemClock.elapsedRealtime()-started;
-                        if (task.review) answer.append(text);
-                    } else log.append(text).append('\n');
-                    post(ticket, new Screen(null, true, answer.length() > 0 ? answer.toString() : "正在处理…", log.toString()));
+                        // Use stream timing for progress. A truncated frame is never the user's answer.
+                        if (stats.firstMillis >= 0 || text.isEmpty()) return;
+                        stats.firstMillis=android.os.SystemClock.elapsedRealtime()-started;
+                        post(ticket,new Screen(null,true,"正在生成回复…",log.toString()));
+                        return;
+                    }
+                    log.append(step(type,text)).append('\n');
+                    post(ticket, new Screen(null, true, "正在处理…", log.toString()));
                 }
             });
             task.check(s, vault.version());
@@ -163,6 +175,12 @@ public final class CoachViewModel extends AndroidViewModel {
             post(ticket, new Screen(task, false, "", log.toString()));
         } catch (Exception e) {
             stats.outcome=RunMetrics.Outcome.FAILED;
+            if (e instanceof AgentRunner.Background && task.checkpoint != null && task.react
+                    && ticket == generation && vault.enabled() && task.consent == vault.version()
+                    && task.deadline > System.currentTimeMillis() && repository.current(s)) {
+                post(ticket, new Screen(task,false,"已暂停。继续时沿用原截止时间和剩余额度。",log.toString()));
+                return;
+            }
             clear(s, task.id);
             String reason = e instanceof IllegalStateException && e.getMessage() != null
                     && e.getMessage().matches("[\\p{IsHan}].{0,90}")
@@ -177,6 +195,20 @@ public final class CoachViewModel extends AndroidViewModel {
             else if (stats.elapsedMillis >= 45000) stats.outcome = RunMetrics.Outcome.TIMEOUT;
             repository.metrics(s, stats);
         }
+    }
+
+    private static String step(String type, String text) {
+        if (!"tool.started".equals(type) && !"tool.finished".equals(type)) return text;
+        int split = text.indexOf(" · ");
+        if (split >= 0) return text.substring(split + 3);
+        return switch (text) {
+            case "get_day_plan" -> "正在读取目标日计划";
+            case "get_recent_training" -> "正在查询近期训练";
+            case "get_body_summary" -> "正在查询授权体重";
+            case "search_exercises" -> "正在查找可用动作";
+            case "validate_plan_draft" -> "正在校验计划草案";
+            default -> "正在核对训练依据";
+        };
     }
 
     void select(State source, String id) {

@@ -37,6 +37,66 @@ public class WeekSessionsTest {
     }
     @After public void close() { db.close(); }
 
+    @Test public void inlineAnswersSurviveRestartNeverGrantPermissionOrApplyAPlan() {
+        LocalDate monday=LocalDate.parse("2027-01-04");
+        var start=sessions.inline(state,monday,null);
+        assertEquals(WeekInline.Step.COUNT,start.header().inline.next());
+        var fields=WeekInline.offline("3 天，主要想增肌",WeekInline.Step.COUNT,LocalDate.now(clock));
+        View goal=sessions.inlineAnswer(start,state,fields,null,0);
+        assertEquals(WeekInline.Step.MINUTES,goal.header().inline.next());
+        assertEquals("增肌",goal.survey().value(GOAL));
+        assertNull(goal.survey().get(AVAILABILITY));
+        var duration=WeekInline.fields("","",45,List.of());
+        View selected=sessions.inlineAnswer(goal,state,duration,null,0);
+        assertThrows(RuntimeException.class,()->sessions.inlineAnswer(goal,state,duration,null,0));
+        assertThrows(RuntimeException.class,()->sessions.inlineAnswer(selected,state,duration,null,permission+1));
+        var opened=new WeekSessions(db,clock,()->permission).open(state.dataset,start.id());
+        assertEquals(WeekInline.Step.DAYS,opened.header().inline.next());
+        assertEquals(45,opened.header().inline.minutes);
+        assertNull(opened.survey().get(AVAILABILITY));
+        var choices=WeekInline.fields("","",0,List.of(0,2,4));
+        var ready=sessions.inlineAnswer(opened,state,choices,null,0);
+        assertEquals("核对",ready.header().status);
+        assertEquals(Set.of(0,2,4),ready.survey().get(AVAILABILITY).days);
+        assertTrue(ready.survey().get(AVAILABILITY).required.isEmpty());
+        assertEquals("45",ready.survey().value(DURATION));
+        var revised=sessions.inlineAnswer(ready,state,WeekInline.fields("","",60,List.of()),Map.of(),0);
+        assertEquals(Set.of(0,2,4),revised.survey().get(AVAILABILITY).days);
+        assertEquals("60",revised.survey().value(DURATION));
+        assertEquals("增肌",revised.survey().value(GOAL));
+        assertNull(revised.draft());
+        assertTrue(repo.read().plans.isEmpty());
+        assertEquals(1,sessions.list(state.dataset).size());
+        var advanced=sessions.advanced(revised);
+        assertTrue(advanced.header().inline.advanced);
+        assertThrows(RuntimeException.class,()->sessions.inlineAnswer(advanced,state,duration,null,0));
+    }
+
+    @Test public void inlineSeedDoesNotInventDatesOrApproveAnExistingPlan() {
+        LocalDate monday=LocalDate.parse("2027-01-04");
+        Plan p=Training.editPlan(state,monday.toString());
+        p.entries.add(Training.entry(state,"push-up",3,null,10,60));
+        Training.applyPlan(state,p);
+        var seed=WeekInline.fields("增肌","3",0,List.of());
+        var v=sessions.inline(state,monday,seed);
+        assertEquals(WeekInline.Step.MINUTES,v.header().inline.next());
+        var mem=new WeekInlineUi.Memory();
+        mem.bind(v,state,LocalDate.now(clock),permission);
+        mem.toggle(0);mem.toggle(2);mem.toggle(4);
+        mem.bind(sessions.open(state.dataset,v.id()),state,LocalDate.now(clock),permission);
+        assertEquals(Set.of(0,2,4),mem.picked);
+        assertNull(sessions.open(state.dataset,v.id()).survey().get(AVAILABILITY));
+        var confirmed=sessions.inlineAnswer(v,state,WeekInline.fields("","",30,mem.picked),
+                Map.of(0,"30",2,"45",4,"60"),0);
+        assertEquals(EXISTING,confirmed.header().question);
+        assertNull(confirmed.survey().get(EXISTING));
+        assertEquals("45",confirmed.survey().get(DURATION).overrides.get(2));
+        var other=sessions.inline(state,monday,seed);
+        mem.bind(other,state,LocalDate.now(clock),permission);
+        assertTrue(mem.picked.isEmpty());
+        assertEquals("增肌",sessions.open(state.dataset,v.id()).survey().value(GOAL));
+    }
+
     private View answer(View v, Answer a) { return sessions.answer(v, state, a, a.key.prompt + a.value); }
     private View form() {
         View v = sessions.create(state);

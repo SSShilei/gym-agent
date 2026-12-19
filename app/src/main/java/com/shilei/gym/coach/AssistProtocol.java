@@ -304,6 +304,11 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
         return prompt.toString();
     }
 
+    /** Check the entire scope before offering consent. A skill cannot broaden this protocol. */
+    public boolean withinTools(Set<String> allowed) {
+        return !multi || allowed.contains(OVERVIEW) && (entries.isEmpty() || allowed.contains(HISTORY));
+    }
+
     JsonArray definitions() {
         check(multi);
         JsonArray tools = new JsonArray();
@@ -379,7 +384,11 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
         String result = issued.computeIfAbsent(tag, ignored -> overview
                 ? AssistEvidence.overview(state, today).toString()
                 : AssistEvidence.history(state, today, metrics.get(tag.substring(HISTORY_TAG.length()))));
-        return new Evidence(result, tag, overview ? "已汇总近 28 天训练" : "已核对同口径动作实绩");
+        JsonObject stats = parse(result);
+        String description = overview ? "近 28 天 · "+stats.get("sessions").getAsInt()+" 场有效训练，"
+                +stats.get("workGroups").getAsInt()+" 个工作组"
+                : "近 28 天 · "+stats.get("sampleCount").getAsInt()+" 场可比训练";
+        return new Evidence(result, tag, description);
     }
 
     public String localOverview() {

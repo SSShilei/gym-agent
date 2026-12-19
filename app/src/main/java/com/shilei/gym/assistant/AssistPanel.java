@@ -53,7 +53,13 @@ final class AssistPanel {
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
         button.setText(label);
         button.setAllCaps(false);
-        button.setOnClickListener(v->safely(click));
+        var owner=vm.session;
+        int revision=owner.revision;
+        button.setOnClickListener(v->safely(()->{
+            if(!working() || vm.session!=owner || owner.revision!=revision || button.getParent()!=box)
+                throw new IllegalStateException("任务已变化，请重新核对");
+            click.run();
+        }));
         box.addView(button,-1,-2);
     }
     private String closest() {
@@ -79,19 +85,26 @@ final class AssistPanel {
         else status.setText("普通问答 · 确认后发送");
     }
 
-    void home() {
-        String progress=CoachFollow.progress(state(),clock());
-        var rows=vm.reviews.getValue();
-        var box=cards.card(R.drawable.v22_sparkle,"本周训练","仅本机",false,false);
-        if (!progress.isEmpty())cards.detail(box,progress);
-        if(rows!=null && !rows.isEmpty()) {
-            var r=rows.get(0);
-            cards.title(box,r.day()+" · "+(r.ready()?"调整复查":"跟进中"),r.summary());
+    void homeHint() {
+        if(vm.busy || vm.paused)return;
+        for(var review:vm.reviews.getValue()){
+            if(!review.ready())continue;
+            var record=state().local(CoachFollow.RECEIPT,review.id());
+            if(record==null || record.expiresAt<=clock().millis())continue;
+            var link=new MaterialButton(host.requireContext(),null,
+                    androidx.appcompat.R.attr.borderlessButtonStyle);
+            link.setText(host.getString(R.string.coach_review_link,review.day()));
+            link.setAllCaps(false);
+            link.setOnClickListener(view->safely(()->{
+                if(!vm.reviews.getValue().contains(review) || record.expiresAt<=clock().millis())
+                    throw new IllegalStateException("复查已变化，请重新打开");
+                if(vm.reviews.getValue().stream().anyMatch(r->r.day().equals(review.nextDay())))
+                    review(review);
+                else host.openAssist(review.nextDay());
+            }));
+            content.addView(link,-1,-2);
+            break;
         }
-        var first=rows==null || rows.isEmpty()?null:rows.get(0);
-        cards.actions(box,CoachFollow.goalDays(state(),clock())==0?"设置目标":"目标与复查",this::manage,
-                first!=null?"查看跟进":"训练协助",true,()->host.openAssist(first==null?null:
-                        first.ready()?first.nextDay():first.day()));
     }
 
     void manage() {
@@ -307,10 +320,26 @@ final class AssistPanel {
             cards.detail(confirmation,vm.receipt);
             var applied=vm.applied;
             if(applied!=null)action(confirmation,"查看 "+applied.day()+" 计划",false,()->Hub.plan(host,applied.day()));
-            if(applied!=null && applied.changed())action(confirmation,"撤销本次调整",false,()->
+            if(applied!=null && CoachFollow.undoAvailable(state(),applied,clock()))action(confirmation,"撤销本次调整",false,()->
                     host.display(dialog("撤销本次调整？").setMessage("仅在尚未开练且计划未再修改时恢复原安排，并结束对应复查。")
                             .setPositiveButton("撤销调整",(d,i)->gym.write(state(),s->CoachFollow.undo(s,applied,clock())))
                             .setNegativeButton("取消",null)));
+        }
+        if(!task.notice.isBlank() && !vm.busy && !vm.paused) {
+            if(task.canRecalculate()){
+                var box=cards.card(R.drawable.coach22_chart,"计划有新修改","本机",false,false);
+                cards.detail(box,task.notice);
+                int revision=task.revision;
+                cards.actions(box,"放弃预览",()->{
+                    if(task==vm.session && revision==task.revision)selectDay(task.day);
+                },"保留新重量重新试排",true,()->safely(()->{
+                    if(task!=vm.session || revision!=task.revision || vm.busy || vm.paused)
+                        throw new IllegalStateException("任务已改变，请重新核对");
+                    task.recalculate(state(),clock());
+                    host.refreshAssist();
+                    host.scrollResult();
+                }));
+            } else cards.detail(content,task.notice);
         }
         if(!vm.busy && !vm.paused && task.preview()==null && task.week==null){
             String progress=CoachFollow.progress(state(),clock());
@@ -358,8 +387,13 @@ final class AssistPanel {
             if(vault.enabled())action(box,vm.multi?"范围 · 近四周与本日计划 ›":"范围 · 只发本日计划 ›",false,this::scope);
             else cards.detail(box,"未联网 · 按钮可直接试算，不会自动发送消息。");
         }
-        for(var t:task.turns()) {
+        var turns=task.turns();
+        boolean evidenceBeforeReply=!vm.busy && !vm.paused && !vm.usage.isEmpty()
+                && vm.status.isEmpty() && !turns.isEmpty();
+        for(int i=0;i<turns.size();i++) {
+            var t=turns.get(i);
             cards.message(t.question(),true);
+            if(evidenceBeforeReply && i==turns.size()-1)process(task);
             cards.message(t.reply(),false);
         }
         if(!vm.status.isEmpty())cards.message(vm.status,false);
@@ -380,8 +414,7 @@ final class AssistPanel {
             action(run,"停止",false,vm::stop);
             return;
         }
-        if(!vm.usage.isEmpty())action(content,"查看操作记录与用量",false,()->host.display(dialog("执行记录")
-                .setMessage(vm.progress+"\n"+vm.usage).setPositiveButton("关闭",null)));
+        if(!vm.usage.isEmpty() && !evidenceBeforeReply)process(task);
         if(task.week!=null){
             var seed=task.week;
             var box=cards.card(R.drawable.v22_sparkle,"周计划条件","尚未排课",false,false);
@@ -421,10 +454,26 @@ final class AssistPanel {
         if(!Planning.locked(state(),task.day) && task.day.compareTo(LocalDate.now().toString())>=0)
             action(content,"在计划页手动编辑",false,()->Hub.plan(host,task.day));
     }
+    private void process(AssistSession task) {
+        var trace=vm.trace;
+        var toggle=new MaterialButton(host.requireContext(),null,androidx.appcompat.R.attr.borderlessButtonStyle);
+        toggle.setText(host.getString(trace.expanded?R.string.coach_process_open:R.string.coach_process_closed,trace.title()));
+        toggle.setAllCaps(false);
+        toggle.setOnClickListener(v->safely(()->{
+            if(vm.session!=task || vm.busy || vm.paused || !task.scope.equals(AssistSession.Scope.of(
+                    state(),vault.enabled()?vault.version():-1,clock())))
+                throw new IllegalStateException("执行依据已变化，请重新核对");
+            trace.expanded=!trace.expanded;
+            host.refreshAssist();
+        }));
+        content.addView(toggle,-1,-2);
+        if(trace.expanded)cards.detail(content,vm.progress+"\n"+vm.usage);
+    }
     private void scope(){
         var menu=host.options("本轮可用范围");
         menu.option("单次回答 · 本日计划和当前焦点，不查历史",()->{vm.multi=false;host.refreshAssist();});
         menu.option("受限查询 · 允许查近四周汇总及可比记录",()->{vm.multi=true;host.refreshAssist();});
+        host.localOption(menu);
         menu.show();
     }
 
@@ -441,10 +490,11 @@ final class AssistPanel {
             safely(()->{
                 var task=vm.session;
                 if(task==null)throw new IllegalStateException("请重新选择日期");
-                var retry=task.preview()==null && task.focus==null && task.week==null
+                String focus=host.referenceFocus(task);
+                var retry=task.preview()==null && focus==null && task.week==null
                         && vm.reviews.getValue().stream().noneMatch(r->r.day().equals(task.day)) ? vm.reviews.getValue().stream()
                         .filter(r->r.canRetry() && task.day.equals(r.nextDay())).findFirst().orElse(null):null;
-                var p=new AssistProtocol(state(),task.day,task.plan(state()),task.focus,List.of(),text,task.context(state()),vm.multi,clock(),retry);
+                var p=new AssistProtocol(state(),task.day,task.plan(state()),focus,List.of(),text,task.context(state()),vm.multi,clock(),retry);
                 authorize(new AssistViewModel.Send(task,task.revision,Models.id(),text,vault.model(),vm.multi,p,null));
             });
             return true;
@@ -453,7 +503,7 @@ final class AssistPanel {
             safely(()->host.weekPage().offerAssist(text,vm,this::authorize));
             return true;
         }
-        if("home".equals(host.page().mode()) || "review".equals(host.page().mode()) || "four".equals(host.page().mode())){
+        if(List.of("home","review","four","planChoice","suggestions").contains(host.page().mode())){
             host.display(dialog("本次使用哪些资料？").setMessage(text+"\n\n普通问答不附训练数据。训练协助可选计划和动作，核对后才发送。")
                     .setPositiveButton("训练协助",(d,i)->{
                         if(!text.equals(host.typed().trim()))return;
@@ -468,21 +518,27 @@ final class AssistPanel {
     private void authorize(AssistViewModel.Send request) {
         var s=state();
         var owner=host.page();
+        var skill=request.weekKey()==null?CoachSkill.ADJUST:CoachSkill.PLAN;
+        if(!request.protocol().withinTools(skill.tools))
+            throw new IllegalStateException("已超出当前任务的可用工具，请重新选择任务");
+        int references=host.referenceRevision();
         String preview=request.protocol().preview();
         String remaining=vm.offer(request);
         var confirm=dialog("发送到 DeepSeek？").setMessage(remaining+preview+"\n\n"
                 +"服务商可能收费。")
                 .setPositiveButton("确认发送",(d,i)->safely(()->{
-                    if(s!=state() || owner!=host.page() || !vm.active(request)
+                    if(s!=state() || owner!=host.page() || references!=host.referenceRevision() || !vm.active(request)
                             || !vm.paused && !request.question().equals(host.typed().trim())
                             || request.weekKey()!=null && (host.weekPage()==null || !host.weekPage().matchesAssist(request.weekKey())))
                         throw new IllegalStateException("对象已变化，请重新选择");
                     vm.start(s,request);
+                    host.sentReferences();
                     if(request.question().equals(host.typed().trim()))host.composeText("");
                 })).setNegativeButton("保留输入",(d,i)->{vm.dismiss(request);host.refreshAssist();})
                 .setOnCancelListener(d->{vm.dismiss(request);host.refreshAssist();});
         if(working() && !vm.paused)confirm.setNeutralButton(request.multi()?"仅本日":"允许查记录",(d,i)->safely(()->{
-            if(s!=state() || owner!=host.page() || !vm.active(request))throw new IllegalStateException("对象已变化");
+            if(s!=state() || owner!=host.page() || references!=host.referenceRevision() || !vm.canConfirm(request))
+                throw new IllegalStateException("发送范围或授权已变化，请重新核对");
             vm.multi=!request.multi();
             host.refreshAssist();
             intercept(request.question());
@@ -491,7 +547,10 @@ final class AssistPanel {
     }
     void update() {
         if(state()==null || host.page()==null)return;
-        var result=vm.take();
+        boolean weekly="week".equals(host.page().mode());
+        if(weekly && (host.weekPage()==null || host.weekPage().current()==null
+                || !host.weekPage().boundTo(host.page().id())))return;
+        var result=vm.take(working(),weekly);
         if(result!=null && vm.active(result.send())){
             var request=result.send();
             try {

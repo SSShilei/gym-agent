@@ -5,6 +5,7 @@ import static com.shilei.gym.assistant.WeekPlanner.check;
 import static com.shilei.gym.agent.WeekSurvey.Key.*;
 import static com.shilei.gym.data.Conversation.*;
 import com.shilei.gym.agent.WeekSurvey;
+import com.shilei.gym.agent.AssistDecision;
 import com.shilei.gym.agent.WeekSurvey.*;
 import com.shilei.gym.assistant.WeekPlanner.Draft;
 import com.shilei.gym.data.*;
@@ -25,6 +26,7 @@ public final class WeekSessions {
         long created, updated, answers, appliedAt;
         String firstWrittenDay, receipt;
         boolean archived;
+        WeekInline inline;
     }
     static final class Run {
         String id = Models.id(), status = "生成中", config = "single-1";
@@ -84,6 +86,61 @@ public final class WeekSessions {
             persist(c, h);
             append(c, "教练", WEEK.prompt, null);
         }));
+    }
+    View inline(State s,LocalDate monday,AssistDecision seed) {
+        String id=Models.id();
+        return view(store.edit(s.dataset,id,0,c->{
+            c.thread.id=id;
+            Header h=new Header();
+            h.created=clock.millis();
+            h.zone=clock.getZone().getId();
+            h.monday=monday.toString();
+            h.title="安排训练 · "+monday;
+            h.inline=new WeekInline();
+            append(c,"我","安排 "+monday+" 至 "+monday.plusDays(6)+" 的训练",null);
+            if(seed!=null && seed.text().isEmpty() && seed.value().isEmpty()
+                    && seed.minutes()==0 && seed.keep().isEmpty()) {
+                check(seed.kind()==AssistDecision.Kind.WEEK,"请重新选择排课条件");
+                stage(c,h,s,null,null);
+            } else stage(c,h,s,seed,null);
+            persist(c,h);
+        }));
+    }
+    View inlineAnswer(View v,State s,AssistDecision fields,Map<Integer,String> perDay,long grant) {
+        check(s.dataset.equals(v.dataset),"数据集已变化");
+        return edit(v,(c,h)->{
+            check(h.inline!=null && !h.inline.advanced && h.run==null && h.current==null
+                    && ("答题".equals(h.status) || "核对".equals(h.status)),"周条件已变化，请重新核对");
+            check(h.zone.equals(clock.getZone().getId()),"时区已变化，请重新选择周次");
+            check(grant==0 || grant>0 && grant==permission.getAsLong(),"授权已变化");
+            stage(c,h,s,fields,perDay);
+            check(grant==0 || grant==permission.getAsLong(),"授权已变化");
+        });
+    }
+    private void stage(Conversation c,Header h,State s,AssistDecision fields,Map<Integer,String> perDay) {
+        WeekSurvey form=h.inline.apply(s,LocalDate.parse(h.monday),fields,perDay,clock);
+        replaceAnswers(c,form);
+        h.answers++;
+        h.question=form.next(!WeekPlanner.conflicts(s,form,LocalDate.now(clock)).isEmpty());
+        h.status=h.question==null?"核对":"答题";
+        if(fields!=null)append(c,"我","已知条件 · "+h.inline.known(),null);
+    }
+    View advanced(View v) {
+        return edit(v,(c,h)->{
+            check(h.inline!=null && h.run==null && h.current==null,"周条件已变化，请重新核对");
+            h.inline.advanced=true;
+        });
+    }
+
+    private static void replaceAnswers(Conversation c,WeekSurvey form) {
+        c.answers.clear();
+        for(Answer item:form.all()){
+            AnswerRow row=new AnswerRow();
+            row.id=c.thread.id+"-"+item.key;
+            row.payload=JSON.toJson(item);
+            row.sequence=item.key.ordinal();
+            c.answers.add(row);
+        }
     }
     View open(String dataset, String id) {
         Conversation c = store.read(dataset, id);
@@ -195,21 +252,16 @@ public final class WeekSessions {
             if (answer.key == WEEK) {
                 h.zone = clock.getZone().getId();
                 h.monday = answer.value;
+                h.inline = null;
             }
+            if(h.inline!=null)h.inline.advanced=true;
             if (answer.key == EXISTING) {
                 answer.items.clear();
                 for (int i : conflicts) answer.items.add(WeekPlanner.baseline(s, form.date(i).toString()));
             }
             h.answers++;
             h.current = null;
-            c.answers.clear();
-            for (Answer item : form.all()) {
-                AnswerRow row = new AnswerRow();
-                row.id = v.id + "-" + item.key;
-                row.payload = JSON.toJson(item);
-                row.sequence = item.key.ordinal();
-                c.answers.add(row);
-            }
+            replaceAnswers(c,form);
             append(c, "我", (modified ? "已修改 · " : "") + visible, null);
             h.question = form.next(!WeekPlanner.conflicts(s, form, today).isEmpty());
             h.status = h.question == null ? "核对" : "答题";

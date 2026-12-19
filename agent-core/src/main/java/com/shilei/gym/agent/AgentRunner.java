@@ -28,6 +28,8 @@ public final class AgentRunner<T> {
     public record Event(String taskId, int attempt, int sequence, String type, String text) {}
 
     public interface Model {
+        /** An application foreground lease, independent of data access and cancellation. */
+        default boolean foreground() { return true; }
         int estimate(Request request);
         Reply complete(Request request, Runnable guard, Consumer<String> delta);
         void cancel();
@@ -51,6 +53,9 @@ public final class AgentRunner<T> {
     }
     public interface Decoder<T> { T decode(String text); }
     public static final class TransientFailure extends RuntimeException {}
+    public static final class Background extends IllegalStateException {
+        public Background() { super("应用已离开前台，本次运行中断，请主动继续或重新发起"); }
+    }
     public static final class Invalid extends IllegalArgumentException {
         public Invalid() { super("回复格式或约束不符合要求，请手动编辑或重试"); }
     }
@@ -84,7 +89,7 @@ public final class AgentRunner<T> {
     private final Set<String> ids = new HashSet<>();
     private volatile boolean cancelled, finished;
     private volatile int streaming;
-    private boolean used;
+    private boolean used, interruptedInBackground;
 
     public AgentRunner(String taskId, String binding, Limits limits, Model model, Tools tools,
                        Clock clock, Store store, BooleanSupplier valid, Consumer<Event> listener,
@@ -135,6 +140,7 @@ public final class AgentRunner<T> {
         model.cancel();
     }
     public Checkpoint stats() { return state; }
+    boolean interruptedInBackground() { return interruptedInBackground; }
     private static <E> List<E> freeze(List<E> source) {
         return Collections.unmodifiableList(new ArrayList<>(source));
     }
@@ -145,6 +151,12 @@ public final class AgentRunner<T> {
         long now = clock.now();
         if (now >= state.deadline || now < state.startedAt)
             throw new IllegalStateException("本次请求已超时，请重新发起");
+    }
+    /** In-flight bytes may settle under the original guard. Every new action needs the same
+     * foreground lease, even if the user returned during a backoff or a tool read. */
+    private void boundary() {
+        guard();
+        if (!model.foreground()) throw new Background();
     }
     private void emit(String type, String text) {
         guard();
@@ -185,10 +197,12 @@ public final class AgentRunner<T> {
             used = true;
         }
         try {
+            boundary();
             if (resumed) emit("context.resumed", "已复核授权与数据版本，继续上次查询");
             while (state.requests < limits.requests) {
-                guard();
+                boundary();
                 Request request = prepare();
+                boundary();
                 state.requests++;
                 state.unknownUsage++;
                 save(); // Preserve spending even if the process dies before receiving any bytes.
@@ -197,18 +211,19 @@ public final class AgentRunner<T> {
                 Reply reply;
                 streaming = request.attempt;
                 try {
-                    guard();
+                    boundary();
                     reply = model.complete(request, this::guard, fragment -> {
                         if (!structured && !cancelled && !finished && streaming == request.attempt)
                             emit("answer.delta", fragment);
                     });
                 } catch (TransientFailure failure) {
-                    guard();
+                    boundary();
                     if (state.retried || state.requests >= limits.requests)
                         throw new IllegalStateException("网络或服务暂不可用，请稍后重试");
                     state.retried = true;
                     save();
                     emit("model.retry", "连接中断，稍后重试一次");
+                    boundary();
                     try { clock.pause(400); }
                     catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
@@ -220,11 +235,12 @@ public final class AgentRunner<T> {
                 }
                 guard();
                 usage(reply.usage);
+                boundary();
                 try {
                     if (reply.calls.isEmpty()) {
                         if (reply.content == null || reply.content.trim().isEmpty()) throw new Invalid();
                         T result = decoder.decode(reply.content);
-                        guard();
+                        boundary();
                         return result;
                     }
                     if (!request.tools) throw new IllegalStateException("已达到工具预算，无法继续查询");
@@ -232,6 +248,7 @@ public final class AgentRunner<T> {
                     round(freeze(reply.calls));
                     state.correctionPending = false;
                 } catch (Invalid invalid) {
+                    boundary();
                     if (state.corrected || state.requests >= limits.requests) throw invalid;
                     state.corrected = state.correctionPending = true;
                     save();
@@ -239,6 +256,10 @@ public final class AgentRunner<T> {
                 }
             }
             throw new IllegalStateException("请求次数已达上限");
+        } catch (Background background) {
+            guard();
+            interruptedInBackground = true;
+            throw background;
         } finally {
             finished = true;
             cache.clear();
@@ -247,7 +268,11 @@ public final class AgentRunner<T> {
                 state.summaries.clear();
                 prefix = Collections.emptyList();
             }
-            store.save(null);
+            // Legacy planning has a persisted host checkpoint. Structured assistance issues a
+            // one-use, in-memory continuation in AssistCoordinator after this callback.
+            if (!structured && interruptedInBackground && !cancelled && state.completedRounds > 0
+                    && state.requests < limits.requests && !state.summaries.isEmpty()) store.save(state);
+            else store.save(null);
         }
     }
     private void round(List<Call> calls) {
@@ -257,7 +282,7 @@ public final class AgentRunner<T> {
         List<String> queries = new ArrayList<>(calls.size());
         boolean newQuery = false;
         for (Call call : calls) {
-            guard();
+            boundary();
             if (call == null || call.id == null || !call.id.matches("[A-Za-z0-9_-]{1,128}"))
                 throw new Invalid();
             String key = structured ? AssistCoordinator.token(call.id) : call.id;
@@ -269,6 +294,7 @@ public final class AgentRunner<T> {
         }
         if (structured && !newQuery)
             throw new IllegalStateException("没有新的查询条件，已停止重复查询");
+        boundary();
         ids.addAll(batch);
         state.usedCallIds.addAll(batch);
         state.rounds++;
@@ -276,22 +302,48 @@ public final class AgentRunner<T> {
         save();
         List<String> results = new ArrayList<>(), summaries = new ArrayList<>();
         for (Call call : calls) {
-            emit("tool.started", "限定查询 · " + call.name);
+            boundary();
+            String label = toolLabel(call.name);
+            emit("tool.started", label);
             String key = queries.get(results.size());
             boolean reuse = cache.containsKey(key);
-            guard();
+            boundary();
             Evidence evidence = reuse ? cache.get(key) : tools.read(call);
             guard();
             cache.put(key, evidence);
             results.add(evidence.result);
             if (!structured || evidence.conclusion != null && evidence.conclusion.length() <= 80
                     && tools.recoveryTag(evidence.conclusion)) summaries.add(evidence.conclusion);
-            emit("tool.finished", evidence.description + (reuse ? "（复用）" : ""));
+            emit("tool.finished", label + " · " + displayEvidence(label,evidence.description)
+                    + (reuse ? "（复用）" : ""));
         }
         history.add(new Exchange(freeze(calls), freeze(results)));
         state.summaries.addAll(summaries);
         state.completedRounds++;
         save();
+    }
+    private static String toolLabel(String name) {
+        return switch (name) {
+            case "training_overview", "entry_history", "get_day_plan", "get_recent_training",
+                    "get_body_summary", "search_exercises", "validate_plan_draft" -> name;
+            default -> "限定查询";
+        };
+    }
+    private static String displayEvidence(String label, String description) {
+        if (description == null || description.length() > 80) return "已核对";
+        return switch (label) {
+            case "get_day_plan" -> description.matches("已读取目标日计划，动作数 [0-9]{1,3}") ? description : "已读取目标日计划";
+            case "get_recent_training" -> "已核对近期记录";
+            case "get_body_summary" -> "已查本次授权的最近体重";
+            case "search_exercises" -> description.matches("匹配 [0-5] 个动作") ? description : "已查询动作库";
+            case "validate_plan_draft" -> description.matches("本地校验通过，预计 [0-9]{1,10} 秒")
+                    ? description : "草案未通过校验";
+            case "training_overview" -> description.matches("近 28 天 · [0-9]{1,10} 场有效训练，[0-9]{1,10} 个工作组")
+                    ? description : "已汇总近 28 天训练";
+            case "entry_history" -> description.matches("近 28 天 · [0-4] 场可比训练")
+                    ? description : "已核对同口径动作实绩";
+            default -> "已核对";
+        };
     }
     private void usage(Usage u) {
         if (u == null) { emit("usage", "本次用量未知"); return; }

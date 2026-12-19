@@ -34,13 +34,15 @@ public final class CoachFollow {
         private final long version, venueRevision;
         private final int minutes;
         private final List<Edit> edits;
-        private final List<String> keep;
+        private final List<String> keep, explicitKeep;
+        private final Map<String,Long> dependencies;
         private final Plan original, next;
         private final String previousReview;
         private final boolean changed, observing;
 
         private Preview(State s, Plan before, Plan after, List<Edit> edits, List<String> keep,
-                        int minutes, boolean changed, Clock clock, String previousReview, String observingFrom) {
+                        int minutes, boolean changed, Clock clock, String previousReview, String observingFrom,
+                        List<String> explicitKeep) {
             this.observing = observingFrom != null;
             this.id = observing ? "observe-"+observingFrom : Models.id();
             this.dataset = s.dataset;
@@ -53,6 +55,8 @@ public final class CoachFollow {
             this.next = after;
             this.edits = List.copyOf(edits);
             this.keep = List.copyOf(keep);
+            this.explicitKeep = List.copyOf(explicitKeep);
+            this.dependencies = dependencies(s,before.day);
             this.minutes = minutes;
             if (observing) {
                 int estimate = time(s,before);
@@ -173,7 +177,89 @@ public final class CoachFollow {
             else for (int i=0; i<Math.min(2,next.entries.size()); i++) priority.add(next.entries.get(i).id);
         }
         boolean changed = !JSON.toJson(before).equals(JSON.toJson(next));
-        return new Preview(s,before,next,edits,priority,minutes,changed,clock,previousReview,null);
+        return new Preview(s,before,next,edits,priority,minutes,changed,clock,previousReview,null,keep);
+    }
+
+    /** Only the evidence revisions needed to invalidate a preview, never meal data or model state. */
+    private static Map<String,Long> dependencies(State s, String day) {
+        Map<String,Long> revisions = new HashMap<>();
+        for (Session w : s.sessions) revisions.put("session/"+w.id,w.revision);
+        for (Profile p : s.profiles) revisions.put("profile/"+p.id,p.revision);
+        for (Preference p : s.preferences) if (p.enabled && day.compareTo(p.fromDay)>=0
+                && (p.untilDay == null || day.compareTo(p.untilDay)<=0)) revisions.put("pref/"+p.id,p.revision);
+        for (Local l : s.local) if (WATCH.equals(l.kind) && day.equals(l.day))
+            revisions.put("watch/"+l.id,l.revision);
+        return revisions;
+    }
+
+    // Rows newly created by resize or automatic warmups get fresh IDs on every preview.
+    // Preserve all existing IDs and compare the actual values/order of generated rows.
+    private static String comparable(Preview p) {
+        Set<String> known = new HashSet<>();
+        for (Entry e : p.original.entries) for (SetRow row : e.sets) known.add(row.id);
+        Plan copy = p.plan();
+        for (Entry e : copy.entries) for (SetRow row : e.sets) if (!known.contains(row.id)) row.id = "";
+        return JSON.toJson(copy);
+    }
+
+    private static Plan currentForRebuild(State s, Preview p, Clock clock) {
+        check(!p.observing && p.dataset.equals(s.dataset) && p.today.equals(LocalDate.now(clock).toString())
+                && p.zone.equals(clock.getZone().getId()) && Objects.equals(p.venue,venue(s))
+                && p.venueRevision == venueRevision(s) && p.dependencies.equals(dependencies(s,p.day()))
+                && s.local(RECEIPT,p.id) == null, "日期、场地或训练依据已变化，请重新核对");
+        Plan current = writable(s,p.day(),clock);
+        check(current.id.equals(p.original.id), "目标计划已更换，请重新选择");
+        return current;
+    }
+
+    /** Explicitly identify a weights-only edit. Never carry a reference by position alone. */
+    public static String changedWeight(State s, Preview p, Clock clock) {
+        Plan latest = Training.copy(currentForRebuild(s,p,clock),Plan.class);
+        Plan old = Training.copy(p.original,Plan.class);
+        old.revision = latest.revision;
+        if ("manual".equals(latest.source)) old.source = latest.source;
+        StringJoiner updates = new StringJoiner("\n");
+        for (Entry before : old.entries) {
+            Entry after = State.require(latest.entries,before.id);
+            before.sets.removeIf(r -> r.automatic && r.warmup && !r.edited);
+            after.sets.removeIf(r -> r.automatic && r.warmup && !r.edited);
+            Set<String> loads = new LinkedHashSet<>();
+            int touched=0, work=0;
+            for (SetRow row : before.sets) {
+                SetRow current = State.require(after.sets,row.id);
+                if (!row.warmup) work++;
+                if (!row.warmup && !Objects.equals(row.grams,current.grams) && current.grams!=null) {
+                    row.grams = current.grams;
+                    // The plan page marks a directly edited work set, unlike batch fill.
+                    if (current.edited) row.edited=true;
+                    touched++;
+                    loads.add(java.math.BigDecimal.valueOf(current.grams,3).stripTrailingZeros().toPlainString()+" kg");
+                }
+            }
+            if (!loads.isEmpty()) updates.add(before.name+"已改为 "+String.join("、",loads)
+                    +(touched==work?"":"（"+touched+"/"+work+" 个工作组有变化）"));
+        }
+        check(JSON.toJson(old).equals(JSON.toJson(latest)), "动作或目标已变化，请重新选择");
+        return updates.toString();
+    }
+
+    /** Re-derive a candidate against the current snapshot. No prior write token is reused.
+     * A changed load is accepted only after an explicit local rerun on the new plan. */
+    public static Preview rebuild(State s, Preview p, boolean acceptWeight, Clock clock) {
+        Plan current = currentForRebuild(s,p,clock);
+        if (acceptWeight) check(!changedWeight(s,p,clock).isEmpty(),"重量已变化，请重新核对");
+        else check(JSON.toJson(p.original).equals(JSON.toJson(current)), "原计划已变化，请重新试排");
+        Preview result = preview(s,p.day(),p.minutes,p.edits,p.explicitKeep,clock,p.previousReview);
+        if (!acceptWeight) check(p.summary.equals(result.summary) && comparable(p).equals(comparable(result)),
+                "试排结果已变化，请重新核对");
+        else for (Entry e : current.entries) {
+            Entry old = State.require(p.original.entries,e.id);
+            Entry updated = State.require(result.next.entries,e.id);
+            for (SetRow r : e.sets) if (!r.warmup && !Objects.equals(r.grams,State.require(old.sets,r.id).grams))
+                check(updated.sets.stream().anyMatch(row -> r.id.equals(row.id) && Objects.equals(r.grams,row.grams)),
+                        "这次试排会移除手改重量的工作组，请重新选择组数或时长");
+        }
+        return result;
     }
 
     private static Plan source(State s, Preview p, Clock clock) {
@@ -193,7 +279,7 @@ public final class CoachFollow {
         validateEntries(s,original);
         if (from.observing) return from;
         return new Preview(s,original,Training.copy(original,Plan.class),List.of(),from.keep,
-                from.minutes,false,clock,from.previousReview,from.id);
+                from.minutes,false,clock,from.previousReview,from.id,from.explicitKeep);
     }
 
     private static int time(State s, Plan p) {
@@ -274,6 +360,18 @@ public final class CoachFollow {
         String outcome=!d.follow ? "没有新增跟进。" : watch==null ? "复查已结束。"
                 : JSON.fromJson(watch.payload,Watch.class).paused ? "已暂停复查。" : "本次训练后在本机复查一次。";
         return d.changes+"\n"+(d.changed ? "修改已应用。" : "原计划保持不变。")+outcome;
+    }
+
+    public static boolean undoAvailable(State s, Preview p, Clock clock) {
+        Local receipt=s.local(RECEIPT,p.id());
+        if (!p.changed || receipt==null || receipt.expiresAt<=clock.millis() || !p.dataset.equals(s.dataset)
+                || !p.zone.equals(clock.getZone().getId()) || p.day().compareTo(LocalDate.now(clock).toString())<0
+                || Planning.locked(s,p.day()) || s.startedDays.contains(p.day())) return false;
+        Plan plan=s.plan(p.day());
+        Decision decision=JSON.fromJson(receipt.payload,Decision.class);
+        return plan!=null && !decision.undone && plan.id.equals(decision.planId) && plan.revision==decision.revision
+                && Objects.equals(venue(s),p.venue) && venueRevision(s)==p.venueRevision
+                && s.local.stream().noneMatch(l -> WATCH.equals(l.kind) && p.day().equals(l.day) && !l.id.equals(p.id));
     }
 
     public static void undo(State s, Preview p, Clock clock) {

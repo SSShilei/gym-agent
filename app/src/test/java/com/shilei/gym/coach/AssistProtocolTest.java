@@ -60,6 +60,15 @@ public class AssistProtocolTest {
         state.plans.add(plan);
     }
 
+    @Test public void skillCeilingCoversEveryOfferedTool(){
+        assertTrue(turn("本轮提问",false).withinTools(Set.of()));
+        var query=turn("分析训练",true);
+        assertFalse(query.withinTools(Set.of()));
+        assertFalse(query.withinTools(Set.of(OVERVIEW)));
+        assertFalse(query.withinTools(Set.of(HISTORY)));
+        assertTrue(query.withinTools(Set.of(OVERVIEW,HISTORY)));
+    }
+
     private AssistProtocol turn(String question, boolean multi) {
         return new AssistProtocol(state, DAY, plan, null, choices, question, "", multi, NOW);
     }

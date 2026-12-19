@@ -7,12 +7,13 @@
     <item name="coach22_history" type="id" />
     <item name="coach22_more" type="id" />
     <color name="coach22_primary">#3163D8</color>
-    <color name="coach22_rose">#BE316D</color>
+    <string name="coach_review_link">%1$s · 上次调整复查 ›</string>
+    <string name="coach_process_closed">"%1$s  ›"</string>
+    <string name="coach_process_open">"%1$s  ▴"</string>
     <color name="coach22_mint">#DDF5F1</color>
     <color name="coach22_green">#007D73</color>
     <color name="coach22_lilac">#EDE8FF</color>
     <color name="coach22_violet">#704BCE</color>
     <color name="coach22_sky">#DFEBFF</color>
-    <color name="coach22_blush">#FFE7F0</color>
     <item name="coach22_close" type="id" />
 </resources>

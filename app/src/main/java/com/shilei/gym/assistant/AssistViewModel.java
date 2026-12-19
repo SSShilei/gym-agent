@@ -4,6 +4,7 @@ import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.lifecycle.*;
+import com.shilei.gym.CoachForeground;
 import com.shilei.gym.agent.*;
 import com.shilei.gym.coach.AssistProtocol;
 import com.shilei.gym.data.*;
@@ -32,6 +33,7 @@ public final class AssistViewModel extends AndroidViewModel {
     private volatile AgentRunner.Checkpoint checkpoint;
     private volatile Send current;
     private Send offered;
+    private long offerTicket;
     private volatile boolean pausing;
     private Result result;
     private AssistSession.Scope scope;
@@ -40,6 +42,7 @@ public final class AssistViewModel extends AndroidViewModel {
     String reviewToOpen;
     CoachFollow.Preview applied, awaitingReceipt;
     boolean busy, paused, multi;
+    final Trace trace=new Trace();
     private final Client client;
     private static final AgentRunner.Clock TIMER=new AgentRunner.Clock() {
         public long now(){return System.currentTimeMillis();}
@@ -58,13 +61,19 @@ public final class AssistViewModel extends AndroidViewModel {
         var next=AssistSession.Scope.of(s,vault.enabled()?vault.version():-1,Clock.systemDefaultZone());
         if (next.equals(scope)) return;
         String day=session!=null && session.scope.dataset().equals(s.dataset)?session.day:null;
-        var submitted=awaitingReceipt;
-        boolean sameScope=day!=null && scope.grant()==next.grant() && scope.today().equals(next.today())
-                && scope.zone().equals(next.zone());
+        var old=session;
+        boolean sameScope=day!=null && scope.grant()==next.grant();
+        boolean inFlight=busy || paused;
+        String unfinished=sameScope && current!=null ? current.question() : "";
+        boolean acknowledged=awaitingReceipt!=null && sameScope && !CoachFollow.receipt(s,awaitingReceipt.id()).isBlank();
+        var submitted=acknowledged?awaitingReceipt:applied;
         clear();
         scope=next;
-        // Invalidate proposals and focus, but never silently switch to a different training day.
-        if(day!=null)session=new AssistSession(next,day);
+        if(day!=null)session=old.refresh(s,next,Clock.systemDefaultZone(),acknowledged);
+        if(sameScope && inFlight){
+            retryText=unfinished;
+            status="训练资料已更新，旧运行已停止。可重新核对后发送。";
+        }
         // Room is authoritative even when the submitting Fragment was rotated before delivery.
         if(sameScope && submitted!=null && submitted.day().equals(day)){
             receipt=CoachFollow.receipt(s,submitted.id());
@@ -88,6 +97,7 @@ public final class AssistViewModel extends AndroidViewModel {
         applied=null;
         receipt="";
         status=usage=progress=retryText="";
+        trace.clear();
         multi=false;
     }
     void cancel() {
@@ -111,6 +121,8 @@ public final class AssistViewModel extends AndroidViewModel {
             usage=usageLabel(metrics);
         }
         cancel();
+        trace.ended("已取消");
+        progress=trace.details();
         status="已停止，未应用任何修改。可以编辑后重新发送。";
         notifyUi();
     }
@@ -132,12 +144,32 @@ public final class AssistViewModel extends AndroidViewModel {
         }
     }
     void notifyUi(){ changed.setValue(changed.getValue()+1); }
-    Result take() { var next=result; result=null; return next; }
+    boolean hasResult(){ return result!=null; }
+    Result take(boolean daily,boolean weekly) {
+        if(result==null || (result.send.weekKey==null ? !daily : !weekly))return null;
+        var next=result;
+        result=null;
+        return next;
+    }
     Send suspended() {return paused?current:null;}
+    private boolean expired(){
+        var cp=checkpoint;
+        long now=TIMER.now();
+        return cp==null || now<cp.startedAt || now>=cp.deadline;
+    }
     String offer(Send request) {
         if(busy || request==null || !active(request) || paused && request!=current)
             throw new IllegalStateException("任务已变化，请重新核对");
+        if(paused && expired()){
+            stop();
+            throw new IllegalStateException("暂停任务已失效，请核对输入后重新发送");
+        }
         offered=request;
+        offerTicket=CoachForeground.ticket();
+        if(!CoachForeground.current(offerTicket)){
+            offered=null;
+            throw new IllegalStateException("请回到前台重新核对发送范围");
+        }
         if(!paused)return "";
         var limits=AgentRunner.Limits.DEFAULT;
         var cp=checkpoint;
@@ -149,6 +181,9 @@ public final class AssistViewModel extends AndroidViewModel {
             offered=null;
             if(!paused)multi=false;
         }
+    }
+    boolean canConfirm(Send request){
+        return request!=null && request==offered && active(request) && CoachForeground.current(offerTicket);
     }
     boolean active(Send t) {
         return session==t.session && session.revision==t.revision && matches(t);
@@ -162,25 +197,34 @@ public final class AssistViewModel extends AndroidViewModel {
         if (busy || t==null || t!=offered || !active(t) || !t.session.scope.equals(scope) ||
                 !scope.dataset().equals(state.dataset) || scope.version()!=state.version)
             throw new IllegalStateException("数据或授权已变化，请重新核对");
+        long foreground=offerTicket;
+        if(!CoachForeground.current(foreground)){
+            dismiss(t);
+            throw new IllegalStateException("发送授权已过期，请重新核对。");
+        }
         boolean resume=paused && current==t;
-        if(paused && (!resume || checkpoint==null || checkpoint.deadline<=TIMER.now())){
+        if(paused && (!resume || expired())){
             stop();
             throw new IllegalStateException("暂停任务已失效，请核对输入后重新发送");
         }
         if (!WeekSessions.BUSY.compareAndSet(false,true)) throw new IllegalStateException("上一项任务正在结束，请稍后再试");
         offered=null;
         int token=++ticket;
-        if (!resume) checkpoint=null;
+        if (!resume) {
+            checkpoint=null;
+            trace.begin(t.id);
+        }
         current=t;
         busy=true;
         paused=pausing=false;
         result=null;
-        retryText=progress=usage="";
+        retryText=usage="";
+        progress=trace.details();
         status=resume?"正在核对原任务的剩余预算…":"正在核对发送范围…";
         notifyUi();
-        io.execute(()->run(state,t,token,resume));
+        io.execute(()->run(state,t,token,resume,foreground));
     }
-    private void run(State s,Send t,int token,boolean resume) {
+    private void run(State s,Send t,int token,boolean resume,long foreground) {
         long start=System.currentTimeMillis();
         RunMetrics metrics=new RunMetrics(t.multi?RunMetrics.Operation.REACT:RunMetrics.Operation.PLAN);
         metrics.resumed=resume;
@@ -193,7 +237,8 @@ public final class AssistViewModel extends AndroidViewModel {
                     && repository.current(s);
             if(!valid.getAsBoolean())throw new IllegalStateException();
             String binding=t.session.scope+"|"+t.session.day+"|"+t.revision+"|"+t.multi+"|"+t.weekKey;
-            run=new AssistCoordinator(t.id,binding,t.multi,client.create(t.protocol,t.model),t.protocol,TIMER,
+            var clientForTurn=CoachForeground.bind(client.create(t.protocol,t.model),foreground);
+            run=new AssistCoordinator(t.id,binding,t.multi,clientForTurn,t.protocol,TIMER,
                     cp->{ if(token==ticket)checkpoint=cp; },valid,
                     event->event(token,event),resume?checkpoint:null);
             runner=run;
@@ -208,7 +253,8 @@ public final class AssistViewModel extends AndroidViewModel {
             else if(run!=null && run.stats().deadline<=System.currentTimeMillis()){
                 metrics.outcome=RunMetrics.Outcome.TIMEOUT;
                 failed="已到原任务时限。保留输入，请主动重新发起。";
-            }
+            } else if(!CoachForeground.current(foreground))
+                failed="任务因退到后台或锁屏而中断，未自动续发。可重新核对后发送。";
         } finally {
             WeekSessions.BUSY.set(false);
             if(run!=null) metrics.collect(run.stats());
@@ -228,6 +274,8 @@ public final class AssistViewModel extends AndroidViewModel {
                     status="来源或授权已变化，已丢弃旧结果";
                 } else {
                     usage=usageLabel(metrics);
+                    trace.ended(hold?"已暂停":answer==null?"未完成":"");
+                    progress=trace.details();
                     paused=hold;
                     if(hold)status="已暂停。继续时沿用原授权、截止时间和剩余额度。";
                     else {
@@ -247,19 +295,81 @@ public final class AssistViewModel extends AndroidViewModel {
         }
     }
     private void event(int token,AgentRunner.Event e) {
-        String step=switch(e.type()){
-            case "model.started" -> "正在分析你的要求";
-            case "tool.started" -> "正在读取已授权的训练依据";
-            case "tool.finished" -> "已核对一项训练依据";
-            case "context.compaction.finished" -> "已在本机整理上下文";
-            default -> null;
-        };
-        if(step!=null)main.post(()->{
+        main.post(()->{
             if(token!=ticket || !busy)return;
+            String step=trace.accept(e);
+            if(step==null)return;
             status=step+"…";
-            progress+=(progress.isEmpty()?"":"\n")+step;
+            progress=trace.details();
             notifyUi();
         });
+    }
+
+    /** Public business events only. Never render arbitrary event text or model deltas. */
+    static final class Trace {
+        private final List<String> steps=new ArrayList<>();
+        private String run, pending;
+        private int attempt, sequence, completed;
+        boolean expanded;
+        void clear(){ begin(null); }
+        void begin(String id) {
+            steps.clear();
+            run=id;
+            pending=null;
+            attempt=sequence=completed=0;
+            expanded=false;
+        }
+        String details(){ return String.join("\n",steps); }
+        String title(){
+            return completed==0 ? "查看操作记录与用量" : "已核对 "+completed+" 项依据 · 执行记录与用量";
+        }
+        private static String label(String name) {
+            return switch(name) {
+                case "training_overview" -> "训练概况";
+                case "entry_history" -> "动作实绩";
+                default -> null;
+            };
+        }
+        void ended(String outcome) {
+            if(pending!=null) {
+                steps.set(steps.size()-1,"本机 · "+label(pending)+" · "+(outcome.isEmpty()?"未核实":outcome));
+                pending=null;
+            }
+        }
+        String accept(AgentRunner.Event event) {
+            if(run==null || !run.equals(event.taskId()) || event.attempt()<attempt || event.sequence()<=sequence)
+                return null;
+            attempt=event.attempt();
+            sequence=event.sequence();
+            String line;
+            switch(event.type()){
+                case "model.started" -> line="云端 · 第 "+attempt+" 次请求";
+                case "model.retry" -> line="云端 · 连接中断，等待重试";
+                case "model.correct" -> line="本机 · 未采用无效回复，等待修正";
+                case "context.compaction.finished" -> line="本机 · 已整理上下文";
+                case "context.resumed" -> line="本机 · 已核对原任务与剩余额度";
+                case "tool.started" -> {
+                    if(event.text()==null || label(event.text())==null)return null;
+                    pending=event.text();
+                    line="本机 · 正在查询"+label(pending);
+                }
+                case "tool.finished" -> {
+                    if(pending==null || event.text()==null || !event.text().startsWith(pending+" · "))return null;
+                    String safe=event.text().substring(pending.length()+3);
+                    String pattern=pending.equals("training_overview") ? "[0-9]{1,10} 场有效训练，[0-9]{1,10} 个工作组" :
+                            "[0-4] 场可比训练";
+                    if(!safe.matches("近 28 天 · "+pattern+"(（复用）)?"))return null;
+                    line="本机 · "+label(pending)+" · "+safe+(safe.startsWith("近 28 天 · 0 场")?"（无样本）":"");
+                    steps.set(steps.size()-1,line+"\n"+pending);
+                    pending=null;
+                    completed++;
+                    return line;
+                }
+                default -> { return null; }
+            }
+            steps.add(line);
+            return line;
+        }
     }
     @Override protected void onCleared(){
         scope=null;

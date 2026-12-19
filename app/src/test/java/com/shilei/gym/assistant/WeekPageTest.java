@@ -64,6 +64,59 @@ public class WeekPageTest {
         fail(description);
     }
 
+    @Test public void inlineSkillAccumulatesConditionsAndKeepsUnconfirmedDaysOnRotation() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()){
+            var activity=controller.get();
+            root=activity.getWindow().getDecorView();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            await(()->gym.state().getValue()!=null,"loaded");
+            var host=(NavHostFragment)activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            var monday=java.time.LocalDate.now().with(java.time.DayOfWeek.MONDAY).plusWeeks(1);
+            com.shilei.gym.Hub.coach(host.getChildFragmentManager().getPrimaryNavigationFragment(),
+                    "inlineWeek",monday.toString(),null);
+            await(()->find(root,"下周想练几天")!=null,"inline question");
+            assertNull(find(root,"选择答案"));
+            var input=(android.widget.EditText)root.findViewById(R.id.coach22_input);
+            input.setText("3 天，主要想增肌");
+            input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+            await(()->find(root,"每次不一样")!=null,"duration");
+            View stale=find(root,"30 分钟");
+            View picked=find(root,"45 分钟");
+            picked.performClick();
+            picked.performClick();
+            await(()->find(root,"下周哪几天方便")!=null,"available days");
+            stale.performClick();
+            assertFalse(find(root,"还需选择 3 天").isEnabled());
+            click("一");
+            click("三");
+            click("五");
+            assertTrue(find(root,"确认这 3 天").isEnabled());
+            var store=new WeekSessions(db,java.time.Clock.systemDefaultZone(),()->-1);
+            String dataset=gym.state().getValue().dataset;
+            String id=store.list(dataset).get(0).id();
+            assertNull(store.open(dataset,id).survey().get(com.shilei.gym.agent.WeekSurvey.Key.AVAILABILITY));
+            input.setText("周五可能想换时间");
+            for(int tab:new int[]{R.id.week,R.id.history}){
+                root.findViewById(tab).performClick();
+                await(()->root.findViewById(R.id.coach22_input)==null,"leave coach");
+                root.findViewById(R.id.coach).performClick();
+                await(()->find(root,"确认这 3 天")!=null,"restored choices after tab");
+                assertEquals("周五可能想换时间",((TextView)root.findViewById(R.id.coach22_input)).getText().toString());
+            }
+            controller.recreate();
+            root=controller.get().getWindow().getDecorView();
+            await(()->find(root,"确认这 3 天")!=null,"restored pending selection");
+            assertEquals("周五可能想换时间",((TextView)root.findViewById(R.id.coach22_input)).getText().toString());
+            click("确认这 3 天");
+            await(()->find(root,"核对条件与排课方式")!=null,"ready, not submitted");
+            var view=store.open(dataset,id);
+            assertEquals("45",view.survey().value(com.shilei.gym.agent.WeekSurvey.Key.DURATION));
+            assertEquals(java.util.Set.of(0,2,4),view.survey().get(com.shilei.gym.agent.WeekSurvey.Key.AVAILABILITY).days);
+            assertNull(view.draft());
+            assertTrue(new GymRepository(db).read().plans.isEmpty());
+        }
+    }
+
     @Test public void keyboardCannotCancelGenerationOrDropTheNextQuestion() throws Exception {
         try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             var activity=controller.get();
