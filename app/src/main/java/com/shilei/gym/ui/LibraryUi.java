@@ -14,14 +14,23 @@ import java.util.stream.Collectors;
 
 final class LibraryUi {
     private LibraryUi() {}
-    private static final String[] REGIONS={"胸部","背部","肩部","腿部","臀部","手臂","核心",""};
+    private static final String[] REGIONS={"","胸部","背部","肩部","腿部","臀部","手臂","核心"};
     static void render(WeekFragment page,WeekFragment.Planner filter) {
         List<Exercise> results=Equipment.search(page.data,filter.search,filter.muscle,filter.equipment,filter.favorites,filter.recent);
         page.card(box -> {
+            box.setPadding(page.dp(12),page.dp(8),page.dp(12),page.dp(6));
+            String gear=filter.equipment.isEmpty()?"全部器械":filter.equipment;
+            String query=filter.search.isEmpty()?"搜索动作":filter.search;
+            var search=PlanSheet.chip(page,box,query+"  ·  "+gear,R.color.fog,R.drawable.v22_chevron,
+                    () -> search(page,filter));
+            search.setIconGravity(com.google.android.material.button.MaterialButton.ICON_GRAVITY_END);
+            search.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            search.setPadding(page.dp(12),0,page.dp(10),0);
+            search.setTextSize(14);
             var tabs=page.line(box);
-            page.button(tabs,"收藏",filter.favorites,() -> { filter.favorites=!filter.favorites; page.top(); });
-            page.button(tabs,"最近",filter.recent,() -> { filter.recent=!filter.recent; page.top(); });
-            page.button(tabs,"肌群图",filter.map,() -> { filter.map=!filter.map; page.top(); });
+            filter(page,tabs,"收藏",filter.favorites,() -> filter.favorites=!filter.favorites);
+            filter(page,tabs,"最近",filter.recent,() -> filter.recent=!filter.recent);
+            filter(page,tabs,"肌群图",filter.map,() -> filter.map=!filter.map);
             if (filter.map) {
                 page.label(box,"正面与背面 · 点选目标肌群",14,false);
                 box.addView(new Regions(page.requireContext(),filter.muscle,m -> { filter.muscle=m; page.top(); }),-1,page.dp(220));
@@ -30,63 +39,105 @@ final class LibraryUi {
                 var line=page.line(box);
                 for(int j=0;j<4;j++) {
                     String region=REGIONS[4*i+j];
-                    var b=page.button(line,region.isEmpty()?"全部":region,region.equals(filter.muscle),
-                            () -> { filter.muscle=region; page.top(); });
-                    b.setPadding(0,0,0,0);
+                    filter(page,line,region.isEmpty()?"全部":region,region.equals(filter.muscle),() -> filter.muscle=region);
                 }
             }
-            page.button(box,"搜索与器械  ·  "+(filter.equipment.isEmpty()?"全部器械":filter.equipment)+"  "+filter.search,
-                    false,() -> {
-                Editor ui=new Editor(page,"筛选动作");
-                var name=ui.field("名称或别名",filter.search,InputType.TYPE_CLASS_TEXT);
-                var equipment=new ArrayList<String>();
-                equipment.add("全部器械");
-                for (Gear gear:Training.profile(page.data).gear) if(gear.enabled) equipment.add(gear.name);
-                var selector=ui.choice(ui.box,equipment);
-                selector.setSelection(Math.max(0,equipment.indexOf(filter.equipment)));
-                ui.save("应用筛选",() -> {
-                    filter.search=Editor.value(name);
-                    filter.equipment=selector.getSelectedItemPosition()==0?"":selector.getSelectedItem().toString();
+            var status=page.line(box);
+            page.label(status,results.isEmpty()?"暂无匹配动作":"共 "+results.size()+" 个动作",13,false);
+            if (filter.favorites || filter.recent || !filter.search.isEmpty() || !filter.equipment.isEmpty() || !filter.muscle.isEmpty())
+                PlanSheet.chip(page,status,"重置筛选",0,0,() -> {
+                    filter.favorites=filter.recent=false;
+                    filter.search=filter.muscle=filter.equipment="";
                     page.top();
-                });
-            });
-            page.label(box,results.isEmpty()?"无匹配动作，请检查筛选或器械设置。":"可用 "+results.size()+" 项",14,false);
+                }).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         });
         for(Exercise exercise:results) page.card(box -> {
-            box.setPadding(page.dp(12),page.dp(8),page.dp(10),page.dp(8));
-            var row=page.line(box);
-            var name=page.label(row,exercise.name+"\n"+exercise.muscle+" · "+exercise.equipment,15,true);
-            name.setMinHeight(page.dp(54));
-            name.setOnClickListener(v -> details(page,exercise));
+            var row=ExerciseRow.card(page,box);
+            var name=ExerciseRow.label(page,row,exercise.id,exercise.name,exercise.muscle+" · "+exercise.equipment);
+            ExerciseRow.click(page,row,name,false,() -> details(page,exercise));
             boolean fav=page.data.favorites.stream().anyMatch(f -> exercise.id.equals(f.exerciseId));
-            page.button(row,fav?"已收藏":"收藏",fav,() -> page.gym.write(page.data,s -> Equipment.favorite(s,exercise.id)))
-                    .setLayoutParams(new LinearLayout.LayoutParams(page.dp(84),-2));
+            var toggle=PlanSheet.chip(page,row,fav?"已收藏":"收藏",fav?R.color.pink_panel:R.color.v22_chip,0,
+                    () -> page.gym.write(page.data,s -> Equipment.favorite(s,exercise.id)));
+            if (fav) toggle.setTextColor(page.requireContext().getColor(R.color.pink_text));
+            toggle.setContentDescription((fav?"取消收藏":"收藏")+exercise.name);
+            toggle.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         });
     }
+
+    private static void filter(WeekFragment page,LinearLayout row,String text,boolean selected,Runnable change) {
+        var chip=PlanSheet.chip(page,row,text,selected?R.color.v22_chip:0,0,() -> {
+            change.run();
+            page.top();
+        });
+        chip.setSelected(selected);
+        chip.setTextColor(page.requireContext().getColor(selected?R.color.v22_active:R.color.muted));
+    }
+
+    private static void search(WeekFragment page,WeekFragment.Planner filter) {
+        Editor ui=new Editor(page,new PlanSheet(page,"筛选动作"));
+        var name=ui.field("名称或别名",filter.search,InputType.TYPE_CLASS_TEXT);
+        var equipment=new ArrayList<String>();
+        equipment.add("全部器械");
+        for (Gear gear:Training.profile(page.data).gear) if(gear.enabled) equipment.add(gear.name);
+        var selector=ui.choice(ui.box,equipment);
+        selector.setSelection(Math.max(0,equipment.indexOf(filter.equipment)));
+        ui.save("应用筛选",() -> {
+            filter.search=Editor.value(name);
+            filter.equipment=selector.getSelectedItemPosition()==0?"":selector.getSelectedItem().toString();
+            page.top();
+        });
+    }
+
     private static void details(WeekFragment page,Exercise x) {
-        Editor ui=new Editor(page,x.name);
-        page.demonstration(ui.box,x.id,true);
-        page.label(ui.box,x.muscle+" · "+x.equipment+" · "+TrainingPage.load(x.load),15,true);
-        page.label(ui.box,x.instructions,16,false);
-        page.button(ui.box,"查看动作趋势",false,() -> {
+        PlanSheet ui=new PlanSheet(page,x.name);
+        var tags=page.line(ui.box);
+        for (String attribute:new String[]{x.muscle,x.equipment,TrainingPage.load(x.load),x.timed?"计时":"计次"}) {
+            var tag=page.label(tags,attribute,13,true);
+            tag.setGravity(Gravity.CENTER);
+            tag.setBackground(ViewStyles.round(page.requireContext(),12,page.requireContext().getColor(R.color.v22_chip)));
+            tag.setTextColor(page.requireContext().getColor(R.color.pine));
+            ((LinearLayout.LayoutParams)tag.getLayoutParams()).setMarginEnd(page.dp(5));
+        }
+        tags.setPadding(0,0,0,page.dp(12));
+        page.demonstration(ui.box,x.id,false);
+        var heading=page.line(ui.box);
+        page.label(heading,"动作要点",16,true);
+        PlanSheet.chip(page,heading,"管理示范",0,0,() -> {
+            var media=new PlanSheet(page,"本地示范 · "+x.name);
+            page.demonstration(media.box,x.id,true);
+            media.show();
+        }).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        var instructions=page.label(ui.box,x.instructions,15,false);
+        instructions.setLineSpacing(page.dp(4),1);
+        var history=page.line(ui.box);
+        page.label(history,"最近工作组",16,true);
+        PlanSheet.chip(page,history,"查看动作趋势",0,R.drawable.v22_chart,() -> {
             ui.sheet.dismiss();
             page.go(R.id.history,page.day,"exercise/"+x.id);
-        });
-        page.label(ui.box,"最近工作组",17,true);
+        }).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         int seen=0;
         for(Session session:Training.history(page.data)) {
             String list=session.entries.stream().filter(e -> e.exerciseId.equals(x.id) && e.load==x.load && e.timed==x.timed)
                     .flatMap(e -> e.sets.stream().filter(r -> !r.warmup && r.status==Status.DONE)
                             .map(r -> TrainingPage.amount(e,r.actualGrams,r.actualCount))).collect(Collectors.joining(" · "));
             if(list.isEmpty()) continue;
-            page.button(ui.box,session.day+"  "+list,false,() -> { ui.sheet.dismiss(); page.go(R.id.workout,session.day,session.id); });
+            PlanSheet.chip(page,ui.box,session.day+"  "+list,R.color.v22_prompt,0,() -> { ui.sheet.dismiss(); page.go(R.id.workout,session.day,session.id); });
             if (++seen==4) break;
         }
         if (seen==0) page.label(ui.box,"暂无同口径实绩",15,false);
         Entry origin=Training.entry(page.data,x.id,1,null,1,0);
         String options=Equipment.alternatives(page.data,origin,Collections.emptySet()).stream()
                 .filter(e -> e.muscle.equals(x.muscle)).limit(3).map(e -> e.name).collect(Collectors.joining("、"));
-        if (!options.isEmpty()) page.label(ui.box,"可替代  ·  "+options,15,false);
+        if (!options.isEmpty()) {
+            page.label(ui.box,"同部位替代动作",16,true).setPadding(0,page.dp(16),0,page.dp(6));
+            page.label(ui.box,options,14,false);
+        }
+        if (java.time.LocalDate.parse(page.day).isBefore(java.time.LocalDate.now()))
+            page.label(ui.footer,"过去的日期只读，请返回更换日期",14,false);
+        else PlanSheet.primary(page,ui.footer,"设置目标 · 加入 "+page.day,() -> {
+            page.configure(x);
+            ui.sheet.dismiss();
+        });
         ui.show();
     }
 

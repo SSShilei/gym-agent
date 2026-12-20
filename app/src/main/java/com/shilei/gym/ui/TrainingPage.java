@@ -22,7 +22,6 @@ import com.shilei.gym.databinding.FragmentTrainingPageBinding;
 import com.shilei.gym.databinding.TrainingCardBinding;
 import com.shilei.gym.training.*;
 import com.shilei.gym.body.Body;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Consumer;
@@ -138,7 +137,7 @@ public abstract class TrainingPage extends Fragment {
             Map<String, Runnable> choices = new LinkedHashMap<>();
             choices.put("仅练今天，保留原队列", () -> prepare(seen, plan, null, false));
             choices.put("完成后从所练槽位的下一项继续", () -> prepare(seen, plan, null, true));
-            menu("提前训练，是否重排轮换？", choices);
+            optionsSheet("提前训练，是否重排轮换？", choices);
         } else prepare(seen, plan, split, false);
     }
 
@@ -164,16 +163,7 @@ public abstract class TrainingPage extends Fragment {
         Measurement last=values.stream().filter(m -> m.day.compareTo(today)<=0).findFirst().orElse(null);
         MassUnit body = Units.body();
         label(editor.box,last==null ? "仅保存在本机" : last.day+"  ·  上次 "+body.label(last.value)+"，仅供参考",15,false);
-        EditText value=editor.weight("体重",null,body);
-        var controls=line(editor.box);
-        for (int delta : new int[]{-1,1}) button(controls,delta<0 ? "− 0.1":"＋ 0.1",false,() -> {
-            var unit=Units.unit(value);
-            BigDecimal current=Editor.value(value).isEmpty() ? null : unit.decimal(Editor.value(value));
-            if (current==null && last!=null) current=unit.number(last.value);
-            if (current==null) { toast("请先填写体重"); return; }
-            var next=current.add(BigDecimal.valueOf(delta,1));
-            if (next.signum()>0) value.setText(next.stripTrailingZeros().toPlainString());
-        });
+        EditText value=editor.bodyWeight(body,last==null?null:last.value);
         button(editor.box,"跳过，直接开练",false,() -> { editor.sheet.dismiss(); launch.accept(null); });
         button(editor.box,"更换训练",false,() -> {
             editor.sheet.dismiss();
@@ -273,11 +263,6 @@ public abstract class TrainingPage extends Fragment {
     }
     protected final void optionsSheet(String title,Map<String,Runnable> choices) {
         PlanSheet.options(this,title,choices);
-    }
-    protected void menu(String title, Map<String,Runnable> choices) {
-        String[] names = choices.keySet().toArray(new String[0]);
-        track(new MaterialAlertDialogBuilder(requireContext()).setTitle(title)
-                .setItems(names, (d,i) -> perform(choices.get(names[i]))).create()).show();
     }
 
     public static String load(Load type) {

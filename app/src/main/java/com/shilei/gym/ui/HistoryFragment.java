@@ -273,7 +273,7 @@ public final class HistoryFragment extends TrainingPage {
         if (chosen == null && model.selected != null) {
             card(box -> {
                 label(box,"所选动作在本期没有可比组。",16,false);
-                button(box,"选择其他动作",false,() -> menu("选择动作",options));
+                button(box,"选择其他动作",false,() -> optionsSheet("选择动作",options));
             });
             return;
         }
@@ -284,7 +284,7 @@ public final class HistoryFragment extends TrainingPage {
         boolean strength = canEstimate && model.strength;
         card(box -> {
             Sample last = values.get(values.size()-1);
-            button(box,last.name + " · " + load(key.load()) + "  ▾",false,() -> menu("选择动作",options));
+            button(box,last.name + " · " + load(key.load()) + "  ▾",false,() -> optionsSheet("选择动作",options));
             if (canEstimate) {
                 var tabs = line(box);
                 button(tabs,"容量",!strength,() -> trend(key,false));

@@ -83,8 +83,9 @@ final class ProgressionUi {
         Spinner rule = edit.choice(edit.box, Arrays.asList("沿用原计划", "线性进阶", "双重进阶"));
         rule.setSelection(Math.max(0, RULES.indexOf(target.progression)));
         String unit = target.timed ? "秒" : "次";
-        EditText min = edit.count("双重进阶下限 · " + unit, first.minCount == null ? first.count : first.minCount);
-        EditText max = edit.count("双重进阶上限 · " + unit, first.maxCount == null ? first.count + 2 : first.maxCount);
+        int limit = target.timed ? 86400 : 10000;
+        EditText min = edit.count("双重进阶下限 · " + unit, first.minCount == null ? first.count : first.minCount,1,limit);
+        EditText max = edit.count("双重进阶上限 · " + unit, first.maxCount == null ? Math.min(limit,first.count + 2) : first.maxCount,1,limit);
         List<String> levels = new ArrayList<>();
         levels.add("不限制用力程度");
         for (int i = 0; i <= 5; i++) levels.add("最低 RIR " + i);
@@ -100,7 +101,6 @@ final class ProgressionUi {
             target.targetHalf = index == 0 ? null : (index == 7 ? 11 : index < 7 ? 2 * (index - 1) : index - 6);
             for (SetRow row : target.sets) if (!row.warmup) {
                 if ("double".equals(target.progression)) {
-                    int limit = target.timed ? 86400 : 10000;
                     row.minCount = Editor.number(min, 1, limit);
                     row.maxCount = Editor.number(max, row.minCount, limit);
                     row.count = Math.min(row.maxCount, Math.max(row.count, row.minCount));
@@ -135,17 +135,18 @@ final class ProgressionUi {
                     });
                 }
                 if (options.isEmpty()) page.toast("还没有相同口径的工作组");
-                else page.menu("选择进阶依据", options);
+                else page.optionsSheet("选择进阶依据", options);
             });
         if (Training.exercises(new State()).stream().anyMatch(x -> x.id.equals(target.exerciseId)))
             page.button(editor.box, "请教练解释进阶依据", false, () ->
                     com.shilei.gym.assistant.Insights.progression(page, seen, suggestion));
         List<Runnable> changes = new ArrayList<>();
+        var equipment=PlanFillUi.localDraft(page,target);
         int i = 0;
         for (SetRow row : suggestion.entry().sets) if (!row.warmup) {
             page.label(editor.box, "工作组 " + (++i), 15, true);
-            EditText weight = target.load == Load.BODY ? null : editor.weight("计划负荷 · " + TrainingPage.load(target.load), row.grams);
-            EditText count = editor.count(target.timed ? "秒数" : "次数", row.count);
+            EditText weight = target.load == Load.BODY ? null : PlanFillUi.weight(page,editor.box,target,row.grams,equipment);
+            EditText count = editor.count(target.timed ? "秒数" : "次数",row.count,1,target.timed?86400:10000);
             changes.add(() -> {
                 row.grams = Editor.grams(weight);
                 row.count = Editor.number(count, 1, target.timed ? 86400 : 10000);

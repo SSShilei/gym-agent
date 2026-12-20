@@ -788,8 +788,10 @@ public class CoachDeviceTest {
             view("1 个动作 · 3 个工作组",false,false);
             view("俯卧撑",false,false);
             capture("coach-import-plan");
-            scenario.onActivity(a->assertTrue(a.findViewById(R.id.plan22_more).performClick()));
-            planOption("下次目标");
+            scenario.onActivity(a->{
+                var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+                com.shilei.gym.ui.LocalPanels.suggestions(host.getChildFragmentManager().getPrimaryNavigationFragment(),monday);
+            });
             local("1 · 俯卧撑",true);
             local("应用已选 1 项",false);
             capture("coach-future-selection");
@@ -800,8 +802,10 @@ public class CoachDeviceTest {
             assertEquals(8,(int)saved.plan(LocalDate.parse(monday).plusDays(2).toString()).entries.get(0).sets.get(0).count);
             local("×",true);
             waitUntil("关闭决定",a->decision(a)==null);
-            scenario.onActivity(a->assertTrue(a.findViewById(R.id.plan22_more).performClick()));
-            planOption("下次目标");
+            scenario.onActivity(a->{
+                var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+                com.shilei.gym.ui.LocalPanels.suggestions(host.getChildFragmentManager().getPrimaryNavigationFragment(),monday);
+            });
             local(monday+" · 查看当时决定",true);
             local("1 · 俯卧撑 · 已采纳",false);
             capture("coach-future-decision");

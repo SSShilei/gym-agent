@@ -517,6 +517,34 @@ public class DeviceUiTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void templateCardOpensCountersAndSavesOnlyTheCopy() throws Exception {
+        dashboard(90);
+        String day=LocalDate.now().toString();
+        tab(R.id.week);
+        click("模板");
+        click("编辑副本");
+        await("simplified template",a -> {
+            View panel=screenshotWindow(a).getDecorView();
+            var exercise=locate(panel,"杠铃卧推");
+            if (exercise==null || !exercise.isLaidOut() || locate(panel,"保存模板")==null) return false;
+            assertNull(locate(panel,"组合"));
+            assertNull(locate(panel,"增组"));
+            return exercise.performClick();
+        });
+        sheet("＋");
+        sheet("120 秒");
+        sheet("更新模板动作");
+        sheet("保存模板");
+        await("saved template copy",a -> !state(a).templates.isEmpty());
+        var saved=new GymRepository(isolated).read();
+        var rows=saved.templates.get(0).entries.get(0).sets;
+        assertEquals(4,rows.size());
+        assertTrue(rows.stream().allMatch(r -> r.restSeconds==120));
+        assertEquals(3,saved.plan(day).entries.get(0).sets.size());
+        assertEquals(90,saved.plan(day).entries.get(0).sets.get(0).restSeconds);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test public void editPlanViewEvidenceAndApplyTwoOfThree() throws Exception {
         dashboard(90);
         tab(R.id.week);
@@ -531,7 +559,36 @@ public class DeviceUiTest {
         await("fill saved",a->state(a).plan(today).entries.get(0).sets.get(0).restSeconds==120);
         capture("filled");
         scenario.onActivity(a -> assertTrue(a.findViewById(R.id.plan22_more).performClick()));
-        sheet("下次目标");
+        await("four day actions",a -> {
+            View menu=screenshotWindow(a).getDecorView();
+            var edit=locate(menu,"编辑当天计划");
+            if (edit==null) return false;
+            ViewGroup options=(ViewGroup)edit.getParent();
+            assertEquals(4,options.getChildCount());
+            String[] names={"本周计划工作组","编辑当天计划","另存模板","设为休息"};
+            for (int i=0;i<names.length;i++) assertEquals(names[i],((TextView)options.getChildAt(i)).getText().toString());
+            return true;
+        });
+        sheet("编辑当天计划");
+        destination(R.id.plan);
+        click("明细");
+        scrollClick("第 1 组    60 kg × 8 次    休 120 秒");
+        sheet("60 秒");
+        sheet("确认目标");
+        await("only selected set changed",a -> {
+            var sets=state(a).plan(today).entries.get(0).sets;
+            return sets.get(0).restSeconds==60 && sets.get(1).restSeconds==120 && sets.get(2).restSeconds==120;
+        });
+        scrollClick("第 1 组    60 kg × 8 次    休 60 秒");
+        sheet("120 秒");
+        sheet("确认目标");
+        await("rest restored",a -> state(a).plan(today).entries.get(0).sets.get(0).restSeconds==120);
+        scenario.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+        destination(R.id.week);
+        scenario.onActivity(a -> {
+            var host=(NavHostFragment)a.getSupportFragmentManager().findFragmentById(R.id.nav_host);
+            com.shilei.gym.ui.LocalPanels.suggestions(host.getChildFragmentManager().getPrimaryNavigationFragment(),today);
+        });
         await("options",a->locate(screenshotWindow(a).getDecorView(),"1 · 杠铃卧推")!=null);
         capture("choices-empty");
         scenario.onActivity(a -> assertFalse(screenshotWindow(a).findViewById(R.id.apply).isEnabled()));

@@ -108,6 +108,19 @@ final class PlanSheet {
         return b;
     }
 
+    static MaterialButton primary(TrainingPage page,LinearLayout box,String text,Runnable action) {
+        var button=page.button(box,text,true,action);
+        button.setBackgroundTintList(ColorStateList.valueOf(button.getContext().getColor(R.color.v22_primary)));
+        button.setTextColor(Color.WHITE);
+        button.setCornerRadius(page.dp(16));
+        button.setLetterSpacing(0);
+        button.setMinHeight(page.dp(52));
+        button.setMinimumHeight(page.dp(52));
+        button.setInsetTop(page.dp(3));
+        button.setInsetBottom(page.dp(3));
+        return button;
+    }
+
     static void options(TrainingPage page,String title,Map<String,Runnable> actions) {
         var ui=new PlanSheet(page,title);
         actions.forEach((name,action) -> {

@@ -91,7 +91,7 @@ public final class SettingsFragment extends TrainingPage {
             entries.put(gear.name + "    ·    " + status, () -> gear(p,gear));
         }
         entries.put("＋ 新建器械",() -> gear(p,null));
-        menu("器械与可用重量",entries);
+        optionsSheet("器械与可用重量",entries);
     }
     private void gear(Profile p, Gear item) {
         Profile edit = Training.profile(data);
@@ -134,8 +134,8 @@ public final class SettingsFragment extends TrainingPage {
         label(ui.box,"按第一组工作重量计算，向下匹配可用档位。比例留空则不自动生成。",14,false);
         var values = ui.field("比例 %（逗号分隔）",p.warmupPercent.stream().map(String::valueOf)
                 .collect(Collectors.joining(", ")), InputType.TYPE_CLASS_TEXT);
-        var rep = ui.count("每次动作耗时（秒）",p.secondsPerRep);
-        var change = ui.count("更换器械（秒）",p.switchSeconds);
+        var rep = ui.count("每次动作耗时（秒）",p.secondsPerRep,1,60);
+        var change = ui.count("更换器械（秒）",p.switchSeconds,0,3600);
         ui.save("保存设置", () -> {
             Profile edit = Training.profile(data);
             edit.secondsPerRep = number(rep,1,60);

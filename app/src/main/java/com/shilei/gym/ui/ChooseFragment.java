@@ -145,7 +145,7 @@ public final class ChooseFragment extends TrainingPage {
                 add(row,names);
                 label(names,x.name,16,true);
                 label(names,x.muscle+" · "+sets+" 组 · "+amount(target,first.grams,first.count),14,false);
-                names.setOnClickListener(v -> Editor.configure(this,x,"保存并选中",target,
+                names.setOnClickListener(v -> PlanFillUi.create(this,x,PlanFillUi.Destination.SELECTION,target,
                         entry -> change(next -> Splits.put(next,entry))));
             } else {
                 String name=Training.exercises(data).stream().filter(item -> item.id.equals(exerciseId))

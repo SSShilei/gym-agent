@@ -88,7 +88,7 @@ final class TemplateSync {
         List<Plan> days=seen.plans.stream().filter(p -> templateId.equals(p.templateId) && p.day.compareTo(today)>=0)
                 .sorted(Comparator.comparing(p -> p.day)).collect(Collectors.toList());
         if (days.isEmpty()) { page.toast("没有可同步的日期"); return; }
-        Editor editor=new Editor(page,"同步已排日期");
+        Editor editor=new Editor(page,new PlanSheet(page,"同步已排日期"));
         page.label(editor.box,"仅替换勾选日期的全部目标，包括手动修改。不会推进轮换。",15,false);
         Map<String,Plan> selected=new LinkedHashMap<>();
         boolean available=false;

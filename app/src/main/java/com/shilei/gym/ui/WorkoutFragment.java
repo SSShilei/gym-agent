@@ -458,7 +458,7 @@ public final class WorkoutFragment extends TrainingPage {
             var line = line(box);
             label(line, "实绩  " + sessionAmount(e,r.actualGrams,r.actualCount),16,true)
                     .setTextColor(requireContext().getColor(R.color.accent_green));
-            button(line,"纠错",false,() -> Editor.set(this,e,r,false,true, edit ->
+            button(line,"纠错",false,() -> PlanFillUi.correct(this,e,r, edit ->
                     gym.write(data,s -> Training.correct(s,id,r.id,edit.row().grams,edit.row().count))))
                     .setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         } else {
@@ -513,9 +513,8 @@ public final class WorkoutFragment extends TrainingPage {
                 false,() -> { inputs.edited.add(key(w,r)); selectEffort(values); });
         button(extras,"组备注",false,() -> note(r.id,r.note));
         var actions = line(box);
-        button(actions,"改目标",false,() -> Editor.set(this,e,r,false,false, edit ->
+        button(actions,"改目标",false,() -> PlanFillUi.single(this,e,r,"确认目标", edit ->
                 gym.write(data,s -> Training.editSet(s,id,r.id,edit.row(),edit.recalculate()))));
-        button(actions,"调整本场",false,() -> adjust(e));
         if (e.sets.size()>1) soft(box,"移除此组",() -> {
             State seen = data;
             confirm("移除待做组？",e.name+" · "+group+"。原计划和已完成实绩会保留。","移除",
@@ -536,7 +535,7 @@ public final class WorkoutFragment extends TrainingPage {
             label(ui.box,x.instructions,15,false);
             int kept = (int)e.sets.stream().filter(r -> r.status == Status.DONE).count();
             label(ui.box,"保留 " + kept + " 组实绩，转移 " + moving + " 个待做工作组。旧热身待做组将跳过，新负荷留空。",15,true);
-            var count = ui.count(x.timed ? "重新确认秒数" : "重新确认次数",x.timed ? 30 : 10);
+            var count = ui.count(x.timed ? "重新确认秒数" : "重新确认次数",x.timed ? 30 : 10,1,x.timed ? 86400 : 10000);
             ui.save("确认替换",() -> {
                 int n = Editor.number(count,1,x.timed ? 86400 : 10000);
                 locate = true;
@@ -546,20 +545,22 @@ public final class WorkoutFragment extends TrainingPage {
         if (moving > 0) actions.put("查看备选与教练解释", () ->
                 com.shilei.gym.assistant.Insights.alternatives(this, data, e));
         actions.put("增加热身组",() -> addSet(e,true));
-        actions.put("增加工作组",() -> addSet(e,false));
+        if (!inputs.table) actions.put("增加工作组",() -> addSet(e,false));
         Session w=data.active();
         int i=w.entries.indexOf(e);
         if (i>0) actions.put("上移",() -> gym.write(data,s -> Workout.move(s,id,e.id,i-1)));
         if (i+1<w.entries.size()) actions.put("下移",() -> gym.write(data,s -> Workout.move(s,id,e.id,i+1)));
-        actions.put("增加动作",this::appendExercise);
-        actions.put("本场备注",() -> note(null,w.note));
-        if (count(e,Status.PENDING)>0) actions.put(skipText(e),() -> remove(w,e));
-        menu(e.name,actions);
+        if (inputs.table) {
+            actions.put("添加动作",this::appendExercise);
+            actions.put("本场备注",() -> note(null,w.note));
+            if (count(e,Status.PENDING)>0) actions.put(skipText(e),() -> remove(w,e));
+        }
+        optionsSheet(e.name,actions);
     }
     private void addSet(Entry e, boolean warmup) {
         SetRow last = e.sets.get(e.sets.size()-1);
         SetRow value = Training.target(warmup ? null : last.grams,last.count,last.restSeconds,warmup);
-        Editor.set(this,e,value,true,false, edit ->
+        PlanFillUi.single(this,e,value,warmup?"添加热身组":"添加工作组", edit ->
                 gym.write(data,s -> Training.addSet(s,id,e.id,edit.row())));
     }
     private void adjustRest(Session w,int delta) {
@@ -744,7 +745,7 @@ public final class WorkoutFragment extends TrainingPage {
             int half=n;
             choices.put(effort(scale,half),() -> { values[2]=scale; values[3]=String.valueOf(half); redraw(); });
         }
-        menu("RIR 剩余次数 · RPE 用力程度",choices);
+        optionsSheet("RIR 剩余次数 · RPE 用力程度",choices);
     }
     private void note(String set,String old) {
         Editor editor=new Editor(this,set==null?"本场备注":"组备注");
@@ -1079,7 +1080,7 @@ public final class WorkoutFragment extends TrainingPage {
                     label(log,name+"    "+sessionAmount(entry,row.actualGrams,row.actualCount),15,true).setTag(source);
                     var actions=line(log);
                     copyAction(actions,source);
-                    var correct=button(actions,"纠错",false,() -> Editor.set(this,entry,row,false,true,edit ->
+                    var correct=button(actions,"纠错",false,() -> PlanFillUi.correct(this,entry,row,edit ->
                             gym.write(data,s -> Training.correct(s,id,row.id,edit.row().grams,edit.row().count))));
                     correct.setContentDescription(name+" · 纠错");
                 }
@@ -1090,7 +1091,7 @@ public final class WorkoutFragment extends TrainingPage {
                 button(links,"调整本场",false,() -> adjust(e));
                 button(options,"添加动作",false,this::appendExercise);
                 if (r!=null) {
-                    button(options,"调整本组目标",false,() -> Editor.set(this,e,r,false,false,edit ->
+                    button(options,"调整本组目标",false,() -> PlanFillUi.single(this,e,r,"确认目标",edit ->
                             gym.write(data,s -> Training.editSet(s,id,r.id,edit.row(),edit.recalculate()))));
                     button(options,skipText(e),false,() -> remove(w,e)).setId(R.id.skip_remaining);
                 }
@@ -1206,7 +1207,7 @@ public final class WorkoutFragment extends TrainingPage {
         });
     }
     private void appendExercise() {
-        Editor.picker(this,"本场添加",x -> Editor.configure(this,x,"加入本场",
+        Editor.picker(this,"本场添加",x -> PlanFillUi.create(this,x,PlanFillUi.Destination.SESSION,
                 entry -> gym.write(data,s -> Workout.addEntry(s,id,entry))),null);
     }
     private void combinations(LinearLayout box,Session w,Entry e,SetRow r,int pos) {
@@ -1221,8 +1222,8 @@ public final class WorkoutFragment extends TrainingPage {
                     "确认组合",() -> gym.write(seen,s -> Workout.pair(s,id,e.id,other.id))));
         }
         if (r==null || r.warmup) return;
-        button(box,"增加递减段",false,() -> Editor.set(this,e,Training.target(r.grams,r.count,r.restSeconds,false),
-                true,false,edit -> gym.write(seen,s -> Workout.addDrop(s,id,e.id,r.id,edit.row()))));
+        button(box,"增加递减段",false,() -> PlanFillUi.single(this,e,Training.target(r.grams,r.count,r.restSeconds,false),
+                "添加递减段",edit -> gym.write(seen,s -> Workout.addDrop(s,id,e.id,r.id,edit.row()))));
         if (r.dropId!=null) button(box,"拆分递减组",false,() ->
                 gym.write(seen,s -> Workout.splitDrop(s,id,e.id,r.id)));
     }

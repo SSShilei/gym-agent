@@ -16,10 +16,10 @@ final class ScheduleUi {
 
     static void show(TrainingPage page, String monday) {
         State seen = page.data;
-        Editor panel = new Editor(page, "排课规则");
+        Editor panel = new Editor(page,new PlanSheet(page,"排课规则"));
         page.label(panel.box, "固定周按星期重复。轮换随有效训练完成推进，休息和自由训练不占位。", 15, false);
-        page.button(panel.box, "新建固定周或多周周期", true, () -> { panel.sheet.dismiss(); setup(page, monday, false); });
-        page.button(panel.box, "新建轮换", false, () -> { panel.sheet.dismiss(); setup(page, monday, true); });
+        creation(page,panel,monday,false);
+        creation(page,panel,monday,true);
         for (Schedule rule : seen.schedules) {
             boolean rotation = "rotation".equals(rule.mode);
             String state = rule.enabled ? "生效中" : "已停用";
@@ -40,6 +40,10 @@ final class ScheduleUi {
                             current.revision++;
                         });
                     }));
+        }
+        if (seen.schedules.stream().noneMatch(rule -> rule.enabled)) {
+            panel.show();
+            return;
         }
         page.label(panel.box, "本周预排", 18, true);
         PlanDate dates=PlanDate.now();
@@ -74,23 +78,24 @@ final class ScheduleUi {
         },proposals.stream().map(p -> p.day).toArray(String[]::new))));
     }
 
-    private static void setup(TrainingPage page, String monday, boolean rotation) {
-        Editor setup = new Editor(page, rotation ? "轮换训练" : "固定周与周期");
-        EditText size = setup.count(rotation ? "轮换项数（可重复模板）" : "周期周数（1–52）", rotation ? 3 : 1);
-        setup.save("选择模板", () -> {
-            int count = Editor.number(size, 1, rotation ? 364 : 52);
+    private static void creation(TrainingPage page, Editor panel, String monday, boolean rotation) {
+        int limit=rotation?364:52;
+        EditText size=panel.count(rotation?"轮换项数":"周期周数",rotation?3:1,1,limit);
+        PlanSheet.chip(page,panel.box,rotation?"新建轮换":"新建固定周或多周周期",
+                com.shilei.gym.R.color.v22_chip,com.shilei.gym.R.drawable.plan22_plus,() -> {
+            int count=Editor.number(size,1,limit);
+            panel.sheet.dismiss();
             Schedule rule = new Schedule();
             rule.mode = rotation ? "rotation" : "fixed";
             rule.name = rotation ? count + " 项轮换" : count + " 周固定周期";
             rule.startDay = monday;
             for (int i = 0; i < count * (rotation ? 1 : 7); i++) rule.slots.add(new Slot());
             configure(page, page.data, rule, rotation);
-            setup.sheet.dismiss();
         });
     }
 
     private static void configure(TrainingPage page, State seen, Schedule original, boolean rotation) {
-        Editor edit = new Editor(page, "编辑排课规则");
+        Editor edit = new Editor(page,new PlanSheet(page,"编辑排课规则"));
         EditText name = edit.field("名称", original.name, InputType.TYPE_CLASS_TEXT);
         EditText from = edit.field("开始日期 yyyy-MM-dd", original.startDay, InputType.TYPE_CLASS_TEXT);
         EditText until = edit.field("结束日期，可留空", original.endDay, InputType.TYPE_CLASS_TEXT);
@@ -104,7 +109,7 @@ final class ScheduleUi {
             Slot old = original.slots.get(i);
             if (rotation || i % 7 == 0) {
                 page.label(edit.box, rotation ? "第 " + (i + 1) + " 项" : "第 " + (i / 7 + 1) + " 周", 17, true);
-                percents.add(edit.count("目标比例 % · 减量可填 80", old.percent));
+                percents.add(edit.count("目标比例 %", old.percent,1,200));
             }
             LinearLayout line = page.line(edit.box);
             if (!rotation) page.label(line, DAYS[i % 7], 15, false)

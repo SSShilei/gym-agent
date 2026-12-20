@@ -106,13 +106,13 @@ public class TemplateSyncTest {
                 Shadows.shadowOf(Looper.getMainLooper()).idleFor(100,TimeUnit.MILLISECONDS);
                 Thread.sleep(15);
             }
-            assertNotNull(find(root,"编辑当天计划"));
-            assertTrue(activity.findViewById(R.id.plan22_more).performClick());
-            var menu=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
-            assertTrue(find(menu,"动作库").performClick());
+            assertTrue(find(root,"动作库").performClick());
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(200,TimeUnit.MILLISECONDS);
             assertNull(find(root,"当日详情"));
             assertNotNull(find(root,"肌群图"));
+            activity.getOnBackPressedDispatcher().onBackPressed();
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(200,TimeUnit.MILLISECONDS);
+            assertNotNull(find(root,"当日详情"));
         } finally {
             ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
             db.close();

@@ -58,6 +58,65 @@ public class PlanFillPageTest {
         assertFalse(find(box, "不计时").isSelected());
     }
 
+    @Test public void dailyPickerAndSingleSetUseTheSameControlsWithoutWritingOnCancel() throws Exception {
+        GymDatabase db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),GymDatabase.class).build();
+        ReflectionHelpers.setStaticField(GymDatabase.class,"instance",db);
+        String day=LocalDate.now().toString();
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var activity=controller.get();
+            var root=activity.getWindow().getDecorView();
+            var gym=new ViewModelProvider(activity).get(GymViewModel.class);
+            waitFor(() -> find(root,"建立计划")!=null);
+            assertTrue(find(root,"建立计划").performClick());
+            waitFor(() -> find(root,"＋ 添加动作")!=null);
+            assertTrue(find(root,"＋ 添加动作").performClick());
+            View picker=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertTrue(find(picker,"俯卧撑\n").performClick());
+            View add=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertNull(find(add,"移除动作"));
+            assertNotNull(field(add,"工作组数"));
+            assertTrue(find(add,"120 秒").performClick());
+            assertTrue(find(add,"逐组微调").performClick());
+            field(add,"第 2 组次数").setText("8");
+            assertTrue(find(add,"加入计划").performClick());
+            waitFor(() -> find(root,"明细")!=null);
+            var entry=gym.state().getValue().plan(day).entries.get(0);
+            assertEquals(3,entry.sets.size());
+            assertEquals(8,(int)entry.sets.get(1).count);
+            assertTrue(entry.sets.stream().allMatch(r -> r.restSeconds==120));
+            assertTrue(find(root,"俯卧撑\n").performClick());
+            var edit=ShadowDialog.getLatestDialog();
+            View panel=edit.getWindow().getDecorView();
+            assertNotNull(find(panel,"移除动作"));
+            assertTrue(find(panel,"不计时").performClick());
+            edit.cancel();
+            waitFor(() -> !edit.isShowing());
+            assertSame(entry,gym.state().getValue().plan(day).entries.get(0));
+            assertTrue(find(root,"明细").performClick());
+            waitFor(() -> find(root,"第 2 组")!=null);
+            assertTrue(find(root,"第 2 组").performClick());
+            View single=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertNull(field(single,"工作组数"));
+            assertEquals("8",field(single,"次数").getText().toString());
+            assertTrue(find(single,"60 秒").performClick());
+            assertTrue(find(single,"确认目标").performClick());
+            waitFor(() -> gym.state().getValue().plan(day).entries.get(0).sets.get(1).restSeconds==60);
+            assertTrue(find(root,"热身").performClick());
+            var warm=ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertTrue(find(warm,"添加热身组").performClick());
+            waitFor(() -> gym.state().getValue().plan(day).entries.get(0).sets.size()==4);
+            var sets=gym.state().getValue().plan(day).entries.get(0).sets;
+            assertTrue(sets.get(0).warmup);
+            for (int i=1;i<=3;i++) {
+                assertEquals(entry.sets.get(i-1).id,sets.get(i).id);
+                assertEquals(i==2?60:120,sets.get(i).restSeconds);
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
+            db.close();
+        }
+    }
+
     @Test public void editorPreservesIndividualCountsAndUndoUsesFreshState() throws Exception {
         GymDatabase db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),GymDatabase.class).build();
         ReflectionHelpers.setStaticField(GymDatabase.class,"instance",db);
@@ -101,9 +160,15 @@ public class PlanFillPageTest {
             assertEquals(second.id,gym.state().getValue().plan(date).entries.get(0).sets.get(1).id);
             assertTrue(activity.findViewById(R.id.plan22_more).performClick());
             View more=ShadowDialog.getLatestDialog().getWindow().getDecorView();
-            waitFor(() -> find(more,"下次目标")!=null);
-            assertTrue(find(more,"下次目标").performClick());
-            waitFor(() -> activity.getSupportFragmentManager().findFragmentByTag("panel.suggestions")!=null);
+            waitFor(() -> find(more,"编辑当天计划")!=null);
+            var options=(ViewGroup)find(more,"编辑当天计划").getParent();
+            assertEquals(4,options.getChildCount());
+            String[] wanted={"本周计划工作组","编辑当天计划","另存模板","设为休息"};
+            for (int i=0;i<wanted.length;i++)
+                assertEquals(wanted[i],((TextView)options.getChildAt(i)).getText().toString());
+            assertTrue(find(more,"编辑当天计划").performClick());
+            waitFor(() -> find(root,"每日计划")!=null);
+            assertNotNull(find(root,"杠铃卧推\n3 组"));
         } finally {
             ReflectionHelpers.setStaticField(GymDatabase.class,"instance",null);
             db.close();
