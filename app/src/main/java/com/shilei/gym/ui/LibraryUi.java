@@ -62,6 +62,15 @@ final class LibraryUi {
             toggle.setContentDescription((fav?"取消收藏":"收藏")+exercise.name);
             toggle.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         });
+        page.row(frame -> {
+            var context=frame.getContext();
+            var credit=ViewStyles.text(context,"",12,false,context.getColor(R.color.muted));
+            credit.setText(R.string.gymbells_credit);
+            credit.setLinkTextColor(context.getColor(R.color.v22_active));
+            credit.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            credit.setPadding(page.dp(12),page.dp(8),page.dp(12),page.dp(16));
+            frame.addView(credit,-1,-2);
+        });
     }
 
     private static void filter(WeekFragment page,LinearLayout row,String text,boolean selected,Runnable change) {

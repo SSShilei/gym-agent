@@ -14,7 +14,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.button.MaterialButton;
 import androidx.lifecycle.SavedStateHandle;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import com.shilei.gym.R;
 import com.shilei.gym.Hub;
@@ -926,38 +925,26 @@ public final class WorkoutFragment extends TrainingPage {
 
     /** Keep the full movement and any user media available through the detail sheet. */
     private void preview(LinearLayout box,Entry entry,Runnable detail) {
-        var panel=new android.widget.FrameLayout(requireContext());
+        var panel=line(box);
         int height=compactWidth()?105:getResources().getConfiguration().screenHeightDp<=740?108:148;
-        box.addView(panel,-1,dp(height));
+        panel.getLayoutParams().height=dp(height);
         gap(panel,8);
         demonstrationPanel=panel;
         panel.setVisibility(waiting?View.GONE:View.VISIBLE);
-        GradientDrawable background=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{color(R.color.blue_panel),color(R.color.v22_chip),color(R.color.v22_prompt)});
-        background.setCornerRadius(dp(20));
-        panel.setBackground(background);
+        panel.setBackground(ViewStyles.round(requireContext(),20,android.graphics.Color.WHITE));
         panel.setClipToOutline(true);
-        boolean privateArt=data.local("media","exercise/"+entry.exerciseId)!=null;
-        if (!privateArt && "bench-press".equals(entry.exerciseId)) {
-            var image=new android.widget.ImageView(requireContext());
-            image.setImageResource(R.drawable.workout_bench);
-            panel.addView(image,-1,-1);
-        } else {
-            var picture=new LinearLayout(requireContext());
-            picture.setOrientation(LinearLayout.VERTICAL);
-            panel.addView(picture,-1,-1);
-            demonstration(picture,entry.exerciseId,false);
-            if (picture.getChildCount()>0) picture.getChildAt(0).getLayoutParams().height=-1;
-        }
+        var picture=column(panel);
+        picture.getLayoutParams().height=-1;
+        demonstration(picture,entry.exerciseId,false);
+        picture.getChildAt(0).getLayoutParams().height=-1;
         panel.setContentDescription(entry.name+" · 查看完整示范");
         panel.setOnClickListener(v -> detail.run());
         var tips=ViewStyles.text(requireContext(),"查看要点 ›",12,true,color(R.color.v22_active));
-        round(tips,R.color.card_surface,16);
+        round(tips,R.color.v22_chip,16);
         tips.setPadding(dp(10),dp(5),dp(10),dp(5));
-        var layout=new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
-        layout.setMargins(0,0,dp(8),dp(7));
+        var layout=new LinearLayout.LayoutParams(-2,-2);
+        layout.setMarginEnd(dp(10));
         panel.addView(tips,layout);
-        if (privateArt) tips.setOnClickListener(v -> detail.run());
     }
 
     private void focusPage(Session w,Entry e,SetRow r) {

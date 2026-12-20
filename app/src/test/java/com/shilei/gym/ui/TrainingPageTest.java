@@ -573,6 +573,31 @@ public class TrainingPageTest {
             assertNull(second.actualCount);
         }
     }
+    @Test public void trainingPreviewAndTipsUseTheSameBenchIllustration() throws Exception {
+        try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            startBench(controller.get(),2,90);
+            var tips=find(root,"查看要点 ›");
+            assertNotNull(tips);
+            assertBenchDiagram(root);
+            assertTrue(((View)tips.getParent()).performClick());
+            draw();
+            assertBenchDiagram(ShadowDialog.getLatestDialog().getWindow().getDecorView());
+            sheetClick("返回训练");
+            assertNotNull(find(root,"查看要点 ›"));
+        }
+    }
+
+    private static void assertBenchDiagram(View root) {
+        var matches=new ArrayList<View>();
+        root.findViewsWithText(matches,"动作示范",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals(1,matches.size());
+        var image=(android.widget.ImageView)matches.get(0);
+        var expected=(android.graphics.drawable.BitmapDrawable)image.getContext()
+                .getDrawable(R.drawable.gymbells_demo_barbell_bench_press);
+        var actual=(android.graphics.drawable.BitmapDrawable)image.getDrawable();
+        assertTrue(expected.getBitmap().sameAs(actual.getBitmap()));
+    }
+
     @Test public void foldedToolsAndLastTenSecondsPreserveInputUntilExplicitRecord() throws Exception {
         try (var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             android.provider.Settings.Global.putInt(controller.get().getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,2);

@@ -1,7 +1,6 @@
 package com.shilei.gym.ui;
 
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
@@ -138,14 +137,9 @@ public final class ChooseFragment extends TrainingPage {
                 Entry target=Splits.target(data,split,x.id);
                 SetRow first=target.sets.stream().filter(r -> !r.warmup).findFirst().get();
                 long sets=target.sets.stream().filter(r -> !r.warmup).count();
-                var names=new LinearLayout(requireContext());
-                names.setOrientation(LinearLayout.VERTICAL);
-                names.setGravity(Gravity.CENTER_VERTICAL);
-                names.setMinimumHeight(dp(56));
-                add(row,names);
-                label(names,x.name,16,true);
-                label(names,x.muscle+" · "+sets+" 组 · "+amount(target,first.grams,first.count),14,false);
-                names.setOnClickListener(v -> PlanFillUi.create(this,x,PlanFillUi.Destination.SELECTION,target,
+                var name=ExerciseRow.label(this,row,x.id,x.name,
+                        x.muscle+" · "+sets+" 组 · "+amount(target,first.grams,first.count));
+                ExerciseRow.click(this,row,name,false,() -> PlanFillUi.create(this,x,PlanFillUi.Destination.SELECTION,target,
                         entry -> change(next -> Splits.put(next,entry))));
             } else {
                 String name=Training.exercises(data).stream().filter(item -> item.id.equals(exerciseId))

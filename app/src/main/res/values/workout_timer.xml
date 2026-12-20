@@ -1,7 +1,4 @@
 <resources>
-    <color name="workout_pants">#263E65</color>
-    <color name="workout_bench">#425D85</color>
-    <color name="workout_hair">#24395E</color>
     <color name="workout_skip">#FFFFFF</color>
     <color name="workout_ink">#1B345E</color>
     <color name="workout_adjust">#29FFFFFF</color>

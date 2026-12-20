@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gym Agent</string>
+    <string name="gymbells_credit">动作插图来自 <a href="https://gymbells.gellyfish.dev/">GymBells</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>\n© 2026 Albert Donaire · 已裁切、缩放、拼排和压缩</string>
     <string name="today">今天</string>
     <string name="food_reference">%1$s · %2$s</string>
     <string name="empty_plan">还没有计划，选择动作开始安排。</string>
