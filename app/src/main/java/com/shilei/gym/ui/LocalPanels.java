@@ -23,6 +23,7 @@ public final class LocalPanels {
         if (state == null || owner.isStateSaved()) return;
         Bundle args = new Bundle();
         args.putString("kind", kind);
+        args.putBoolean("offerCoach","duration".equals(kind) && !(page instanceof com.shilei.gym.assistant.CoachFragment));
         args.putString("day", day);
         args.putString("workoutId", id);
         args.putString("dataset", state.dataset);

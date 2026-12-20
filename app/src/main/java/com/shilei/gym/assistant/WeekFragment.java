@@ -95,7 +95,6 @@ public final class WeekFragment extends ToolsFragment {
     }
 
     private WeekTopic topic;
-    private LinearLayout topicBar;
     private String seedSession, seedDataset, seedMonday, seedCommand, suggestedDays;
     private boolean acceptedGoal;
     private String onceEquipment,onceExclusion;
@@ -362,10 +361,15 @@ public final class WeekFragment extends ToolsFragment {
         return true;
     }
 
-    private void closeTopic() {
+    boolean hasTopic() {
+        return topic!=null && !topic.closed && session!=null && session.draft()!=null
+                && !session.draft().applied && "待确认".equals(session.header().status);
+    }
+    void closeTopic() {
         topic.clear();
         topic.bind(session);
         topic.closed=true;
+        if(host()!=null)host().weekSubject("给教练发消息…");
         expanded=false;
         render();
     }
@@ -521,10 +525,8 @@ public final class WeekFragment extends ToolsFragment {
         return result.toString();
     }
 
-    private void discussionBar(Draft d, View card) {
-        if(topic.closed || topicBar==null)return;
-        topicBar.removeAllViews();
-        topicBar.setVisibility(View.VISIBLE);
+    private void discussionHint(Draft d) {
+        if(topic.closed || host()==null)return;
         String target=topic.day<0?"七日计划":DAYS[topic.day]+"训练";
         if(topic.entryId!=null && topic.day>=0){
             var plan=topic.current(d).plans[topic.day];
@@ -533,23 +535,12 @@ public final class WeekFragment extends ToolsFragment {
                 if(entry.id.equals(topic.entryId))target=DAYS[topic.day]+"第 "+(i+1)+" 项 · "+entry.name;
             }
         }
-        var label=ViewStyles.text(requireContext(),"正在讨论 · "+target
-                +" · 第 "+d.preview+" 版",13,true,requireContext().getColor(R.color.v22_active));
-        label.setMinHeight(dp(48));
-        label.setOnClickListener(v->card.requestRectangleOnScreen(new android.graphics.Rect(0,0,card.getWidth(),dp(80)),true));
-        topicBar.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        var close=new ImageButton(requireContext());
-        close.setBackground(null);
-        close.setImageResource(R.drawable.coach22_plus);
-        close.setRotation(45);
-        close.setContentDescription("结束本次讨论");
-        close.setOnClickListener(v->closeTopic());
-        topicBar.addView(close,dp(48),dp(48));
+        host().weekSubject("继续调整"+target+"…");
     }
 
-    private void discussion(WeekPlanner p, Draft d, View card) {
-        if(topic.closed || topicBar==null)return;
-        discussionBar(d,card);
+    private void discussion(WeekPlanner p, Draft d) {
+        if(topic.closed)return;
+        discussionHint(d);
         if(topic.answer!=null)info(topic.answer);
         if(topic.question!=null) {
             info(topic.question);
@@ -613,12 +604,6 @@ public final class WeekFragment extends ToolsFragment {
         if(host()==null)return;
         vm = new ViewModelProvider(this).get(WeekViewModel.class);
         topic = new ViewModelProvider(this).get(WeekTopic.class);
-        topicBar = new LinearLayout(requireContext());
-        topicBar.setBackground(ViewStyles.round(requireContext(),18,requireContext().getColor(R.color.blue_panel)));
-        topicBar.setVisibility(View.GONE);
-        var barParams = new LinearLayout.LayoutParams(-1,-2);
-        barParams.setMargins(dp(14),0,dp(14),dp(5));
-        binding.getRoot().addView(topicBar,barParams);
         latest=ViewStyles.text(requireContext(),"回到最新 ↓",14,true,requireContext().getColor(R.color.v22_active));
         latest.setGravity(Gravity.CENTER);
         latest.setMinHeight(dp(48));
@@ -718,7 +703,6 @@ public final class WeekFragment extends ToolsFragment {
         rememberReading();
         latest=null;
         inlineGeneration++;
-        topicBar=null;
         if (sheet!=null) sheet.dismiss();
         if (datePicker != null) datePicker.dismiss();
         datePicker = null;
@@ -748,7 +732,6 @@ public final class WeekFragment extends ToolsFragment {
     private void render() {
         if (binding == null || screen == null || seen == null) return;
         inlineGeneration++;
-        if(topicBar!=null)topicBar.setVisibility(View.GONE);
         if(latest!=null)latest.setVisibility(View.GONE);
         if(sheet!=null) {
             var previous=sheet;
@@ -821,17 +804,7 @@ public final class WeekFragment extends ToolsFragment {
             memory.edit(step);
             render();
         };
-        Runnable all=()->openPanel("已知条件",false,()->{
-            text(owner.header().monday+" 至 "+owner.survey().date(6));
-            button("目标天数 · "+(form.target.isEmpty()?"待选":form.target+" 天"),false,()->change.accept(Step.COUNT));
-            if(!form.target.isEmpty())button("训练目标 · "+(form.goal.isEmpty()?"待选":form.goal),false,()->change.accept(Step.GOAL));
-            if(!form.goal.isEmpty() && !form.target.isEmpty()){
-                button("修改每次时长",false,()->change.accept(Step.MINUTES));
-                if(form.minutes>0)button("修改方便训练的日期",false,()->change.accept(Step.DAYS));
-            }
-            text("可用日只说明有空，必练日、各日场地与器械、动作排除及原安排可在完整问卷中核对。");
-            button("查看全部条件",true,()->{if(valid.getAsBoolean())vm.advanced(owner);});
-        });
+        Runnable all=()->{if(valid.getAsBoolean())vm.advanced(owner);};
         Runnable custom=()->openPanel("每次不一样",false,()->{
             text("填写有空的日期和可用分钟。留空的日期不会列入可用日。");
             Map<Integer,EditText> inputs=new TreeMap<>();
@@ -1002,7 +975,7 @@ public final class WeekFragment extends ToolsFragment {
             if(planner!=null && !draft.applied && !topic.pending() && draft.selected.contains(i) && !planner.linked(i)
                     && session.survey().get(AVAILABILITY).days.contains(i)) {
                 topic.focus(i,null);
-                discussionBar(draft,card);
+                discussionHint(draft);
                 button("编辑当天动作",false,()->editDay(planner,draft,i));
             }
         }));
@@ -1027,7 +1000,7 @@ public final class WeekFragment extends ToolsFragment {
         chat.detail(card,exercises+" 项动作 · 约 "+minutes+" 分钟 · 目标 "+draft.target+" 天");
         if(topic.pending()) {
             chat.detail(card,"当前有待核对的修改，更新或取消后可导入。");
-            discussion(planner,draft,card);
+            discussion(planner,draft);
             return;
         }
         if(fast) {
@@ -1043,7 +1016,7 @@ public final class WeekFragment extends ToolsFragment {
             chat.actions(card,"查看全部",details,"核对并导入",true,
                     ()->openPanel("核对导入范围",false,()->preview(draft)));
         }
-        discussion(planner,draft,card);
+        discussion(planner,draft);
     }
     private void ask(Key key) {
         openPanel("问题 "+(key.ordinal()+1)+" / "+(conflicts().isEmpty()?8:9),true,()->question(key));
@@ -1113,7 +1086,6 @@ public final class WeekFragment extends ToolsFragment {
                 "沿用目标、经验、星期选择与时长。请重新核对器械、分化、排除项和已有安排。", "新建",
                 () -> vm.reuse(session)));
         heading("最近消息");
-        text("会话内容约 " + ((session.bytes() + 1023) / 1024) + " KiB，保存在本机。");
         if (session.before() > 0) button("更早的消息", false, () -> earlier(session, session.before()));
         for (WeekSessions.Message entry : session.messages()) text(entry.role() + "  ·  " + entry.text());
         for (Draft d : session.versions()) button("预览 " + d.preview + (d.applied ? " · 已应用" :
@@ -1124,14 +1096,6 @@ public final class WeekFragment extends ToolsFragment {
             showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle(d.monday + " · 只读")
                     .setMessage(body.toString()).setPositiveButton("关闭", null));
         });
-        if (!h.archived) {
-            EditText title = field("会话名称", h.title, InputType.TYPE_CLASS_TEXT);
-            button("保存名称", false, () -> vm.rename(session, title.getText().toString()));
-        }
-        button(h.archived ? "恢复会话" : "归档为只读", false, () -> vm.archive(session));
-        button("删除此会话", false, () -> confirm("删除此会话和 " + session.versions().size() + " 份草案？",
-                "将清除本会话答案与消息，保留已确认的计划和偏好。", "删除", () -> vm.delete(session)));
-        button("返回会话列表", false, host()::history);
     }
     private void earlier(WeekSessions.View source, long before) {
         long permission = vm.vault.version();
@@ -1344,7 +1308,7 @@ public final class WeekFragment extends ToolsFragment {
             GradientDrawable bg=new GradientDrawable();
             bg.setCornerRadius(dp(15));
             bg.setColor(requireContext().getColor(selected?R.color.blue_panel:R.color.card_surface));
-            bg.setStroke(dp(1),requireContext().getColor(selected?R.color.pine:R.color.edge));
+            if(selected)bg.setStroke(dp(1),requireContext().getColor(R.color.pine));
             item.setBackground(bg);
             item.setSelected(selected);
             var end=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),R.drawable.v22_chevron));
@@ -1558,12 +1522,11 @@ public final class WeekFragment extends ToolsFragment {
         arrow.setBounds(0,0,dp(17),dp(17));
         var bg=new GradientDrawable();
         bg.setCornerRadius(dp(15));
-        bg.setStroke(dp(1),requireContext().getColor(R.color.edge));
         row.setBackground(bg);
         panel.addView(body,-1,-2);
         Consumer<Boolean> toggle=expanded->{
             body.setVisibility(expanded?View.VISIBLE:View.GONE);
-            bg.setColor(requireContext().getColor(expanded?R.color.blue_panel:R.color.card_surface));
+            bg.setColor(requireContext().getColor(expanded?R.color.blue_panel:R.color.fog));
             row.setCompoundDrawablesRelative(null,null,expanded?null:arrow,null);
             row.setContentDescription(label.toString()+(expanded?"，收起详情":"，展开详情"));
         };

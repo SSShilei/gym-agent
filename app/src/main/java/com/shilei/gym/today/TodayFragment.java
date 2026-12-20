@@ -167,7 +167,7 @@ public final class TodayFragment extends TrainingPage {
         if (active==null) {
             if (recent!=null) prompt("复盘今天的训练","查看每个动作的完成情况",() -> selectSession(sessions,true));
             else if (locked) prompt("今天已开练，自动调整已关闭","仍可手动选择训练",() -> go(R.id.choose,day,null));
-            else if (p!=null) prompt("今天时间有限？","让教练调整今天的训练时长",() -> Hub.coach(this,"duration",day,null));
+            else if (p!=null) prompt("今天时间有限？","预览适合今天的训练时长",() -> com.shilei.gym.ui.LocalPanels.duration(this,day));
             else if (isRest) prompt("复盘最近四周","查看训练趋势和实绩",() -> Hub.coach(this,"four",null,null));
             else prompt("训练模板","挑选一套适合今天的训练",() -> go(R.id.week,day,"templates"));
         }

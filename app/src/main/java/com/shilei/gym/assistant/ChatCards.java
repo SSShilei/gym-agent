@@ -80,6 +80,9 @@ final class ChatCards {
         return body;
     }
     LinearLayout card(int icon,String caption,String tag,boolean done,boolean suggestions) {
+        return card(icon,caption,tag,done,suggestions,null);
+    }
+    LinearLayout card(int icon,String caption,String tag,boolean done,boolean suggestions,Runnable detail) {
         var card=box(true);
         int surface=color(R.color.card_surface);
         int tile=color(suggestions?R.color.pink_panel:R.color.blue_panel);
@@ -87,7 +90,6 @@ final class ChatCards {
                 ColorUtils.blendARGB(surface,tile,.4f),surface,
                 ColorUtils.blendARGB(surface,tile,suggestions?0f:.28f)});
         bg.setCornerRadius(dp(21));
-        bg.setStroke(dp(1),color(suggestions?R.color.pink_panel:R.color.edge));
         card.setBackground(bg);
         int padding=dp(context.getResources().getConfiguration().screenWidthDp<=360?12:15);
         card.setPadding(padding,padding,padding,padding);
@@ -102,7 +104,13 @@ final class ChatCards {
         name.setCompoundDrawablePadding(dp(5));
         heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         TextView status=label(tag,12,done?R.color.coach22_green:R.color.pine,false);
-        status.setBackground(rounded(done?R.color.coach22_mint:R.color.blue_panel,18));
+        if(detail==null)status.setBackground(rounded(done?R.color.coach22_mint:R.color.blue_panel,18));
+        else {
+            status.setTextColor(color(R.color.v22_active));
+            status.setMinHeight(dp(44));
+            status.setGravity(Gravity.CENTER);
+            click(status,detail);
+        }
         status.setPadding(dp(9),dp(5),dp(9),dp(5));
         heading.addView(status);
         card.addView(heading,-1,-2);
@@ -167,6 +175,15 @@ final class ChatCards {
         row.addView(target);
         put(card,row,9);
     }
+    void revealTop(LinearLayout body) {
+        body.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            @Override public void onLayoutChange(View v,int l,int t,int r,int b,int oldL,int oldT,int oldR,int oldB){
+                v.removeOnLayoutChangeListener(this);
+                if(v.isShown())v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),
+                        Math.min(v.getHeight()+dp(12),dp(360))),false);
+            }
+        });
+    }
     void actions(LinearLayout card,String quiet,Runnable drill,String primary,boolean hot,Runnable apply) {
         var row=box(false);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -181,8 +198,8 @@ final class ChatCards {
         main.setPadding(dp(6),dp(7),dp(6),dp(7));
         main.setMinHeight(dp(46));
         main.setBackground(rounded(hot?R.color.coach22_primary:R.color.lime,13));
-        click(main,apply);
         row.addView(main,new LinearLayout.LayoutParams(0,-2,1));
         put(card,row,10);
+        click(main,apply);
     }
 }

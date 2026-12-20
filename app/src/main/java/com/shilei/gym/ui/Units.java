@@ -84,6 +84,26 @@ public final class Units {
     }
 
     // LocalChanges stores canonical kg summaries for revision checks. Render only its generated load tokens.
+    /** Collapse only a complete run of identical changes starting at set one. */
+    public static String compactChange(String detail) {
+        String[] rows=detail.split("\n");
+        int count=0;
+        String first=null;
+        for(String row:rows) {
+            int pos=row.indexOf("组  ");
+            if(!row.startsWith("第 ") || pos<0) break;
+            if(!row.startsWith("第 "+(count+1)+" 组  "))return detail;
+            String values=row.substring(pos+3);
+            if(first!=null && !first.equals(values))return detail;
+            first=values;
+            count++;
+        }
+        if(count<2)return detail;
+        StringBuilder combined=new StringBuilder(count+" 组 · "+first);
+        for(int i=count;i<rows.length;i++)combined.append('\n').append(rows[i]);
+        return combined.toString();
+    }
+
     public static String changeDetail(String source) {
         if (training == MassUnit.KG) return source;
         var matcher=java.util.regex.Pattern.compile("([0-9]{1,4}(?:\\.[0-9]{1,3})?) kg(?= × )").matcher(source);

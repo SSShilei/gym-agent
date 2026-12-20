@@ -245,14 +245,13 @@ public final class WeekFragment extends TrainingPage {
             frame.addView(box,-1,-2);
             var tools=line(box);
             PlanSheet.chip(this,tools,"从动作库添加",R.color.v22_chip,R.drawable.plan22_plus,this::addExercise);
-            if (plan!=null && !Planning.locked(data,key) && selected.equals(LocalDate.now())) {
-                var adjust=PlanSheet.chip(this,tools,"调整今天",R.color.edge,R.drawable.v22_sparkle,
-                        () -> Hub.coach(this,"duration",key,null));
+            if (plan!=null && !Planning.locked(data,key)) {
+                boolean today=selected.equals(LocalDate.now());
+                var adjust=PlanSheet.chip(this,tools,today?"调整训练":"请教练调整",R.color.v22_chip,R.drawable.v22_sparkle,
+                        () -> { if(today)LocalPanels.duration(this,key); else Hub.coach(this,"assist",key,null); });
                 ((LinearLayout.LayoutParams)adjust.getLayoutParams()).setMarginStart(dp(10));
             }
             PlanFillUi.undo(this,box,key);
-            if (plan!=null && !Planning.locked(data,key))
-                button(box,"训练协助 · 调整与复查",false,()->Hub.coach(this,"assist",key,null));
         });
         if (page.actions.getChildCount()>0) {
             var start=(android.widget.TextView)page.actions.getChildAt(0);

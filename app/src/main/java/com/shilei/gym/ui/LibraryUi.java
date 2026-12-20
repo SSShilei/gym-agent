@@ -126,11 +126,24 @@ final class LibraryUi {
         }).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         int seen=0;
         for(Session session:Training.history(page.data)) {
-            String list=session.entries.stream().filter(e -> e.exerciseId.equals(x.id) && e.load==x.load && e.timed==x.timed)
+            var sets=session.entries.stream().filter(e -> e.exerciseId.equals(x.id) && e.load==x.load && e.timed==x.timed)
                     .flatMap(e -> e.sets.stream().filter(r -> !r.warmup && r.status==Status.DONE)
-                            .map(r -> TrainingPage.amount(e,r.actualGrams,r.actualCount))).collect(Collectors.joining(" · "));
-            if(list.isEmpty()) continue;
-            PlanSheet.chip(page,ui.box,session.day+"  "+list,R.color.v22_prompt,0,() -> { ui.sheet.dismiss(); page.go(R.id.workout,session.day,session.id); });
+                            .map(r -> TrainingPage.amount(e,r.actualGrams,r.actualCount))).collect(Collectors.toList());
+            if(sets.isEmpty()) continue;
+            var summary=new java.util.StringJoiner(" · ");
+            for(int i=0;i<sets.size();){
+                int end=i+1;
+                while(end<sets.size() && sets.get(end).equals(sets.get(i)))end++;
+                summary.add(sets.get(i)+(end-i==1?"":" × "+(end-i)+" 组"));
+                i=end;
+            }
+            var row=PlanSheet.chip(page,ui.box,session.day+"\n"+summary,R.color.fog,0,() -> {
+                ui.sheet.dismiss();
+                page.go(R.id.workout,session.day,session.id);
+            });
+            row.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+            row.setTextColor(page.requireContext().getColor(R.color.ink));
+            row.setPadding(page.dp(12),page.dp(10),page.dp(12),page.dp(10));
             if (++seen==4) break;
         }
         if (seen==0) page.label(ui.box,"暂无同口径实绩",15,false);

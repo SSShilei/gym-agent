@@ -1,17 +1,38 @@
 # Gym Agent 版本记录
 
-当前正式构建为 **0.2.5**，应用 ID 为 `com.shilei.gym`，versionCode 为 7。历史安装包见 [GitHub Releases](https://github.com/SSShilei/gym-agent/releases)。
+当前正式构建为 **0.2.6**，应用 ID 为 `com.shilei.gym`，versionCode 为 8。历史安装包见 [GitHub Releases](https://github.com/SSShilei/gym-agent/releases)。
 
 仓库为私有，下载需要有访问权限的 GitHub 账号。正式版与调试版使用不同的应用 ID。切换版本前请先阅读[数据迁移和备份限制](docs/dev/V22_TEST_REPORT.md#安装和升级)。
 
 | 设计阶段 | Git 标签 | versionCode | 应用 ID | 验证记录 |
 |---|---|---:|---|---|
+| 教练对话与计划交互 | [v0.2.6](https://github.com/SSShilei/gym-agent/releases/tag/v0.2.6) | 8 | com.shilei.gym | [真机走查与回归](docs/dev/UX_025_DEVICE_REVIEW.md) |
 | 持续教练与计划编辑 | [v0.2.5](https://github.com/SSShilei/gym-agent/tree/v0.2.5) | 7 | com.shilei.gym | [持续教练](docs/dev/COACH_CONTINUOUS_ACCEPTANCE.md) · [计划交互](docs/dev/PLAN_INTERACTION_REVIEW.md) |
 | 教练跟进与草案 | [v0.2.4](https://github.com/SSShilei/gym-agent/tree/v0.2.4) | 6 | com.shilei.gym | [0.2.4 验证记录](docs/dev/COACH_024.md) |
 | V2.2 教练更新 | [v0.2.3](https://github.com/SSShilei/gym-agent/releases/tag/v0.2.3) | 5 | com.shilei.gym | [教练测试与截图](docs/dev/COACH_023.md) |
 | V2.2 正式版 | [v0.2.2](https://github.com/SSShilei/gym-agent/releases/tag/v0.2.2) | 4 | com.shilei.gym | [正式包测试](docs/dev/V22_TEST_REPORT.md) |
 | V2 调试版 | [v0.2.0-debug](https://github.com/SSShilei/gym-agent/tree/v0.2.0-debug) | 3 | com.shilei.gym.debug | [历史验收](docs/dev/V2_TEST_REPORT.md) |
 | 首版调试版 | [v0.1.0-debug](https://github.com/SSShilei/gym-agent/tree/v0.1.0-debug) | 2 | com.shilei.gym.debug | [首版看板](docs/dev/TASK_BOARD.md) |
+
+## 0.2.6
+
+### AI 教练
+
+- 在训练复盘中点「下次训练建议」即可展开。点动作查看调整前后、热身变化和依据，勾选后才显示「确认调整」。确认后仍在原复盘，可以查看决定。
+- 有多个可调整的训练日时，点日期即可切换。换日会清空之前的勾选，保留输入框里的草稿。查看建议不会自动发送问题，也不会修改计划。
+- 首页精简为三个快捷提问。输入框提示当前讨论的复盘或排课，点「＋」可结束讨论。周排课可以直接在对话中修改条件。
+- 在侧栏长按会话即可改名、归档或删除。同名会话补充时间。清空全部会话只保留在教练设置，令牌用量收进执行详情。
+
+### 计划与训练
+
+- 从「今天」或「计划」调整训练时长时，直接在当前页选择预设、点加减或输入分钟数。时间太短时可原地重试，确认后才应用。
+- 合并重复的训练协助入口，精简动作菜单。教练和计划页统一使用浅色菜单、无描边次按钮和加减控件。
+- 动作详情合并显示连续相同的工作组，保留组序、不同重量和原始训练详情。
+
+### 修复与升级
+
+- 修复最近一次复盘在应用调整后可能丢失确认结果的问题。提交前重新核对计划和训练记录，拦截过期操作与重复提交。
+- 沿用正式版包名和签名，数据库结构不变。从 0.2.5 升级时直接覆盖安装 `Gym-Agent-0.2.6.apk`，无需卸载或清除数据。
 
 ## 0.2.5
 

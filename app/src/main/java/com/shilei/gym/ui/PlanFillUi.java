@@ -406,7 +406,7 @@ final class PlanFillUi {
 
     private static SheetCounter weightCounter(TrainingPage page,LinearLayout box,String label,Integer grams,
                                               MassUnit unit,PlanFill.Draft draft) {
-        var control=new SheetCounter(page,box,label,grams,unit,(field,direction) -> {
+        var control=new SheetCounter(box,label,grams,unit,(field,direction) -> {
             Integer next=draft.step(Editor.grams(field),direction);
             if (next==null) throw new IllegalArgumentException("没有可用的相邻档位");
             field.setText(Units.unit(field).edit(next));
@@ -447,7 +447,7 @@ final class PlanFillUi {
             input=control.input;
         } else {
             int max=field==REST?3600:field==null?100:entry.timed?86400:10000;
-            input=SheetCounter.number(page,ui.box,label,initial,field==REST?0:1,max,field==REST?15:1);
+            input=SheetCounter.number(ui.box,label,initial,field==REST?0:1,max,field==REST?15:1);
         }
         if (field==null) size=input;
         else inputs.put(field,input);
@@ -627,7 +627,7 @@ final class PlanFillUi {
         }).setEnabled(editable>1);
     }
     private void cell(LinearLayout line,String id,String label,Field field,Integer value) {
-        EditText input=SheetCounter.field(page,label,value,field==WEIGHT?unit:null,15);
+        EditText input=SheetCounter.field(page.requireContext(),label,value,field==WEIGHT?unit:null,15);
         cells.add(new Cell(id,field,input));
         TextChanges.after(input,ignored -> { if (!converting) dirty=true; });
         var lp=new LinearLayout.LayoutParams(0,-2,1);

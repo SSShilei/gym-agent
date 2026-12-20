@@ -2,6 +2,8 @@
     <item name="coach22_week" type="id" />
     <item name="coach22_input" type="id" />
     <item name="coach22_send" type="id" />
+    <string name="coach_change_evidence">%1$s  ›</string>
+    <string name="coach_apply_changes">确认调整 %1$d 项</string>
     <string name="coach22_selected">确定 · 已选 %1$d 项</string>
     <item name="coach22_new" type="id" />
     <item name="coach22_history" type="id" />
@@ -13,8 +15,5 @@
     <string name="coach_conversation_limits">前台 %1$d 分钟内最多 %2$d 条，含同一计划的预览和追问条件。点标题可关闭。</string>
     <color name="coach22_mint">#DDF5F1</color>
     <color name="coach22_green">#007D73</color>
-    <color name="coach22_lilac">#EDE8FF</color>
-    <color name="coach22_violet">#704BCE</color>
-    <color name="coach22_sky">#DFEBFF</color>
     <item name="coach22_close" type="id" />
 </resources>

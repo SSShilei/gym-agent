@@ -1,6 +1,6 @@
 # Gym Agent
 
-个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前正式构建为 [0.2.5](CHANGELOG.md#025)，包含[持续教练](docs/dev/COACH_CONTINUOUS_ACCEPTANCE.md)、[计划和模板编辑](docs/dev/PLAN_INTERACTION_REVIEW.md)、公斤与磅切换和离线动作示范。
+个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前正式构建为 [0.2.6](CHANGELOG.md#026)，支持在[教练对话内查看和选择训练建议](docs/dev/UX_025_DEVICE_REVIEW.md)、[持续跟进](docs/dev/COACH_CONTINUOUS_ACCEPTANCE.md)、[计划和模板编辑](docs/dev/PLAN_INTERACTION_REVIEW.md)、公斤与磅切换和离线动作示范。
 
 [版本记录与下载](CHANGELOG.md) · [原型与 Android 对照图](docs/dev/V22_VISUAL.md) · [交互与验收](docs/dev/TRAINING_AGENT_DESIGN_V2.md) · [审查记录](docs/dev/V22_CODE_REVIEW.md)
 
@@ -30,7 +30,7 @@
 .\gradlew.bat :app:assembleDebugAndroidTest
 ```
 
-调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 7，versionName 为 0.2.5-debug。正式包独立签名，安装与签名维护见[交付说明](docs/dev/V22_TEST_REPORT.md)。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
+调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 8，versionName 为 0.2.6-debug。正式包独立签名，安装与签名维护见[交付说明](docs/dev/V22_TEST_REPORT.md)。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
 
 ## 目录
 

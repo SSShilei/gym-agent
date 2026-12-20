@@ -35,10 +35,12 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
     @Override public void onStart() {
         super.onStart();
         var dialog = (BottomSheetDialog) requireDialog();
-        dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         var sheet = (View)panel.getRoot().getParent();
         int height = requireActivity().getWindow().getDecorView().getHeight();
-        sheet.getLayoutParams().height = height>0?Math.round(height*.90f):ViewGroup.LayoutParams.MATCH_PARENT;
+        if(height>0)dialog.getBehavior().setMaxHeight(Math.round(height*.90f));
+        sheet.getLayoutParams().height=ViewGroup.LayoutParams.WRAP_CONTENT;
+        panel.getRoot().getLayoutParams().height=ViewGroup.LayoutParams.WRAP_CONTENT;
+        dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         dialog.getBehavior().setSkipCollapsed(true);
         dialog.getWindow().setDimAmount(.22f);
         var background=ViewStyles.sheet(requireContext());
@@ -55,6 +57,7 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
     protected int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
     protected void clear(String title) {
         panel.heading.setText(title);
+        panel.scroll.scrollTo(0,0);
         panel.content.removeAllViews();
         panel.apply.setOnClickListener(null);
         panel.apply.setVisibility(View.GONE);
@@ -77,8 +80,7 @@ public abstract class LocalSheet extends BottomSheetDialogFragment {
         MaterialButton b = new MaterialButton(requireContext());
         b.setMinHeight(dp(52));
         b.setText(label);
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.blue_panel)));
-        b.setTextColor(requireContext().getColor(R.color.pine));
+        ViewStyles.secondary(b);
         b.setOnClickListener(v -> action.run());
         panel.content.addView(b, -1, -2);
         return b;

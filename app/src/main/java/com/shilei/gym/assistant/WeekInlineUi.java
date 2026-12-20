@@ -123,7 +123,6 @@ final class WeekInlineUi {
     private TextView option(String text){
         TextView v=label(text,15);
         var bg=ViewStyles.round(ctx,12,color(R.color.card_surface));
-        bg.setStroke(dp(1),color(R.color.blue_panel));
         v.setBackground(bg);
         return v;
     }
@@ -186,14 +185,45 @@ final class WeekInlineUi {
         }
         if(memory.explanation!=null)message(memory.explanation,false,null);
         if(memory.editing!=null)link("取消修改",()->edit.accept(null));
-        link("已知条件 · "+form.known()+"  ›",full);
+        else conditions(full);
+    }
+    private void conditions(Runnable full){
+        var details=new LinearLayout(ctx);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setBackground(ViewStyles.round(ctx,16,color(R.color.card_surface)));
+        var toggle=label("修改条件  ⌄",14);
+        toggle.setTextColor(color(R.color.muted));
+        click(toggle,()->{
+            boolean open=details.getVisibility()==View.VISIBLE;
+            details.setVisibility(open?View.GONE:View.VISIBLE);
+            toggle.setText(open?"修改条件  ⌄":"收起条件  ⌃");
+            if(!open)chat.revealTop(details);
+        });
+        row(feed,0).addView(toggle,-1,-2);
+        details.setVisibility(View.GONE);
+        feed.addView(details,-1,-2);
+        condition(details,"训练天数",form.target.isEmpty()?"待选":form.target+" 天",()->edit.accept(Step.COUNT));
+        if(!form.target.isEmpty())condition(details,"训练目标",form.goal.isEmpty()?"待选":form.goal,()->edit.accept(Step.GOAL));
+        if(!form.goal.isEmpty() && !form.target.isEmpty()){
+            condition(details,"每次时长",form.minutes==0?"待选":form.overrides.isEmpty()?form.minutes+" 分钟":"按日期设置",
+                    ()->edit.accept(Step.MINUTES));
+            if(form.minutes>0)condition(details,"可用日期",form.days.isEmpty()?"待选":WeekInline.names(form.days),
+                    ()->edit.accept(Step.DAYS));
+        }
+        condition(details,"更多条件","器械、场地与排除项",full);
+    }
+    private void condition(LinearLayout box,String title,String value,Runnable action){
+        var option=label(title+"    "+value+"  ›",14);
+        option.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        option.setPadding(dp(14),dp(4),dp(14),dp(4));
+        click(option,action);
+        box.addView(option,-1,-2);
     }
 
     private void dayChooser(){
         LinearLayout box=new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         var bg=ViewStyles.round(ctx,16,color(R.color.card_surface));
-        bg.setStroke(dp(1),color(R.color.edge));
         box.setBackground(bg);
         box.setPadding(dp(6),dp(4),dp(6),dp(10));
         feed.addView(box,-1,-2);

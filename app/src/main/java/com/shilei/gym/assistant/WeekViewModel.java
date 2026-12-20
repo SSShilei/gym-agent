@@ -154,14 +154,8 @@ public final class WeekViewModel extends AndroidViewModel {
         State s = attached;
         submit(v, () -> sessions.reuse(s, v), false);
     }
-    void archive(View v) { submit(v, () -> sessions.archive(v), false); }
-    void rename(View v, String title) { submit(v, () -> sessions.rename(v, title), false); }
     void explain(View v, String reason) { submit(v, () -> sessions.explain(v, reason), false); }
     void review(View v) { submit(v, () -> sessions.review(v), false); }
-    void delete(View v) {
-        cancel();
-        submit(v, () -> { sessions.delete(v); return null; }, false);
-    }
     void save(View v, WeekPlanner planner, Draft d, String reason) {
         submit(v, () -> {
             planner.current(d);

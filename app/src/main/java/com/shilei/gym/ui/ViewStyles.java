@@ -26,6 +26,16 @@ public final class ViewStyles {
         return shape;
     }
 
+    public static void secondary(com.google.android.material.button.MaterialButton button) {
+        var context=button.getContext();
+        button.setStrokeWidth(0);
+        button.setCornerRadius(dp(context,15));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(context.getColor(R.color.v22_chip)));
+        button.setTextColor(context.getColor(R.color.v22_active));
+        button.setMinHeight(dp(context,48));
+        button.setLetterSpacing(0);
+    }
+
     public static GradientDrawable sheet(Context context) {
         GradientDrawable surface = round(context, 0, context.getColor(R.color.card_surface));
         int r = dp(context, 28);

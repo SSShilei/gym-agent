@@ -11,5 +11,4 @@
     <string name="coach_rest_delta">工作组预览 · %1$d 组将调整\n%2$s → %3$d 秒</string>
     <string name="coach_sets_delta">工作组预览\n原  %1$s\n现  %2$s</string>
     <string name="coach_sets_preview">工作组预览\n%1$s</string>
-    <string name="coach_discussing">正在讨论 · %1$s</string>
 </resources>

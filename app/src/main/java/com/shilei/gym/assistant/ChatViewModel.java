@@ -42,7 +42,6 @@ public final class ChatViewModel extends AndroidViewModel {
     private String anonymousDraft = "";
     final CoachReferences references=new CoachReferences();
     int readingY=-1;
-    boolean reviewingSteps;
     private String carryDraft;
     private long draftGrant = Long.MIN_VALUE;
     private boolean switching;
@@ -92,11 +91,20 @@ public final class ChatViewModel extends AndroidViewModel {
     }
     private long lastGrant = Long.MIN_VALUE;
     private Page shownPanel;
-    private volatile LocalChanges.Preview suggestion;
-    LocalChanges.Preview preview(State state,String day) {
-        var p=suggestion;
-        return p!=null && p.day().equals(day) && state.dataset.equals(p.dataset())
-                && p.version()==state.version ? p:null;
+    static List<String> planDays(State state) {
+        String today=LocalDate.now().toString();
+        return state.plans.stream().filter(p->p.day.compareTo(today)>=0 && !p.entries.isEmpty()
+                && !state.startedDays.contains(p.day) && !Planning.locked(state,p.day) && !Planning.resting(state,p.day))
+                .map(p->p.day).sorted().collect(java.util.stream.Collectors.toList());
+    }
+    record ReviewPreview(LocalChanges.Preview preview,String message) {}
+    LiveData<ReviewPreview> reviewPreview(Page owner,State state,String day) {
+        return readFor(owner,()->{
+            try {return new ReviewPreview(LocalChanges.preview(state,day,0,Clock.systemDefaultZone()),"");}
+            catch(IllegalArgumentException | IllegalStateException changed){
+                return new ReviewPreview(null,changed.getMessage());
+            }
+        });
     }
     boolean consumePanel(Page value) {
         if (value == shownPanel) return false;
@@ -135,7 +143,6 @@ public final class ChatViewModel extends AndroidViewModel {
             references.clear();
             carryDraft=null;
             readingY=-1;
-            reviewingSteps=false;
             weekHints=null;
             drafts.clear();
             questions.clear();
@@ -338,16 +345,6 @@ public final class ChatViewModel extends AndroidViewModel {
         }));
         if("delete".equals(action)){drafts.remove(item.id);questions.remove(item.id);}
     }
-    void manage(DailyThreads.Card card, String action, String title) {
-        if ("delete".equals(action)) {
-            drafts.remove(card.id());
-            questions.remove(card.id());
-        }
-        submit(s -> {
-            daily.manage(s, card, action, title);
-            return resolve(s, route("delete".equals(action) ? "history" : "daily", card.id()));
-        });
-    }
     void deleteAll(Page entry) {
         drafts.clear();
         questions.clear();
@@ -452,18 +449,6 @@ public final class ChatViewModel extends AndroidViewModel {
     private Page resolve(State s, Bundle args) {
         String kind = args.getString("taskKind", "home");
         String day = args.getString("dayOrMonday"), id = args.getString("sessionId");
-        if ("suggestions".equals(kind)) {
-            var today=LocalDate.now().toString();
-            if(day==null)day=s.plans.stream().map(p->p.day).filter(d->d.compareTo(today)>=0 && !Planning.locked(s,d))
-                    .min(String::compareTo).orElse(null);
-            String reason="";
-            suggestion=null;
-            if(day!=null) {
-                try {suggestion=LocalChanges.preview(s,day,0,Clock.systemDefaultZone());}
-                catch(IllegalArgumentException | IllegalStateException bad) {reason=bad.getMessage();}
-            }
-            return new Page(s.dataset,kind,id,day,null,null,List.of(),reason==null?"":reason);
-        }
         if ("import".equals(kind)) {
             List<Item> candidates=rows(s).stream().filter(Item::pending).collect(java.util.stream.Collectors.toList());
             if(candidates.isEmpty())return new Page(s.dataset,"chooseImport",null,null,null,null,List.of(),
@@ -515,7 +500,12 @@ public final class ChatViewModel extends AndroidViewModel {
             return newWeek(s,day);
         }
         DailyThreads.Card card = "daily".equals(kind) ? detail(s,id,grant()) : null;
-        return new Page(s.dataset,kind,id,day,args.getString("workoutId"),card,List.of(),"");
+        String workout=args.getString("workoutId");
+        // Bind the actual workout before publishing the page so a plan write keeps this report's identity.
+        if("review".equals(kind) && workout==null)
+            workout=com.shilei.gym.training.Training.history(s).stream()
+                    .filter(com.shilei.gym.stats.TrainingStats::validSession).map(w->w.id).findFirst().orElse(null);
+        return new Page(s.dataset,kind,id,day,workout,card,List.of(),"");
     }
     static List<WeekSessions.Summary> candidates(List<WeekSessions.Summary> entries, String monday) {
         List<WeekSessions.Summary> hits = new ArrayList<>();

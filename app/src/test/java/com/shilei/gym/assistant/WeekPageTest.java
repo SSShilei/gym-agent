@@ -80,6 +80,11 @@ public class WeekPageTest {
             input.setText("3 天，主要想增肌");
             input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
             await(()->find(root,"每次不一样")!=null,"duration");
+            click("修改条件");
+            assertNotNull(find(root,"训练天数    3 天"));
+            assertNull(sheet());
+            click("收起条件");
+            assertNull(find(root,"已知条件 · "));
             View stale=find(root,"30 分钟");
             View picked=find(root,"45 分钟");
             picked.performClick();
@@ -196,6 +201,8 @@ public class WeekPageTest {
             root=activity.getWindow().getDecorView();
             root.findViewById(R.id.coach).performClick();
             await(()->find(root,"测试会话")!=null,"history loaded");
+            for(String label:java.util.List.of("修改名称","归档为只读","删除此会话","本机保存 ·"))
+                assertNull(label,find(root,label));
             var host=(NavHostFragment)activity.getSupportFragmentManager().findFragmentById(R.id.nav_host);
             var fragment=host.getChildFragmentManager().getPrimaryNavigationFragment();
             var chat=new ViewModelProvider(fragment).get(ChatViewModel.class);
@@ -360,8 +367,13 @@ public class WeekPageTest {
             choose("手动排这一周");
             await(() -> find(root, "七日训练计划") != null, "预览");
             click("查看条件与会话记录");
-            click("返回会话列表");
-            click("安排一周\n待确认");
+            await(()->find(root,"最近消息")!=null,"条件与消息");
+            for(String label:java.util.List.of("保存名称","归档为只读","删除此会话","返回会话列表"))
+                assertNull(label,find(root,label));
+            root.findViewById(R.id.coach22_new).performClick();
+            await(()->find(root,"今天想怎么练")!=null,"新建对话");
+            root.findViewById(R.id.coach22_history).performClick();
+            choose("安排一周  · 待确认");
             click("查看条件与会话记录");
             click("修改 · 增肌");
             choose("提高力量");

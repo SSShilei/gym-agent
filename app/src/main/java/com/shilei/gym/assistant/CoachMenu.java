@@ -74,9 +74,7 @@ final class CoachMenu extends BottomSheetDialog {
         item.setPadding(dp(14),dp(11),dp(14),dp(11));
         item.setLineSpacing(dp(3),1);
         item.setMinHeight(dp(52));
-        var background=fill(R.color.card_surface);
-        background.setStroke(dp(1),context.getColor(R.color.edge));
-        item.setBackground(background);
+        item.setBackground(fill(R.color.fog));
         if(click!=null) {
             var arrow=Objects.requireNonNull(AppCompatResources.getDrawable(context,R.drawable.v22_chevron));
             arrow.setBounds(0,0,dp(17),dp(17));

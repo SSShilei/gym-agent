@@ -41,8 +41,7 @@ public final class CoachFragment extends ToolsFragment {
     private ChatViewModel chat;
     private ChatViewModel.Page active;
     private TextView live, events;
-    private LinearLayout contextBar;
-    private MaterialButton subject;
+    private boolean hasTopic;
     private MaterialButton jumpToLatest;
     private boolean readingEarlier;
     private Discussion discussion;
@@ -62,6 +61,13 @@ public final class CoachFragment extends ToolsFragment {
     private boolean weeklyBusy;
     private android.app.Dialog menu;
     private String requestedMonday;
+    private record ReportOwner(String dataset,String mode,String id,String workout,long grant) {}
+    private InlineSuggestions suggestions;
+    private ReportOwner expandedReport;
+    private String reportDecision;
+    private ReportOwner reportOwner() {
+        return new ReportOwner(active.dataset(),active.mode(),active.id(),active.workout(),chat.grant());
+    }
 
     public CoachFragment() { super(R.string.coach); }
 
@@ -108,20 +114,6 @@ public final class CoachFragment extends ToolsFragment {
         week.setId(R.id.coach22_week);
         week.setVisibility(View.GONE);
         root.addView(week,new LinearLayout.LayoutParams(-1,0,1));
-        contextBar=new LinearLayout(requireContext());
-        contextBar.setPadding(dp(12),0,dp(12),0);
-        subject=flat("",()->scroll.scrollTo(0,0));
-        subject.setMaxLines(2);
-        subject.setTextSize(13);
-        contextBar.addView(subject,new LinearLayout.LayoutParams(0,-2,1));
-        MaterialButton close=flat("×",()->{
-            detachedTopic=true;
-            clearTopic();
-        });
-        close.setContentDescription("结束本次讨论");
-        contextBar.addView(close,dp(48),dp(48));
-        contextBar.setVisibility(View.GONE);
-        root.addView(contextBar,-1,-2);
         jumpToLatest=flat("回到最新",()->{
             chat.readingY=readingY=-1;
             readingEarlier=false;
@@ -149,7 +141,6 @@ public final class CoachFragment extends ToolsFragment {
         composer.setPadding(dp(2),dp(2),dp(2),dp(2));
         var pill=rounded(R.color.card_surface);
         pill.setCornerRadius(dp(30));
-        pill.setStroke(dp(1),requireContext().getColor(R.color.edge));
         composer.setBackground(pill);
         composer.addView(icon(R.id.coach22_more,R.drawable.coach22_plus,"教练技能和引用",this::shortcuts));
         input = new EditText(requireContext());
@@ -224,10 +215,9 @@ public final class CoachFragment extends ToolsFragment {
         send.setImageResource(busy&&!saving?R.drawable.coach22_stop:R.drawable.coach22_send);
     }
     private MaterialButton flat(String label,Runnable click) {
-        MaterialButton button = new MaterialButton(requireContext(),null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        MaterialButton button = new MaterialButton(requireContext());
         button.setText(label);
-        button.setMinHeight(dp(48));
-        button.setStrokeWidth(0);
+        ViewStyles.secondary(button);
         button.setCornerRadius(dp(16));
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.card_surface)));
         button.setMinimumWidth(dp(48));
@@ -250,7 +240,8 @@ public final class CoachFragment extends ToolsFragment {
         Hub.receive(this, this::entry);
         requireActivity().getSupportFragmentManager().setFragmentResultListener("coach22.decision",
                 getViewLifecycleOwner(),(key,data)->{
-                    if(active!=null && ("suggestions".equals(active.mode()) || "duration".equals(active.mode())) && !busy())
+                    if(active==null || busy())return;
+                    if ("suggestions".equals(active.mode()) || "duration".equals(active.mode()))
                         entry(ChatViewModel.route("decision",data.getString("commitId")));
                 });
         chat.page.observe(getViewLifecycleOwner(), this::show);
@@ -308,7 +299,6 @@ public final class CoachFragment extends ToolsFragment {
         chat.readingY=-1;
         readingEarlier=false;
         jumpToLatest.setVisibility(View.GONE);
-        chat.reviewingSteps=false;
         assist.clear();
         if ("home".equals(args.getString("taskKind"))) CoachMemory.clear(this);
         detachedTopic=false;
@@ -371,6 +361,10 @@ public final class CoachFragment extends ToolsFragment {
         scroll.setVisibility(embedded?View.GONE:View.VISIBLE);
         clearTopic();
         active = page;
+        if(page==null || !reportOwner().equals(expandedReport)){
+            expandedReport=null;
+            reportDecision=null;
+        }
         if(page!=null && page.dataset().equals(seen.dataset)) assistance.bind(page);
         renderReferences();
         String draft=chat.draft(page);
@@ -381,6 +375,7 @@ public final class CoachFragment extends ToolsFragment {
         }
         live=events=null;
         weeklyBusy=false;
+        suggestions=null;
         binding.content.removeAllViews();
         WeekFragment old = weekly();
         if (page==null || !page.dataset().equals(seen.dataset)) {
@@ -497,7 +492,15 @@ public final class CoachFragment extends ToolsFragment {
             var menu=sheet("教练技能");
             for(var skill:CoachSkill.values())menu.option(skill.title,()->skill(skill));
             menu.show();
-        },()->plans(false),this::records,()->plans(true));
+        },()->plans(false),this::records,()->plans(true),endTopicAction());
+    }
+    private Runnable endTopicAction(){
+        if("week".equals(active.mode())){
+            var child=weekly();
+            return child!=null && child.hasTopic()?child::closeTopic:null;
+        }
+        if(!hasTopic)return null;
+        return ()->{ detachedTopic=true;clearTopic(); };
     }
     private void skill(CoachSkill skill){
         if(!chat.ownsInput(active))return;
@@ -812,60 +815,42 @@ public final class CoachFragment extends ToolsFragment {
     private GradientDrawable rounded(int color) {
         return ViewStyles.round(requireContext(),16,requireContext().getColor(color));
     }
-    private void action(CoachSkill prompt,int icon,int tint,int tile) {
-        TextView item=add(new TextView(requireContext()));
-        item.setText(prompt.title);
-        item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        item.setTextColor(requireContext().getColor(R.color.ink));
-        item.setTextSize(15);
-        item.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        boolean compact=getResources().getConfiguration().screenHeightDp<850;
-        item.setMinHeight(dp(compact?50:56));
-        item.setPadding(dp(13),dp(compact?5:9),dp(13),dp(compact?5:9));
-        if(compact)((LinearLayout.LayoutParams)item.getLayoutParams()).topMargin=dp(7);
-        item.setCompoundDrawablePadding(dp(12));
-        var square=rounded(tile);
-        square.setCornerRadius(dp(14));
-        var art=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),icon)).mutate();
-        art.setTint(requireContext().getColor(tint));
-        var start=new LayerDrawable(new Drawable[]{square,new InsetDrawable(art,dp(9))});
-        start.setBounds(0,0,dp(40),dp(40));
-        var end=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),R.drawable.v22_chevron));
-        end.setBounds(0,0,dp(17),dp(17));
-        item.setCompoundDrawablesRelative(start,null,end,null);
-        var bg=rounded(R.color.card_surface);
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1),requireContext().getColor(R.color.edge));
-        item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x203163D8),bg,null));
-        item.setOnClickListener(v->skill(prompt));
-    }
     private void welcome() {
-        boolean compact=getResources().getConfiguration().screenHeightDp<850;
-        binding.content.addView(new Space(requireContext()),-1,dp(compact?26:65));
-        ImageView logo=new ImageView(requireContext());
+        boolean compact=getResources().getConfiguration().screenHeightDp<650;
+        var body=new LinearLayout(requireContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(dp(16),dp(compact?24:78),dp(16),dp(16));
+        binding.content.addView(body,-1,-2);
+        var logo=new ImageView(requireContext());
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         logo.setImageResource(R.drawable.v22_robot);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        binding.content.addView(logo,-1,dp(compact?76:92));
-        TextView title=heading("今天想怎么练？");
-        title.setGravity(Gravity.CENTER);
-        title.setTextSize(22);
-        if(compact)((LinearLayout.LayoutParams)title.getLayoutParams()).topMargin=dp(5);
-        title.setPadding(0,0,0,0);
-        title.setTextColor(requireContext().getColor(R.color.ink));
-        TextView subtitle=text("从一个目标开始，或聊聊上次训练。");
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setTextSize(13);
-        if(compact)((LinearLayout.LayoutParams)subtitle.getLayoutParams()).topMargin=dp(4);
-        subtitle.setPadding(0,0,0,dp(compact?4:12));
-        subtitle.setTextColor(requireContext().getColor(R.color.muted));
+        body.addView(logo,dp(64),dp(64));
+        var title=ViewStyles.text(requireContext(),"今天想怎么练？",23,true,requireContext().getColor(R.color.ink));
+        title.setPadding(0,dp(10),0,dp(22));
+        body.addView(title);
+        var shortcuts=new LinearLayout(requireContext());
+        shortcuts.setOrientation(LinearLayout.VERTICAL);
+        body.addView(shortcuts,-2,-2);
         for(var skill:CoachSkill.HOME){
-            switch(skill){
-                case REVIEW -> action(skill,R.drawable.coach22_history,R.color.coach22_violet,R.color.coach22_lilac);
-                case PLAN -> action(skill,R.drawable.v22_sparkle,R.color.coach22_primary,R.color.coach22_sky);
-                case RECENT -> action(skill,R.drawable.coach22_chart,R.color.coach22_green,R.color.coach22_mint);
+            int icon=switch(skill){
+                case REVIEW -> R.drawable.coach22_history;
+                case PLAN -> R.drawable.v22_sparkle;
+                case RECENT -> R.drawable.coach22_chart;
                 default -> throw new IllegalStateException();
-            }
+            };
+            var link=ViewStyles.text(requireContext(),skill.title,15,false,requireContext().getColor(R.color.ink));
+            var art=Objects.requireNonNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(),icon)).mutate();
+            art.setTint(requireContext().getColor(R.color.v22_active));
+            art.setBounds(0,0,dp(19),dp(19));
+            link.setCompoundDrawablesRelative(art,null,null,null);
+            link.setCompoundDrawablePadding(dp(12));
+            link.setGravity(Gravity.CENTER_VERTICAL);
+            link.setPadding(dp(14),0,dp(14),0);
+            link.setMinHeight(dp(48));
+            link.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x203163D8),null,rounded(R.color.card_surface)));
+            link.setOnClickListener(v->skill(skill));
+            shortcuts.addView(link,-1,-2);
         }
         assistance.homeHint();
     }
@@ -904,9 +889,7 @@ public final class CoachFragment extends ToolsFragment {
                 args.putString("dayOrMonday",active.day());
                 entry(args);
             });
-        } else if (!active.rows().isEmpty()) {
-            var rows=active;
-            button("清空本机会话",false,()->clearHistory(rows,rows));
+
         }
     }
     private void bubble(TextView view,boolean me) {
@@ -924,34 +907,39 @@ public final class CoachFragment extends ToolsFragment {
     }
     private void ideas() {
         ChatCards feed=new ChatCards(binding.content);
-        feed.message(chat.command==null?"哪些地方可以调整？":chat.command,true);
-        var p=chat.preview(seen,active.day());
-        if(p==null || p.changes().isEmpty()) {
-            feed.message(p==null?"请选择尚未开练的计划，或先安排训练。":"这一天暂无可自动调整的目标。可查看依据或选择其他日期。",false);
-            button("选择训练日与查看决定",false,()->LocalPanels.suggestions(this,null));
-            button("去计划页",true,()->Hub.plan(this,active.day()==null?today():active.day()));
-            return;
+        if(chat.command!=null)feed.message(chat.command,true);
+        if(reportDecision!=null)return;
+        topic("继续追问训练建议…");
+        var card=new LinearLayout(requireContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14),dp(6),dp(14),dp(10));
+        card.setBackground(rounded(R.color.card_surface));
+        add(card);
+        suggestions=new InlineSuggestions(this,chat,seen,card,true);
+        var receipts=seen.local.stream().filter(l->LocalChanges.KIND.equals(l.kind) && l.day!=null)
+                .sorted(Comparator.comparing((Local l)->l.day).reversed()).collect(java.util.stream.Collectors.toList());
+        if(!receipts.isEmpty()){
+            var more=text("过去的调整记录  ⌄");
+            more.setTextSize(13);
+            more.setMinHeight(dp(48));
+            more.setGravity(Gravity.CENTER_VERTICAL);
+            more.setTextColor(requireContext().getColor(R.color.v22_active));
+            var list=new LinearLayout(requireContext());
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setVisibility(View.GONE);
+            add(list);
+            more.setOnClickListener(v->{
+                boolean open=list.getVisibility()!=View.VISIBLE;
+                if(open && list.getChildCount()==0)for(var receipt:receipts)
+                    list.addView(flat(receipt.day+"  ›",()->LocalPanels.receipt(this,receipt.id)),-1,-2);
+                list.setVisibility(open?View.VISIBLE:View.GONE);
+                more.setText(open?"过去的调整记录  ⌃":"过去的调整记录  ⌄");
+                if(open)feed.revealTop(list);
+            });
         }
-        topic(p.day()+" · 调整建议");
-        String title=seen.plan(p.day()).title;
-        if(title==null || title.isBlank())title="训练计划";
-        int count=p.changes().size();
-        feed.message("整理了 "+count+" 条本地建议。先看看前后差异，选择后再应用。",false);
-        var card=feed.card(R.drawable.v22_sparkle,"计划建议 · 本地","待选择",false,true);
-        feed.title(card,title+" · "+count+" 条建议",p.day()+" · 依据最近可比训练");
-        for(var change:p.changes())feed.delta(card,change.title(),Units.changeDetail(change.detail()));
-        feed.actions(card,"查看依据",()->LocalPanels.evidence(this,null),"逐项选择",false,
-                ()->LocalPanels.suggestions(this,p.day()));
-        TextView another=text("选择其他训练日或查看决定  ›");
-        another.setGravity(Gravity.CENTER);
-        another.setMinHeight(dp(48));
-        another.setTextSize(13);
-        another.setTextColor(requireContext().getColor(R.color.pine));
-        another.setOnClickListener(v->LocalPanels.suggestions(this,null));
     }
-    private void decision() {
+    private void decision(String id) {
         ChatCards feed=new ChatCards(binding.content);
-        String id=active.id();
         Local marker=seen.local(LocalChanges.KIND,id);
         var receipt=marker==null?null:LocalChanges.receipt(seen,marker);
         if(receipt==null) {
@@ -973,40 +961,42 @@ public final class CoachFragment extends ToolsFragment {
         ChatCards feed=new ChatCards(binding.content);
         if(!detachedTopic && (active.card()==null || (!active.card().header().archived && active.card().header().consent==chat.grant()))) {
             discussion=Discussion.review(seen,selected,chat.grant());
-            topic(title);
+            topic("继续追问这次复盘…");
         }
-        var card=feed.card(R.drawable.coach22_chart,title,"本地统计",true,false);
+        var card=feed.card(R.drawable.coach22_chart,title,"详情  ›",true,false,
+                ()->LocalPanels.evidence(this,selected));
         card.addView(ReviewCard.report(this,seen,selected),-1,-2);
-        feed.actions(card,"完整复盘",()->LocalPanels.evidence(this,selected),"查看调整建议",false,
-                ()->go("suggestions"));
+        if(reportDecision==null && (active.card()==null || !active.card().header().archived))
+            suggestions=new InlineSuggestions(this,chat,seen,card,false);
     }
-    private void inspect(String workout,boolean four) {
-        if (!four && workout==null) {
-            var newest=Training.history(seen).stream().filter(TrainingStats::validSession).findFirst();
-            if (newest.isPresent()) workout=newest.get().id;
+    boolean applySuggestions(State source,LocalChanges.Preview preview,Set<String> selection) {
+        if(busy() || binding==null || !chat.ownsInput(active) || selection.isEmpty()
+                || suggestions==null || suggestions.current()!=preview || seen.version!=source.version
+                || !seen.dataset.equals(source.dataset) || !LocalDate.now().toString().equals(preview.today())){
+            toast("计划或日期已变化，请重新核对");
+            return false;
         }
-        final String selected=workout;
-        if(!four && selected!=null && active.workout()==null)chat.remember("review",null,null,selected);
+        var owner=reportOwner();
+        String commit=Models.id();
+        gym.decideTargets(source,preview,selection,false,commit,updated->{
+            if(binding==null || active==null || !owner.equals(reportOwner())
+                    || updated.local(LocalChanges.KIND,commit)==null)return;
+            expandedReport=owner;
+            reportDecision=commit;
+            render(vm.screen.getValue());
+        });
+        return true;
+    }
+    private void inspect(String selected,boolean four) {
         var records=Training.history(seen).stream().filter(TrainingStats::validSession)
                 .filter(w -> four ? w.day.compareTo(LocalDate.now().minusDays(27).toString())>=0 && w.day.compareTo(today())<=0
                         : w.id.equals(selected)).collect(java.util.stream.Collectors.toList());
         ChatCards feed=new ChatCards(binding.content);
-        feed.message(chat.command!=null?chat.command:four?"看看最近四周":"复盘这次训练",true);
+        if(chat.command!=null)feed.message(chat.command,true);
         String range=four?LocalDate.now().minusDays(27)+" 至 "+today():
                 records.isEmpty()?"所选训练":records.get(0).day;
         int groups=records.stream().mapToInt(TrainingStats::completedGroups).sum();
         String source=range+" · "+records.size()+" 场有效训练 · "+groups+" 个工作组";
-        StringJoiner days=new StringJoiner("\n");
-        for(var w:records)days.add(w.day+" · "+TrainingStats.completedGroups(w)+" 个工作组"
-                +(w.snapshot==null?" · 手动训练":" · 计划 "+TrainingStats.plannedGroups(w.snapshot)+" 组"));
-        String count="本机 · 已核对 "+records.size()+" 场训练";
-        var toggle=flat(count+(chat.reviewingSteps?"  ⌃":"  ›"),()->{
-            chat.reviewingSteps=!chat.reviewingSteps;
-            render(vm.screen.getValue());
-        });
-        binding.content.addView(toggle);
-        if(chat.reviewingSteps)text(source+"\n按已结束的有效训练筛选，排除热身及无效组。"
-                +(records.isEmpty()?"未找到符合条件的记录。":"\n"+days));
         if (records.isEmpty()) { heading("没有可复盘的有效场次"); button("去计划页",true,()->Hub.plan(this,today()));return; }
         var record=records.get(0);
         if(four)feed.message(source+"。总量变化不代表力量增长，需要对照同动作、同口径实绩。",false);
@@ -1178,13 +1168,6 @@ public final class CoachFragment extends ToolsFragment {
         var h=card.header();
         heading((h.title==null || h.title.isBlank()?"教练会话":h.title)+(h.day==null?"":" · "+h.day));
         if ("chat".equals(h.taskKind)) {
-            add(flat("会话管理",()->{
-                var dialog=sheet("会话管理");
-                if (!h.archived) dialog.option("修改名称",()->rename(card));
-                dialog.option(h.archived?"恢复会话":"归档为只读",()->chat.manage(card,"archive",null));
-                dialog.option("删除此会话",()->remove(card));
-                dialog.show();
-            }));
             if (h.archived || card.turns().isEmpty()) text(h.archived?"归档只读":h.status);
             transcript(new ChatCards(binding.content),card);
             if(readingY>=0) {
@@ -1204,25 +1187,30 @@ public final class CoachFragment extends ToolsFragment {
         } else if ("已完成".equals(h.status) && ("four".equals(h.taskKind)||h.workoutId!=null)) {
             reviewEvidence(h.day,"four".equals(h.taskKind),h.sourceVersion,h.workoutId);
         }
-        text("本机保存 · 约 "+((card.bytes()+1023)/1024)+" KiB");
-        if (!h.archived) button("修改名称",false,()->rename(card));
-        button(h.archived?"恢复会话":"归档为只读",false,()->chat.manage(card,"archive",null));
-        button("删除此会话",false,()->remove(card));
     }
-    private void rename(DailyThreads.Card card) {
-        EditText name=new EditText(requireContext());
-        name.setText(card.header().title);
-        showDialog(new MaterialAlertDialogBuilder(requireContext()).setTitle("会话名称").setView(name)
-                .setPositiveButton("保存",(d,i)->chat.manage(card,"rename",name.getText().toString())).setNegativeButton("取消",null));
-    }
-    private void remove(DailyThreads.Card card) {
-        confirm("删除此会话？","已确认的计划及偏好保留。","删除",()->{
-            if (busy() || active.card()!=card) return;
-            vm.select(seen,null);
-            chat.manage(card,"delete",null);
-        });
-    }
+
     private void render(CoachViewModel.Screen screen) {
+        renderConversation(screen);
+        if(binding!=null && seen!=null && active!=null && reportDecision!=null && reportOwner().equals(expandedReport)
+                && !busy() && seen.local(LocalChanges.KIND,reportDecision)!=null){
+            var receipt=LocalChanges.receipt(seen,seen.local(LocalChanges.KIND,reportDecision));
+            if(receipt!=null){
+                String id=reportDecision;
+                var line=new LinearLayout(requireContext());
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                var message=ViewStyles.text(requireContext(),receipt.declined()?"已保留原计划":"已应用选中的调整",
+                        14,false,requireContext().getColor(R.color.coach22_green));
+                message.setGravity(Gravity.START);
+                line.addView(message,new LinearLayout.LayoutParams(0,-2,1));
+                var link=flat("查看决定  ›",()->LocalPanels.receipt(this,id));
+                link.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+                line.addView(link,-2,-2);
+                line.setPadding(dp(12),0,0,0);
+                add(line);
+            }
+        }
+    }
+    private void renderConversation(CoachViewModel.Screen screen) {
         if (seen==null || binding==null || active==null || "week".equals(active.mode())) return;
         updateSend(busy());
         if (screen!=null && screen.busy() && live!=null) {
@@ -1236,6 +1224,7 @@ public final class CoachFragment extends ToolsFragment {
         else if(live!=null)chat.visibleTurns=ChatViewModel.WINDOW;
         clearTopic();
         live=events=null;
+        suggestions=null;
         binding.content.removeAllViews();
         if (!active.message().isEmpty()) text(active.message());
         if ("assist".equals(active.mode())) {
@@ -1284,7 +1273,7 @@ public final class CoachFragment extends ToolsFragment {
             return;
         }
         if ("suggestions".equals(active.mode())) {ideas();return;}
-        if ("decision".equals(active.mode())) {decision();return;}
+        if ("decision".equals(active.mode())) {decision(active.id());return;}
         if (task!=null && (!vm.vault.enabled() || task.consent!=vm.vault.version()
                 || !task.dataset.equals(seen.dataset) || task.version!=seen.version)) {
             text("授权或训练记录已变化，请重新核对。");
@@ -1316,16 +1305,18 @@ public final class CoachFragment extends ToolsFragment {
             });
             if (result.text != null) new ChatCards(binding.content).message(result.text,false);
             if (task.review) reviewEvidence(task.day,task.fourWeeks,task.version,task.workoutId);
-            if (task.review) button("去计划页",false,()->Hub.plan(this,today()));
             if (result.plan != null) preview(task);
             for (Preference p : result.candidates) candidate(task, p);
             if ("question".equals(result.kind)) form(task);
             if (!task.review) button("取消任务并清除候选", false, vm::cancel);
-            text("请求 " + result.requests + " 次 · 工具 " + result.toolCalls + " 次 · 压缩 " + result.compactions
+            String usage="请求 " + result.requests + " 次 · 工具 " + result.toolCalls + " 次 · 压缩 " + result.compactions
                     + " 次\n已知输入 " + (result.requests>result.unknownUsage?result.promptTokens:"未知") + " token（缓存命中 " + (result.cacheSamples>0?result.cacheHitTokens:"未知")
-                    + "）· 输出 " + (result.requests>result.unknownUsage?result.completionTokens:"未知") + " · 未知用量 " + result.unknownUsage + " 次");
+                    + "）· 输出 " + (result.requests>result.unknownUsage?result.completionTokens:"未知") + " · 未知用量 " + result.unknownUsage + " 次";
+            add(flat("本次执行详情",()->showDialog(new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("本次执行详情").setMessage(usage+(screen.events().isBlank()?"":"\n\n"+screen.events()))
+                    .setPositiveButton("关闭",null))));
         }
-        if (!screen.events().isEmpty()) {
+        if (task.result==null && !screen.events().isEmpty()) {
             button("查看操作记录", false, () -> showDialog(new MaterialAlertDialogBuilder(requireContext())
                     .setTitle("操作记录").setMessage(screen.events()).setPositiveButton("关闭", null)));
         }
@@ -1348,7 +1339,7 @@ public final class CoachFragment extends ToolsFragment {
                 excluded.addAll(previous.excluded);
                 clarification=prompt;
                 clarificationLimit=minutes;
-                topic(previous.day+" · 补充训练条件");
+                topic("补充训练条件…");
             }
             button("排除本次不做的动作", false, this::chooseExclusions);
             MaterialCheckBox react = add(new MaterialCheckBox(requireContext()));
@@ -1411,12 +1402,17 @@ public final class CoachFragment extends ToolsFragment {
         discussion=null;
         candidatePlan=null;
         clarification=clarificationLimit=null;
-        if(contextBar!=null)contextBar.setVisibility(View.GONE);
+        hasTopic=false;
+        if(input!=null)input.setHint("和教练聊聊…");
     }
     private void topic(String label) {
         if(detachedTopic)return;
-        subject.setText(getString(R.string.coach_discussing,label));
-        contextBar.setVisibility(View.VISIBLE);
+        hasTopic=true;
+        input.setHint(label);
+    }
+    void weekSubject(String hint) {
+        if(input!=null && active!=null && "week".equals(active.mode()))
+            input.setHint(hint);
     }
     private boolean localReply(String value) {
         if(detachedTopic || active==null)return false;
@@ -1438,7 +1434,7 @@ public final class CoachFragment extends ToolsFragment {
         }
         if(discussion!=null)response=discussion.answer(seen,chat.grant(),value);
         else if("suggestions".equals(active.mode()) && Discussion.follow(value)) {
-            var p=chat.preview(seen,active.day());
+            var p=suggestions==null?null:suggestions.current();
             if(p==null || p.changes().isEmpty())return false;
             StringJoiner lines=new StringJoiner("\n",p.day()+" · 根据最近可比训练\n","");
             for(var item:p.changes())lines.add(item.title()+" · "+Units.changeDetail(item.detail()));
@@ -1476,7 +1472,7 @@ public final class CoachFragment extends ToolsFragment {
 
     private void preview(CoachTask task) {
         candidatePlan=task;
-        topic(task.day+" · 第 "+task.preview+" 版");
+        topic("继续调整这份计划…");
         Coach.Result result = task.result;
         Plan old = seen.plan(task.day);
         text("预计 " + (result.seconds + 59) / 60 + " 分钟 · " + (old == null ? "新计划" : "替换版本 " + old.revision)
@@ -1638,8 +1634,7 @@ public final class CoachFragment extends ToolsFragment {
         menu=null;
         excluded.clear();
         clearTopic();
-        contextBar=null;
-        subject=null;
+        suggestions=null;
         preparing=false;
         input=null; send=null; attachments=null; week=null; scroll=null; active=null; seen=null;
         weeklyBusy=false;

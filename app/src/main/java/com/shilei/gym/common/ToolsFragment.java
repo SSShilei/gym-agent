@@ -56,9 +56,8 @@ public abstract class ToolsFragment extends Fragment {
         return label;
     }
     protected MaterialButton button(String name, boolean primary, Runnable action) {
-        MaterialButton button = new MaterialButton(requireContext(), null, primary
-                ? com.google.android.material.R.attr.materialButtonStyle
-                : com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        MaterialButton button = new MaterialButton(requireContext());
+        if (!primary) ViewStyles.secondary(button);
         button.setText(name);
         button.setAllCaps(false);
         button.setMinHeight(dp(52));

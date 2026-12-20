@@ -49,11 +49,11 @@ final class Editor {
     }
 
     EditText count(String label,int n,int min,int max) {
-        return SheetCounter.number(page,box,label,n,min,max,1);
+        return SheetCounter.number(box,label,n,min,max,1);
     }
 
     EditText bodyWeight(MassUnit initial,Integer previous) {
-        var counter=new SheetCounter(page,box,"体重 "+initial,null,initial,(input,direction) -> {
+        var counter=new SheetCounter(box,"体重 "+initial,null,initial,(input,direction) -> {
             var unit=Units.unit(input);
             BigDecimal current=value(input).isEmpty()?null:unit.decimal(value(input));
             if (current==null && previous!=null) current=unit.number(previous);

@@ -217,7 +217,7 @@ public class AssistPageTest {
                     case REVIEW,RECENT->"没有可复盘的有效场次";
                     case PLAN->"完整周排课";
                     case ADJUST->"试排 30 分钟";
-                    case NEXT->"选择训练日与查看决定";
+                    case NEXT->"下次训练建议";
                 };
                 await(()->find(root,result)!=null,skill.id);
                 assertEquals("保留我的草稿",input.getText().toString());

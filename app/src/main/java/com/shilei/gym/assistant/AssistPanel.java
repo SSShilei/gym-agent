@@ -48,9 +48,8 @@ final class AssistPanel {
         }
     }
     private void action(LinearLayout box,String label,boolean primary,Runnable click) {
-        MaterialButton button=new MaterialButton(host.requireContext(),null,primary?
-                com.google.android.material.R.attr.materialButtonStyle:
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        var button=new MaterialButton(host.requireContext());
+        if(!primary)com.shilei.gym.ui.ViewStyles.secondary(button);
         button.setText(label);
         button.setAllCaps(false);
         var owner=vm.session;
@@ -111,7 +110,8 @@ final class AssistPanel {
         return !Planning.locked(state(),task.day) && task.day.compareTo(LocalDate.now().toString())>=0;
     }
 
-    void tools(){
+    void tools(){ tools(false); }
+    private void tools(boolean exercisesOnly){
         var task=vm.session;
         if(!working() || task==null)return;
         var menu=host.options(task.day+" · 训练安排");
@@ -121,14 +121,16 @@ final class AssistPanel {
                 throw new IllegalStateException("请先结束当前查询或重新核对计划");
             action.run();
         });
-        if(vm.granted())menu.option("关闭本次对话授权",()->{
+        if(!exercisesOnly && vm.granted())menu.option("关闭本次对话授权",()->{
             vm.forgetGrant();
             if(vm.busy || vm.paused)vm.stop();
             else host.refreshAssist();
         });
         if(!vm.busy && !vm.paused){
-            if(vault.enabled())menu.option("发送范围与本机处理",()->run.accept(this::scope));
-            menu.option("切换日期",()->run.accept(this::chooseDay));
+            if(!exercisesOnly){
+                if(vault.enabled())menu.option("发送范围与本机处理",()->run.accept(this::scope));
+                menu.option("切换日期",()->run.accept(this::chooseDay));
+            }
             var plan=task.plan(state());
             if(plan!=null && !plan.entries.isEmpty() && editable(task)){
                 int index=0;
@@ -137,17 +139,13 @@ final class AssistPanel {
                     host.refreshAssist();
                     edit(e);
                 }));
-                menu.option("试排 30 分钟",()->run.accept(()->propose(30,List.of())));
-                menu.option("其他时长",()->run.accept(this::duration));
             }
-            menu.option(editable(task)?"在计划页手动编辑":"查看当日安排",()->run.accept(()->Hub.plan(host,task.day)));
-            menu.option("本周目标与复查",this::manage);
+            if(!exercisesOnly)menu.option(editable(task)?"在计划页手动编辑":"查看当日安排",()->run.accept(()->Hub.plan(host,task.day)));
         }
-        menu.option("重量换算",this::convert);
-        menu.show();
+        if(menu.body().getChildCount()>0)menu.show();
     }
     private void duration(){
-        number("总时长上限（分钟）","30",n->propose(n,List.of()));
+        number("总时长上限（分钟）",30,1,300,5,n->propose(n,List.of()));
     }
 
     void homeHint() {
@@ -177,7 +175,7 @@ final class AssistPanel {
         String progress=CoachFollow.progress(state(),clock());
         int goal=CoachFollow.goalDays(state(),clock());
         menu.option(goal==0?"设置本周训练日目标":progress.isEmpty()?"已静音 · 修改并恢复目标":progress+" · 修改",
-                ()->number("本周练几天？同日多场计一天",String.valueOf(goal==0?3:goal),
+                ()->number("本周训练天数",goal==0?3:goal,1,7,1,
                 n->gym.write(state(),s->CoachFollow.goal(s,n,clock()))));
         if(goal>0){
             if(!progress.isEmpty())menu.option("静音本周目标",()->gym.write(state(),s->CoachFollow.mute(s,clock())));
@@ -250,19 +248,24 @@ final class AssistPanel {
         vm.session.stage(next);
         vm.session.retryId=id;
     }
-    private void number(String title,String initial,Consumer<Integer> submit) {
-        var field=new EditText(host.requireContext());
-        field.setInputType(InputType.TYPE_CLASS_NUMBER);
-        field.setText(initial);
-        field.selectAll();
+    private void number(String title,int initial,int min,int max,int step,Consumer<Integer> submit) {
         var before=vm.session;
         State source=state();
-        host.display(dialog(title).setView(field).setPositiveButton("确定",(d,i)->safely(()->{
+        var menu=host.options(title);
+        var field=com.shilei.gym.ui.SheetCounter.number(menu.body(),"范围 "+min+"–"+max,initial,min,max,step);
+        var done=new MaterialButton(host.requireContext());
+        done.setText("确定");
+        done.setOnClickListener(v->safely(()->{
             if(source!=state() || before!=vm.session)throw new IllegalStateException("讨论对象已变化");
-            String raw=field.getText().toString();
-            if(raw.length()>4 || raw.isEmpty() || Integer.parseInt(raw)<=0)throw new IllegalArgumentException("请填写正整数");
-            submit.accept(Integer.valueOf(raw));
-        })).setNegativeButton("取消",null));
+            int value;
+            try {value=Integer.parseInt(field.getText().toString().trim());}
+            catch(NumberFormatException invalid){field.setError("请输入整数");return;}
+            if(value<min || value>max){field.setError("请输入 "+min+" 至 "+max+" 之间的整数");return;}
+            menu.dismiss();
+            submit.accept(value);
+        }));
+        menu.pin(done);
+        menu.show();
     }
     void convert(){
         var field=new EditText(host.requireContext());
@@ -298,11 +301,12 @@ final class AssistPanel {
     private void edit(Entry e) {
         var task=vm.session;
         var menu=host.options(e.name);
-        menu.option("工作组数",()->number("工作组数",String.valueOf(PlanFill.groupCount(e)),
+        var first=e.sets.stream().filter(PlanFill::ordinary).findFirst().orElse(null);
+        menu.option("工作组数",()->number("工作组数",PlanFill.groupCount(e),1,100,1,
                 n->propose(0,List.of(new CoachFollow.Edit(e.id,n,null,null)))));
-        if(!e.timed)menu.option("每组次数",()->number("每组次数","8",
+        if(!e.timed)menu.option("每组次数",()->number("每组次数",first==null || first.count==null?8:first.count,1,10000,1,
                 n->propose(0,List.of(new CoachFollow.Edit(e.id,null,n,null)))));
-        menu.option("休息秒数",()->number("组间休息（秒）","90",
+        menu.option("休息秒数",()->number("组间休息（秒）",first==null?90:first.restSeconds,0,3600,15,
                 n->propose(0,List.of(new CoachFollow.Edit(e.id,null,null,n)))));
         menu.option("查看最近可比记录",()->{
             if(vm.session!=task)return;
@@ -431,7 +435,7 @@ final class AssistPanel {
             }else{
                 cards.message("想怎么调整这次训练？可以直接告诉我时间或想保留的动作。",false);
                 cards.actions(content,"其他时长",this::duration,"试排 30 分钟",false,()->propose(30,List.of()));
-                link(content,"查看 "+task.day+" 的 "+plan.entries.size()+" 个动作  ›",this::tools);
+                link(content,"查看 "+task.day+" 的 "+plan.entries.size()+" 个动作  ›",()->tools(true));
             }
         }
         if((reviewVisible || !vm.receipt.isBlank()) && editable(task))

@@ -338,6 +338,32 @@ public class DeviceUiTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test public void durationPreviewStaysOnPlanAndCanRetry() throws Exception {
+        dashboard(90);
+        var repo=new GymRepository(isolated);
+        long version=repo.read().version;
+        tab(R.id.week);
+        scrollClick("调整训练");
+        await("duration controls",a->locate(screenshotWindow(a).getDecorView(),"预览时长调整")!=null);
+        capture("duration-picker");
+        sheet("15 分钟");
+        sheet("＋");
+        await("five minute step",a->locate(screenshotWindow(a).getDecorView(),"20")!=null);
+        scenario.onActivity(a->((android.widget.EditText)locate(screenshotWindow(a).getDecorView(),"20")).setText("1"));
+        sheet("预览时长调整");
+        await("retry without navigation",a->{
+            var panel=screenshotWindow(a).getDecorView();
+            return locate(panel,"预览时长调整")!=null && locate(panel,"1")!=null && locate(panel,"去计划页")==null;
+        });
+        sheet("45 分钟");
+        sheet("预览时长调整");
+        await("same panel",a->locate(screenshotWindow(a).getDecorView(),"修改时长")!=null);
+        sheet("×");
+        destination(R.id.week);
+        assertEquals(version,repo.read().version);
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test public void inlinePlanAndWholeDayRest() throws Exception {
         dashboard(90);
         String today=LocalDate.now().toString();

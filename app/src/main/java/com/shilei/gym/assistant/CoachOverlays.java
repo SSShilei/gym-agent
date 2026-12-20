@@ -63,7 +63,7 @@ final class CoachOverlays extends Dialog {
         lp.setMargins(dp(10),dp(4),dp(10),dp(4));
         panel.addView(line,lp);
     }
-    void plus(View anchor,Runnable skills,Runnable plan,Runnable record,Runnable action){
+    void plus(View anchor,Runnable skills,Runnable plan,Runnable record,Runnable action,Runnable endTopic){
         var scroller=new ScrollView(context);
         panel.setPadding(dp(6),dp(4),dp(6),dp(4));
         panel.addView(row("教练技能  ›",R.drawable.v22_sparkle,skills));
@@ -71,6 +71,7 @@ final class CoachOverlays extends Dialog {
         panel.addView(row("引用计划",R.drawable.tab_week,plan));
         panel.addView(row("引用记录",R.drawable.coach22_history,record));
         panel.addView(row("选择动作",R.drawable.v22_dumbbell,action));
+        if(endTopic!=null)panel.addView(row("结束本次讨论",R.drawable.coach_write,endTopic));
         scroller.addView(panel);
         scroller.setBackground(ViewStyles.round(context,16,context.getColor(R.color.card_surface)));
         setContentView(scroller);
@@ -141,6 +142,8 @@ final class CoachOverlays extends Dialog {
         var scroll=new ScrollView(context);
         scroll.addView(list);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        var counts=new HashMap<String,Integer>();
+        for(var item:history)counts.merge(item.title(),1,Integer::sum);
         Consumer<String> filter=term->{
             list.removeAllViews();
             int previous=-1;
@@ -156,7 +159,9 @@ final class CoachOverlays extends Dialog {
                     list.addView(section);
                     previous=bucket;
                 }
-                var label=row(item.title()+(item.pending()?"  · 待确认":""),0,()->open.accept(item));
+                String stamp=counts.get(item.title())>1 ? " · "+Instant.ofEpochMilli(item.updated()).atZone(zone)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm",Locale.CHINA)):"";
+                var label=row(item.title()+stamp+(item.pending()?"  · 待确认":""),0,()->open.accept(item));
                 label.setContentDescription(item.title()+" · "+item.detail());
                 label.setMaxLines(1);
                 label.setEllipsize(TextUtils.TruncateAt.END);

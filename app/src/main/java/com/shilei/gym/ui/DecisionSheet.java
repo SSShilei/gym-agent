@@ -1,7 +1,9 @@
 package com.shilei.gym.ui;
 
 import android.os.Bundle;
-import android.text.InputType;
+import android.widget.LinearLayout;
+import com.google.android.material.button.MaterialButton;
+import com.shilei.gym.R;
 import android.view.View;
 import android.widget.EditText;
 import androidx.annotation.NonNull;
@@ -21,7 +23,8 @@ import java.util.concurrent.*;
 public final class DecisionSheet extends LocalSheet {
     private String day, commitId;
     private boolean duration, pending;
-    private int minutes;
+    private int minutes, chosenMinutes=30;
+    private EditText durationField;
     private final Set<String> selected = new HashSet<>();
     private Projection model;
     private android.widget.TextView badge;
@@ -50,6 +53,7 @@ public final class DecisionSheet extends LocalSheet {
         if ("receipt".equals(requireArguments().getString("kind"))) commitId = requireArguments().getString("workoutId");
         if (saved != null) {
             minutes = saved.getInt("minutes");
+            chosenMinutes=saved.getInt("chosenMinutes",30);
             commitId = saved.getString("commit");
             selected.addAll(Objects.requireNonNull(saved.getStringArrayList("selection")));
         }
@@ -57,19 +61,26 @@ public final class DecisionSheet extends LocalSheet {
         gym.state().observe(getViewLifecycleOwner(), this::bind);
         model.result.observe(getViewLifecycleOwner(), result -> {
             if (result == null || seen == null || !valid(seen) || pending) return;
-            if (result.preview == null) message(result.error);
+            if (result.preview == null) {
+                if(duration && minutes>0){minutes=0;selected.clear();durationPicker();label(result.error,false);}
+                else message(result.error);
+            }
             else if (result.preview.day().equals(day) && result.preview.minutes() == LocalChanges.limit(seen,day,minutes))
                 choices(result.preview);
         });
     }
 
-    @Override public void onDestroyView() { badge=null; super.onDestroyView(); }
+    @Override public void onDestroyView() { durationField=null; badge=null; super.onDestroyView(); }
 
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("day",day);
         out.putString("commit",commitId);
         out.putInt("minutes",minutes);
+        if(durationField!=null){
+            try {chosenMinutes=Editor.number(durationField,1,300);}catch(IllegalArgumentException ignored){}
+        }
+        out.putInt("chosenMinutes",chosenMinutes);
         out.putStringArrayList("selection",new ArrayList<>(selected));
     }
 
@@ -140,7 +151,7 @@ public final class DecisionSheet extends LocalSheet {
                 row.setBackground(ui.fill(ui.paper,16));
                 row.setPadding(dp(14),dp(12),dp(14),dp(12));
                 row.addView(ui.text(parts[0],15,parts[0].endsWith("已采纳")?ui.green:ui.ink,true));
-                if(parts.length==2) ui.add(row,ui.text(compact(Units.changeDetail(parts[1])),14,ui.sub,false),6);
+                if(parts.length==2) ui.add(row,ui.text(Units.compactChange(Units.changeDetail(parts[1])),14,ui.sub,false),6);
                 ui.add(panel.content,row,10);
             }
         }
@@ -152,43 +163,36 @@ public final class DecisionSheet extends LocalSheet {
             message("仅可调整今天已安排、尚未开练的计划。");
             return;
         }
-        label("本机预览 · 保留热身、动作顺序、超级组和递减组。已有时长限制取较短值。",false);
-        for (int preset : new int[]{15,25,30,45}) button(preset+" 分钟", () -> {
-            minutes = preset;
+        durationField=SheetCounter.number(panel.content,"时长上限（分钟）",chosenMinutes,1,300,5);
+        var presets=new LinearLayout(requireContext());
+        panel.content.addView(presets,-1,-2);
+        for(int preset:new int[]{15,25,30,45}){
+            var chip=new MaterialButton(requireContext());
+            ViewStyles.secondary(chip);
+            chip.setPadding(dp(2),0,dp(2),0);
+            chip.setText(getString(R.string.v22_duration_minutes,preset));
+            chip.setOnClickListener(v->durationField.setText(String.valueOf(preset)));
+            var layout=new LinearLayout.LayoutParams(0,-2,1);
+            layout.setMargins(dp(2),dp(6),dp(2),0);
+            presets.addView(chip,layout);
+        }
+        label("只预览今天的调整，保留热身、动作顺序和组合。",false);
+        if(requireArguments().getBoolean("offerCoach")){
+            var link=button("和教练讨论动作与复查  ›",()->{
+                Hub.coach(this,"assist",day,null);
+                dismiss();
+            });
+            link.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT));
+        }
+        panel.apply.setCornerRadius(dp(16));
+        action("预览时长调整",()->{
+            try { minutes=chosenMinutes=Editor.number(durationField,1,300); }
+            catch(IllegalArgumentException invalid){durationField.setError(invalid.getMessage());return;}
+            durationField=null;
             load();
         });
-        EditText custom = new EditText(requireContext());
-        custom.setHint("自填分钟数（1–300）");
-        custom.setMinHeight(dp(52));
-        custom.setInputType(InputType.TYPE_CLASS_NUMBER);
-        panel.content.addView(custom);
-        action("预览时长调整", () -> {
-            try { minutes = Integer.parseInt(custom.getText().toString().trim()); }
-            catch (NumberFormatException error) { minutes = 0; }
-            if (minutes < 1 || minutes > 300) {
-                minutes = 0;
-                custom.setError("请输入 1 至 300 分钟");
-            } else load();
-        });
-    }
-
-    /** Combine adjacent equal working sets and keep separate automatic warm-up changes. */
-    private static String compact(String detail) {
-        String[] rows=detail.split("\n");
-        int count=0;
-        String first=null;
-        for(String row:rows) {
-            int pos=row.indexOf("组  ");
-            if(!row.startsWith("第 ") || pos<0) break;
-            String values=row.substring(pos+3);
-            if(first!=null && !first.equals(values)) return detail;
-            first=values;
-            count++;
-        }
-        if(count<2) return detail;
-        String combined=count+" 组 · "+first;
-        for(int i=count;i<rows.length;i++) combined+="\n"+rows[i];
-        return combined;
+        panel.apply.setBackgroundTintList(android.content.res.ColorStateList.valueOf(requireContext().getColor(R.color.v22_primary)));
+        panel.apply.setTextColor(android.graphics.Color.WHITE);
     }
 
     private void choices(Preview preview) {
@@ -227,7 +231,7 @@ public final class DecisionSheet extends LocalSheet {
             label(duration ? "当前计划已经符合时长要求。" : "暂无可以自动应用的目标。",true);
             for (String reason : preview.unchanged()) label(reason,false);
             history();
-            action("去计划页",this::plan);
+            action("完成",this::dismiss);
             return;
         }
         for (Change change : preview.changes()) {
@@ -255,7 +259,7 @@ public final class DecisionSheet extends LocalSheet {
                     refresh(preview);
                 });
                 card.addView(check,-1,-2);
-                String diff=compact(Units.changeDetail(change.detail()));
+                String diff=Units.compactChange(Units.changeDetail(change.detail()));
                 var detail=ui.text(diff,14,ui.blue,true);
                 var reason=ui.text(change.reason(),12,ui.sub,false);
                 int start=dp(ui.compact?12:44);
@@ -302,6 +306,7 @@ public final class DecisionSheet extends LocalSheet {
         clear("正在保存决定");
         gym.decideTargets(seen,preview,choice,decline,id,updated -> {
                     if (!isAdded() || updated.local(LocalChanges.KIND,id)==null) return;
+                    if(requireArguments().getBoolean("offerCoach"))return;
                     Bundle result = new Bundle();
                     result.putString("day",preview.day());
                     result.putString("commitId",id);
