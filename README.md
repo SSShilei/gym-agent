@@ -1,6 +1,6 @@
 # Gym Agent
 
-个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前交付为 [V2.2 正式 APK · 0.2.3](https://github.com/SSShilei/gym-agent/releases/download/v0.2.3/Gym-Agent-0.2.3.apk)，真机和模型验证范围见[测试报告](docs/dev/COACH_023.md)。
+个人使用的独立 Android 应用。可离线安排训练、逐组记录与恢复、查询历史、手动记餐、记录身体数据，并通过系统文件选择器备份。可选 DeepSeek 教练和餐照识别默认关闭。当前正式构建为 [0.2.5](CHANGELOG.md#025)，包含[持续教练](docs/dev/COACH_CONTINUOUS_ACCEPTANCE.md)、[计划和模板编辑](docs/dev/PLAN_INTERACTION_REVIEW.md)、公斤与磅切换和离线动作示范。
 
 [版本记录与下载](CHANGELOG.md) · [原型与 Android 对照图](docs/dev/V22_VISUAL.md) · [交互与验收](docs/dev/TRAINING_AGENT_DESIGN_V2.md) · [审查记录](docs/dev/V22_CODE_REVIEW.md)
 
@@ -10,13 +10,13 @@
 2. 在「今天」选择训练或建立计划。胸、背、肩、腿分别保存配置，「其他」从空列表自由组合。开始后按组记录。用「切换动作」查看进度并恢复跳过的组。最近一组可从回执撤销。收起后从「今天」继续，结束须核对并确认。未保存输入在强制停止后可能丢失。
 3. 在「历史」查看计划快照和实绩，按场次纠错。在「身体」补录测量。同日趋势取最后一次，详细记录全部保留。
 4. 在「今天 → 饮食 → 记一餐」选择食物、输入标签或先留待补项。确认后才计入当天。编辑餐次时可追加或跨日移动。
-5. 「AI 教练」里可以直接提问、查看本机统计或点「帮我安排一周训练」。生成草案后点日期修改动作，也可以输入「周一第1项改成4组」，先核对再导入。
+5. 「AI 教练」里可以直接提问、查看本机统计或点「帮我安排训练」。生成草案后点日期修改动作，也可以输入「周一第1项改成4组」，先核对再导入。
 6. 「计划」中点日期范围切周，点动作编辑组目标。顶栏可直接进入「模板」和「动作库」。模板先预览再排课，编辑模板后可单独同步已排日期。动作详情可直接设置目标并加入所选日，「场地与器械」在动作库右上角。「更多」提供本周计划工作组、编辑当天计划、另存模板和设为休息，按当天状态显示。点动作卡可加减组数、重量、次数或时长，也可选休息预设。排课规则在模板列表底部。
 7. 在「设置 → 备份与恢复」将明文 JSON 保存到可信位置。仅迁移已保存业务数据及开练日期。进行中和放弃场次详情、会话、私有图片、凭据及待确认任务不导出。恢复是整份替换，先导出原数据并核对变更数量。
 
 ## 可选云端功能
 
-在「设置 → 云端功能与教练偏好」输入自己的密钥并启用。模型名可配置，请参照 [DeepSeek 接口说明](https://api-docs.deepseek.com/zh-cn/) 和[图像输入说明](https://api-docs.deepseek.com/zh-cn/guides/vision/)。每次操作需另行确认发送，可能产生费用。关闭功能无法收回已发送的内容。
+在「设置 → 云端功能与教练偏好」输入自己的密钥并启用。模型名可配置，请参照 [DeepSeek 接口说明](https://api-docs.deepseek.com/zh-cn/) 和[图像输入说明](https://api-docs.deepseek.com/zh-cn/guides/vision/)。发送前核对资料范围，云端请求可能产生费用。可以仅发问题，也可主动勾选「本次对话沿用此范围」，同一前台对话最多沿用 10 分钟、含首次最多 6 条。扩大范围或退到后台后需重新确认。关闭功能无法收回已发送的内容。
 
 周计划可离线逐题作答，确认发送后才会生成草案。逐日核对，换日需整体确认。当天首次开练后，教练不能改写当天计划。明确的时间和排除项请用结构化控件指定。长期偏好当前支持每天、工作日或周末的训练时长上限，需独立确认。开练后只支持手动调整本场。体重按任务单独授权。餐照在记餐草稿内选择，识别后核对食物和份量，再确认入账。相册原图和云端处理不受本应用控制。
 
@@ -30,7 +30,7 @@
 .\gradlew.bat :app:assembleDebugAndroidTest
 ```
 
-调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 5，versionName 为 0.2.3-debug。正式包独立签名，安装与签名维护见[交付说明](docs/dev/V22_TEST_REPORT.md)。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
+调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。最低 API 24，编译和目标 API 36。应用 ID 为 `com.shilei.gym`，调试包追加 `.debug`，versionCode 为 7，versionName 为 0.2.5-debug。正式包独立签名，安装与签名维护见[交付说明](docs/dev/V22_TEST_REPORT.md)。在无个人数据的专用测试机上可运行 `.\gradlew.bat :app:connectedDebugAndroidTest`。共享集成用例使用随机命名的独立测试数据库。
 
 ## 目录
 
@@ -38,7 +38,7 @@
 - [agent-core](agent-core/) 是教练逻辑的独立 Java 模块。
 - [AGENTS.md](AGENTS.md) 记录架构边界和验证约定。
 - [开发计划](docs/dev/V2_DEVELOPMENT_PLAN.md) 记录数据模型、模块边界、分工和验证顺序。
-- [内容清单](docs/dev/CONTENT_SOURCES.md) 记录原创动作说明、示意图与食物参考值来源。
+- [内容清单](docs/dev/CONTENT_SOURCES.md) 记录动作说明、离线图集授权及食物参考值来源。
 
 ## 设计资料
 
