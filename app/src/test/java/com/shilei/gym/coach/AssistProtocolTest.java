@@ -304,6 +304,14 @@ public class AssistProtocolTest {
         assertThrows(Invalid.class,()->turn("未授权",false).localOverview());
     }
 
+    @Test public void reasonRepliesAreFixedAndOnlyForQuestions() {
+        var p=turn("最近练得如何",true);
+        String prompt="{\"kind\":\"QUESTION\",\"text\":\"是时间不够吗？\",\"questionType\":\"LIMIT\"}";
+        assertEquals("LIMIT",p.decode(prompt).value());
+        assertThrows(Invalid.class,()->p.decode(prompt.replace("LIMIT","EDIT")));
+        assertThrows(Invalid.class,()->p.decode(prompt.replace("QUESTION","ANSWER")));
+    }
+
     @Test public void twoIndependentFunctionsUseTwoHttpRequestsAndNoSensitiveCheckpoint() {
         workout("2026-04-01",61371).entries.get(1).sets.get(0).status = Status.SKIPPED;
         workout("2026-02-01",53451);

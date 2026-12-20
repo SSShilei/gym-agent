@@ -23,6 +23,8 @@ final class AssistSession {
     private final ArrayList<CoachFollow.Preview> versions = new ArrayList<>();
     private final ArrayList<Turn> turns = new ArrayList<>();
     private String pending = "";
+    private int reasonPromptRevision=-1;
+    boolean offersReasons(){return reasonPromptRevision==revision;}
     private CoachFollow.Preview manualWeight;
     String notice="";
     boolean planOnly, blocked;
@@ -261,5 +263,6 @@ final class AssistSession {
         }
         else if (d.kind()!=AssistDecision.Kind.CONVERT && d.kind()!=AssistDecision.Kind.TREND) pending="";
         message(question,response);
+        if(d.kind()==AssistDecision.Kind.QUESTION && "LIMIT".equals(d.value()))reasonPromptRevision=revision;
     }
 }

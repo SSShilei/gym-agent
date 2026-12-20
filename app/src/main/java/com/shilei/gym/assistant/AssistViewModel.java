@@ -42,6 +42,42 @@ public final class AssistViewModel extends AndroidViewModel {
     String reviewToOpen;
     CoachFollow.Preview applied, awaitingReceipt;
     boolean busy, paused, multi;
+    boolean direct;
+    static final int CONSENT_MINUTES=10, CONSENT_MESSAGES=6;
+    private ConversationGrant conversation;
+    private record ConversationGrant(AssistSession owner, String model, boolean history,
+                                     AssistProtocol.ReadScope allowed, long foreground, long until, int left) {
+        ConversationGrant used(){
+            return left<=1?null:new ConversationGrant(owner,model,history,allowed,foreground,until,left-1);
+        }
+    }
+    void forgetGrant(){conversation=null;}
+    boolean granted(){
+        var g=conversation;
+        if(g==null)return false;
+        if(session!=g.owner || !CoachForeground.current(g.foreground) || !vault.enabled()
+                || session.scope.grant()!=vault.version() || !vault.model().equals(g.model)
+                || !session.scope.today().equals(LocalDate.now()) || !session.scope.zone().equals(ZoneId.systemDefault())
+                || android.os.SystemClock.elapsedRealtime()>=g.until){
+            forgetGrant();
+            return false;
+        }
+        return true;
+    }
+    boolean historyAllowed(){return granted()?conversation.history:multi;}
+    String runningQuestion(){return current==null?"":current.question;}
+    boolean continueMessage(State s,Send t){
+        if(!granted())return false;
+        var g=conversation;
+        if(paused || t.weekKey!=null || t.session!=g.owner || !g.allowed.covers(t.protocol)){
+            forgetGrant();
+            return false;
+        }
+        offer(t);
+        if(!CoachForeground.current(g.foreground) || !granted())return false;
+        start(s,t,g.used());
+        return true;
+    }
     final Trace trace=new Trace();
     private final Client client;
     private static final AgentRunner.Clock TIMER=new AgentRunner.Clock() {
@@ -91,6 +127,7 @@ public final class AssistViewModel extends AndroidViewModel {
     }
     void clear() {
         cancel();
+        direct=false;
         session=null;
         reviewToOpen=null;
         awaitingReceipt=null;
@@ -102,6 +139,7 @@ public final class AssistViewModel extends AndroidViewModel {
     }
     void cancel() {
         ticket++;
+        forgetGrant();
         offered=null;
         multi=false;
         AssistCoordinator run=runner;
@@ -194,6 +232,16 @@ public final class AssistViewModel extends AndroidViewModel {
                 && scope.zone().equals(ZoneId.systemDefault()) && scope.today().equals(LocalDate.now());
     }
     void start(State state,Send t) {
+        start(state,t,null);
+    }
+    void allowConversation(State state,Send t){
+        if(!canConfirm(t) || t.weekKey!=null || paused || !t.protocol.reusable())
+            throw new IllegalStateException("本次需要单独确认");
+        var grant=new ConversationGrant(t.session,t.model,t.multi,t.protocol.readScope(),offerTicket,
+                android.os.SystemClock.elapsedRealtime()+CONSENT_MINUTES*60_000L,CONSENT_MESSAGES-1);
+        start(state,t,grant);
+    }
+    private void start(State state,Send t,ConversationGrant grant) {
         if (busy || t==null || t!=offered || !active(t) || !t.session.scope.equals(scope) ||
                 !scope.dataset().equals(state.dataset) || scope.version()!=state.version)
             throw new IllegalStateException("数据或授权已变化，请重新核对");
@@ -208,6 +256,8 @@ public final class AssistViewModel extends AndroidViewModel {
             throw new IllegalStateException("暂停任务已失效，请核对输入后重新发送");
         }
         if (!WeekSessions.BUSY.compareAndSet(false,true)) throw new IllegalStateException("上一项任务正在结束，请稍后再试");
+        conversation=grant;
+        multi=t.multi;
         offered=null;
         int token=++ticket;
         if (!resume) {
@@ -277,6 +327,7 @@ public final class AssistViewModel extends AndroidViewModel {
                     trace.ended(hold?"已暂停":answer==null?"未完成":"");
                     progress=trace.details();
                     paused=hold;
+                    if(answer==null)forgetGrant();
                     if(hold)status="已暂停。继续时沿用原授权、截止时间和剩余额度。";
                     else {
                         multi=false;
@@ -321,7 +372,7 @@ public final class AssistViewModel extends AndroidViewModel {
         }
         String details(){ return String.join("\n",steps); }
         String title(){
-            return completed==0 ? "查看操作记录与用量" : "已核对 "+completed+" 项依据 · 执行记录与用量";
+            return completed==0 ? "执行记录与用量" : "已核对 "+completed+" 项依据";
         }
         private static String label(String name) {
             return switch(name) {
@@ -360,7 +411,7 @@ public final class AssistViewModel extends AndroidViewModel {
                             "[0-4] 场可比训练";
                     if(!safe.matches("近 28 天 · "+pattern+"(（复用）)?"))return null;
                     line="本机 · "+label(pending)+" · "+safe+(safe.startsWith("近 28 天 · 0 场")?"（无样本）":"");
-                    steps.set(steps.size()-1,line+"\n"+pending);
+                    steps.set(steps.size()-1,line);
                     pending=null;
                     completed++;
                     return line;

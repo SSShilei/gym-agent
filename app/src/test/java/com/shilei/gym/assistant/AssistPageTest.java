@@ -130,7 +130,10 @@ public class AssistPageTest {
             assertFalse(WeekSessions.BUSY.get());
             assertEquals(baseline.version,repository.read().version);
             assertTrue(CoachFollow.reviews(repository.read(),Clock.systemDefaultZone()).isEmpty());
-            click(button);
+            if(button.equals("只观察原计划")){
+                click("更多调整");
+                option(button);
+            }else click(button);
             if(!edit && follow)dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             if(edit && follow){
                 activity.recreate();
@@ -369,18 +372,30 @@ public class AssistPageTest {
             ReflectionHelpers.setField(vm,"client",fake);
             page.composeText("帮我分析最近的卧推");
             root.findViewById(R.id.coach22_send).performClick();
-            var choice=(AlertDialog)ShadowDialog.getLatestDialog();
-            choice.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-            await(()->ShadowDialog.getLatestDialog()!=choice,"preview");
-            var preview=(AlertDialog)ShadowDialog.getLatestDialog();
-            assertEquals("允许查记录",preview.getButton(AlertDialog.BUTTON_NEUTRAL).getText());
-            preview.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
-            await(()->ShadowDialog.getLatestDialog()!=preview,"extended preview");
+            await(()->ShadowDialog.getLatestDialog()!=null && ShadowDialog.getLatestDialog().isShowing()
+                    && find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"本次对话沿用此范围")!=null,"single preview");
+            var preview=ShadowDialog.getLatestDialog();
+            assertNotNull(find(preview.getWindow().getDecorView(),"仅发问题"));
+            assertFalse(((android.widget.CheckBox)find(preview.getWindow().getDecorView(),"本次对话沿用此范围")).isChecked());
+            assertEquals(day,vm.session.day);
+            option("本次对话沿用此范围");
+            preview.findViewById(R.id.coach22_close).performClick();
+            await(()->!preview.isShowing(),"cancel");
+            assertEquals("帮我分析最近的卧推",page.typed());
+            assertFalse(vm.granted());
             assertEquals(0,calls.get());
-            ((AlertDialog)ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            root.findViewById(R.id.coach22_send).performClick();
+            await(()->ShadowDialog.getLatestDialog()!=preview && ShadowDialog.getLatestDialog().isShowing(),"fresh consent");
+            assertFalse(((android.widget.CheckBox)find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),
+                    "本次对话沿用此范围")).isChecked());
+            assertEquals(0,calls.get());
+            option("确认发送");
             await(()->!vm.busy && find(root,"暂无可比记录")!=null,"tool reply");
             assertEquals(2,calls.get());
             assertTrue(vm.usage.contains("工具 2 次"));
+            assertFalse(vm.granted());
+            assertNull(find(root,"试排 30 分钟"));
+            assertNull(find(root,"本周目标"));
         } finally {prefs.edit().clear().commit();}
     }
 

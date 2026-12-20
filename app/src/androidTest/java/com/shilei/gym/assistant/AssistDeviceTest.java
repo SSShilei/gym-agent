@@ -89,6 +89,10 @@ public class AssistDeviceTest {
             for (View root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                 if(root == activity.getWindow().getDecorView() || !root.hasWindowFocus()) continue;
                 View action=find(root,name,true);
+                if(action instanceof android.widget.CheckBox option){
+                    if(!option.isChecked())option.performClick();
+                    return option.isChecked();
+                }
                 if(action!=null)return action.performClick();
             }
             return false;
@@ -102,11 +106,14 @@ public class AssistDeviceTest {
 
     @androidx.annotation.RequiresApi(29)
     private static void say(ActivityScenario<MainActivity> scene,String text){
+        followUp(scene,text);
+        dialogButton(scene,"确认发送");
+    }
+    private static void followUp(ActivityScenario<MainActivity> scene,String text){
         scene.onActivity(a->{
             coach(a).composeText(text);
             assertTrue(a.findViewById(R.id.coach22_send).performClick());
         });
-        dialogButton(scene,"确认发送");
     }
 
     /** Optional commit, workout and reopen invocations share one unique isolated test database. */
@@ -162,7 +169,7 @@ public class AssistDeviceTest {
                                 assertTrue(results.get(0).contains("\"pastScheduledDays\":12"));
                                 assertTrue(results.get(0).contains("\"pastScheduledDaysWithWork\":10"));
                                 assertTrue(results.get(0).contains("\"comparable\":4,\"bothCompleted\":1"));
-                                yield "{'kind':'QUESTION','text':'12 个计划日有 10 天训练，末两项没做完是时间不够吗？'}";
+                                yield "{'kind':'QUESTION','questionType':'LIMIT','text':'近 4 周有 12 个计划日，你练了 10 天。卧推可以先照旧。4 次同类训练里，侧平举和弯举只有 1 次都做完了。\\n\\n末两项没做完是时间不够吗？'}";
                             }
                             case 3 -> "{'kind':'SHORTEN','minutes':30,'keep':['e1','e2']}";
                             case 4 -> "{'kind':'EDIT','edits':[{'ref':'e3','sets':3},{'ref':'e4','sets':1}]}";
@@ -198,8 +205,7 @@ public class AssistDeviceTest {
                         visible(scene,"等待训练结果");
                         button(scene,"在计划页手动编辑");
                     } else {
-                        adjust(scene);
-                        visible(scene,"试排 30 分钟");
+                        visible(scene,"帮我安排训练");
                         scene.onActivity(a->{
                             try {client.set(new ViewModelProvider(coach(a)).get(AssistViewModel.class),fake);}
                             catch(IllegalAccessException e){throw new AssertionError(e);}
@@ -208,19 +214,31 @@ public class AssistDeviceTest {
                             coach(a).composeText("最近练得怎么样，卧推和后两项有什么需要调整的？");
                             a.findViewById(R.id.coach22_send).performClick();
                         });
-                        dialogButton(scene,"允许查记录");
+                        capture(scene,"first-send");
+                        dialogButton(scene,"本次对话沿用此范围");
+                        capture(scene,"scope");
                         assertEquals(0,calls.get());
                         dialogButton(scene,"确认发送");
                         visible(scene,"末两项没做完是时间不够吗");
-                        button(scene,"已核对 2 项依据 · 执行记录与用量  ›");
+                        scene.onActivity(a->{
+                            var view=a.getWindow().getDecorView();
+                            assertNull(find(view,"试排 30 分钟",false));
+                            assertNull(find(view,"本机 · 训练概况",false));
+                            assertTrue(new ViewModelProvider(coach(a)).get(AssistViewModel.class).granted());
+                        });
+                        capture(scene,"answer");
+                        button(scene,"已核对 2 项依据  ›");
                         visible(scene,"本机 · 训练概况");
                         capture(scene,"evidence");
-                        button(scene,"已核对 2 项依据 · 执行记录与用量  ▴");
+                        button(scene,"已核对 2 项依据  ▴");
+                        button(scene,"时间不够");
+                        scene.onActivity(a->assertEquals("时间不够",coach(a).typed()));
                         assertEquals(2,calls.get());
-                        say(scene,"时间不够，今天只有半小时，卧推和划船保留");
+                        followUp(scene,"时间不够，今天只有半小时，卧推和划船保留");
                         visible(scene,"调整预览");
-                        say(scene,"侧平举恢复三组，弯举只做一组");
+                        followUp(scene,"侧平举恢复三组，弯举只做一组");
                         visible(scene,"3 → 1 组");
+                        capture(scene,"difference");
                         assertEquals(initial.plan(day).revision,repo.read().plan(day).revision);
                         button(scene,"应用 "+day+" 并复查一次");
                         visible(scene,"操作回执");
@@ -351,11 +369,13 @@ public class AssistDeviceTest {
                 openCoach(scene,start.dataset);
                 adjust(scene);
                 button(scene,"试排 30 分钟");
-                button(scene,"只观察原计划");
+                button(scene,"更多调整");
+                dialogButton(scene,"只观察原计划");
                 dialogButton(scene,"返回预览");
                 visible(scene,"只改 "+day);
                 assertEquals(start.version,repo.read().version);
-                button(scene,"只观察原计划");
+                button(scene,"更多调整");
+                dialogButton(scene,"只观察原计划");
                 dialogButton(scene,"保留原计划，仅复查一次");
                 visible(scene,"操作回执");
                 visible(scene,"等待训练结果");

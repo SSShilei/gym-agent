@@ -93,6 +93,55 @@ public class AssistOwnershipTest {
         RuntimeEnvironment.getApplication().getSharedPreferences("private_cloud",0).edit().clear().commit();
     }
 
+    private AssistViewModel.Send next(String id,boolean history){
+        String text="继续 "+id;
+        return new AssistViewModel.Send(vm.session,vm.session.revision,id,text,send.model(),history,
+                new AssistProtocol(state,day,state.plan(day),null,List.of(),text,"",history),null);
+    }
+    private void allow() throws Exception {
+        vm.offer(send);
+        vm.allowConversation(state,send);
+        awaitIdle();
+        assertNotNull(vm.take(true,false));
+        assertTrue(vm.granted());
+    }
+
+    @Test public void optingInCoversSixDeliberateMessagesWithoutExtraRequests()throws Exception{
+        allow();
+        for(int i=2;i<=6;i++){
+            var turn=next("msg"+i,true);
+            assertTrue(vm.continueMessage(state,turn));
+            awaitIdle();
+            assertSame(turn,vm.take(true,false).send());
+            assertEquals(i,requests.size());
+        }
+        assertFalse(vm.granted());
+        assertFalse(vm.continueMessage(state,next("seventh",true)));
+        assertEquals(6,requests.size());
+        assertEquals(state.version,repo.read().version);
+    }
+    @Test public void backgroundAndScopeChangeEndConversationConsent()throws Exception{
+        allow();
+        leave();
+        enter();
+        assertFalse(vm.continueMessage(state,next("return",true)));
+        send=next("single",false);
+        allow();
+        assertFalse(vm.continueMessage(state,next("wider",true)));
+        assertFalse(vm.granted());
+        assertEquals(2,requests.size());
+    }
+    @Test public void tenMinuteLimitAndExplicitRevocation()throws Exception{
+        allow();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(10));
+        assertFalse(vm.continueMessage(state,next("late",true)));
+        send=next("again",true);
+        allow();
+        vm.forgetGrant();
+        assertFalse(vm.continueMessage(state,next("revoked",true)));
+        assertEquals(2,requests.size());
+    }
+
     @Test public void backgroundInvalidatesConfirmationAndOnlyOriginalModeConsumesOnce() throws Exception {
         vm.offer(send);
         assertTrue(vm.canConfirm(send));

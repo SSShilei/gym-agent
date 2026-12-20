@@ -92,10 +92,11 @@ public final class CoachFragment extends ToolsFragment {
         center.setGravity(Gravity.CENTER);
         center.addView(title);
         TextView status=new TextView(requireContext());
-        status.setTextSize(11);
+        status.setTextSize(12);
         status.setGravity(Gravity.CENTER);
         status.setTextColor(requireContext().getColor(R.color.muted));
-        status.setText(vm.vault.enabled()?"普通问答 · 确认后发送":"本地模式 · 未联网");
+        status.setText(vm.vault.enabled()?"发送前核对资料":"本地模式 · 未联网");
+        center.setMinimumHeight(dp(48));
         assistance.status=status;
         center.addView(status);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
@@ -270,6 +271,7 @@ public final class CoachFragment extends ToolsFragment {
             assist.attach(seen);
             chat.attach(seen);
             vm.attach(seen);
+            if(assistance!=null && active!=null)assistance.label();
         }
     }
     private void entry(Bundle args) {
@@ -503,7 +505,7 @@ public final class CoachFragment extends ToolsFragment {
         String day=chat.references.day();
         if(skill==CoachSkill.ADJUST && "assist".equals(active.mode()) && assist.session!=null
                 && (day==null || day.equals(assist.session.day))){
-            scroll.scrollTo(0,0);
+            assistance.tools();
             return;
         }
         if(day==null && assist.session!=null && "assist".equals(active.mode()))day=assist.session.day;
@@ -610,6 +612,7 @@ public final class CoachFragment extends ToolsFragment {
         if(attachments==null || seen==null)return;
         attachments.removeAllViews();
         var refs=chat.references;
+        if(!refs.empty())assist.forgetGrant();
         if(!refs.refresh(seen))toast("已移除来源发生变化的引用");
         attachments.setVisibility(refs.empty()?View.GONE:View.VISIBLE);
         if(refs.day()!=null)attachment(refs.day()+" 计划",refs::removePlan);
@@ -624,6 +627,7 @@ public final class CoachFragment extends ToolsFragment {
         return chat.references.focus(seen,task);
     }
     int referenceRevision(){return chat.references.revision;}
+    boolean hasReferences(){return !chat.references.empty();}
     void sentReferences(){chat.references.clear();renderReferences();}
     private boolean sendReferences(String value){
         var refs=chat.references;
@@ -653,6 +657,10 @@ public final class CoachFragment extends ToolsFragment {
         }
         if(refs.recordId()==null && "assist".equals(active.mode()) && assist.session!=null
                 && assist.session.day.equals(refs.day()))return false;
+        if(refs.recordId()==null && refs.day()!=null && List.of("home","review","four","planChoice","suggestions").contains(active.mode())){
+            assistance.fromComposer(value,refs.day());
+            return true;
+        }
         var owner=active;
         int revision=refs.revision;
         long ticket=com.shilei.gym.CoachForeground.ticket();
@@ -731,6 +739,17 @@ public final class CoachFragment extends ToolsFragment {
             if("week".equals(local) && currentWeek(value))route.putString("dayOrMonday",today());
             entry(route,value);
         }else ordinary(value);
+    }
+
+    /** Explicit "question only" on a new conversation. No thread, tools, attachments or history. */
+    void sendQuestionOnly(String text){
+        if(busy() || !chat.ownsInput(active) || !text.equals(typed().trim()) || !vm.vault.enabled())return;
+        var task=CoachTask.ask(seen,vm.vault.version(),text,null,vm.vault.model());
+        input.setText("");
+        vm.select(seen,null);
+        chat.compose(text,null);
+        vm.start(seen,task);
+        sentReferences();
     }
 
     void ordinary(String value) {
@@ -1599,6 +1618,13 @@ public final class CoachFragment extends ToolsFragment {
     }
     CoachMenu options(String name){ return sheet(name); }
     void display(MaterialAlertDialogBuilder dialog){showDialog(dialog);}
+    void showScope(MaterialAlertDialogBuilder dialog){
+        if(menu!=null)menu.dismiss();
+        var current=dialog.create();
+        menu=current;
+        current.setOnDismissListener(d->{if(menu==current)menu=null;});
+        current.show();
+    }
     void inform(String text){toast(text);}
     void scrollResult(){ latest(); }
     @Override public void onDestroyView() {

@@ -61,20 +61,22 @@ final class ChatCards {
             ImageView avatar=new ImageView(context);
             avatar.setImageResource(R.drawable.v22_robot);
             avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            var params=new LinearLayout.LayoutParams(dp(36),dp(36));
-            params.setMarginEnd(dp(9));
+            var params=new LinearLayout.LayoutParams(dp(31),dp(31));
+            params.setMarginEnd(dp(10));
+            params.topMargin=dp(3);
             row.addView(avatar,params);
         }
-        TextView body=label(value,14,R.color.ink,false);
-        body.setLineSpacing(dp(3),1);
-        body.setPadding(dp(14),dp(10),dp(14),dp(10));
-        var bg=rounded(mine?R.color.blue_panel:R.color.card_surface,18);
-        int full=dp(18),cut=dp(5);
-        bg.setCornerRadii(mine?new float[]{full,full,cut,cut,full,full,full,full}
-                :new float[]{cut,cut,full,full,full,full,full,full});
-        body.setBackground(bg);
+        TextView body=label(value,15,R.color.ink,false);
+        body.setLineSpacing(dp(4),1);
+        if(mine){
+            body.setPadding(dp(15),dp(11),dp(15),dp(11));
+            var bg=rounded(R.color.blue_panel,18);
+            int full=dp(18),cut=dp(5);
+            bg.setCornerRadii(new float[]{full,full,cut,cut,full,full,full,full});
+            body.setBackground(bg);
+        }else body.setPadding(0,dp(7),dp(4),dp(6));
         row.addView(body,-2,-2);
-        put(feed,row,10);
+        put(feed,row,16);
         return body;
     }
     LinearLayout card(int icon,String caption,String tag,boolean done,boolean suggestions) {

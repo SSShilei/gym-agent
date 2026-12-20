@@ -79,10 +79,75 @@ final class AssistPanel {
         if(!task && !"week".equals(page.mode()) && vm.session!=null)vm.clear();
         label();
     }
-    private void label() {
-        if (!vault.enabled()) status.setText("本地模式 · 未联网");
-        else if (working())status.setText(vm.multi?"训练协助 · 计划与近四周":"训练协助 · 单次核对");
-        else status.setText("普通问答 · 确认后发送");
+    void label() {
+        boolean active=working() && vm.session!=null;
+        String line=vault.enabled()?"发送前核对资料":"本地模式 · 未联网";
+        if(active){
+            String day=vm.session.day;
+            String scope=!vault.enabled()?"本机":vm.granted()?
+                    (vm.historyAllowed()?"可查近 28 天记录":"仅当日计划"):"发送前确认";
+            line=(day.equals(LocalDate.now().toString())?"今天":day)+" · "+scope+"  ⌄";
+        }
+        status.setText(line);
+        var heading=(View)status.getParent();
+        heading.setOnClickListener(active?v->safely(this::tools):null);
+        heading.setClickable(active);
+        heading.setContentDescription(active?"AI 教练，"+line+"，查看计划与发送范围":null);
+    }
+
+    private String automaticDay(){
+        String today=LocalDate.now().toString();
+        if(state().plan(today)!=null || Planning.locked(state(),today) || Planning.resting(state(),today))return today;
+        String only=null;
+        for(var p:state().plans){
+            if(p.day.compareTo(today)<=0 || p.entries.isEmpty() || Planning.locked(state(),p.day))continue;
+            if(only!=null)return today;
+            only=p.day;
+        }
+        return only==null?today:only;
+    }
+
+    private boolean editable(AssistSession task){
+        return !Planning.locked(state(),task.day) && task.day.compareTo(LocalDate.now().toString())>=0;
+    }
+
+    void tools(){
+        var task=vm.session;
+        if(!working() || task==null)return;
+        var menu=host.options(task.day+" · 训练安排");
+        int revision=task.revision;
+        Consumer<Runnable> run=action->safely(()->{
+            if(!working() || vm.session!=task || revision!=task.revision || vm.busy || vm.paused)
+                throw new IllegalStateException("请先结束当前查询或重新核对计划");
+            action.run();
+        });
+        if(vm.granted())menu.option("关闭本次对话授权",()->{
+            vm.forgetGrant();
+            if(vm.busy || vm.paused)vm.stop();
+            else host.refreshAssist();
+        });
+        if(!vm.busy && !vm.paused){
+            if(vault.enabled())menu.option("发送范围与本机处理",()->run.accept(this::scope));
+            menu.option("切换日期",()->run.accept(this::chooseDay));
+            var plan=task.plan(state());
+            if(plan!=null && !plan.entries.isEmpty() && editable(task)){
+                int index=0;
+                for(var e:plan.entries)menu.option(++index+" · "+e.name+"   "+PlanFill.groupCount(e)+" 组",()->run.accept(()->{
+                    task.select(state(),e.id);
+                    host.refreshAssist();
+                    edit(e);
+                }));
+                menu.option("试排 30 分钟",()->run.accept(()->propose(30,List.of())));
+                menu.option("其他时长",()->run.accept(this::duration));
+            }
+            menu.option(editable(task)?"在计划页手动编辑":"查看当日安排",()->run.accept(()->Hub.plan(host,task.day)));
+            menu.option("本周目标与复查",this::manage);
+        }
+        menu.option("重量换算",this::convert);
+        menu.show();
+    }
+    private void duration(){
+        number("总时长上限（分钟）","30",n->propose(n,List.of()));
     }
 
     void homeHint() {
@@ -230,18 +295,6 @@ final class AssistPanel {
         host.rememberAssist(day);
         host.refreshAssist();
     }
-    private void chooseEntry() {
-        var task=vm.session;
-        var plan=task.plan(state());
-        var menu=host.options("选择动作 · "+task.day);
-        int i=0;
-        for(var e:plan.entries)menu.option(++i+" · "+e.name+" · "+PlanFill.groupCount(e)+" 组",()->safely(()->{
-            if(task!=vm.session)throw new IllegalStateException("列表已变化");
-            task.select(state(),e.id);
-            host.refreshAssist();
-        }));
-        menu.show();
-    }
     private void edit(Entry e) {
         var task=vm.session;
         var menu=host.options(e.name);
@@ -315,6 +368,10 @@ final class AssistPanel {
         if(vm.session==null)vm.open(closest());
         label();
         var task=vm.session;
+        for(var t:task.turns()) {
+            cards.message(t.question(),true);
+            cards.message(t.reply(),false);
+        }
         if(!vm.receipt.isBlank()){
             var confirmation=cards.card(R.drawable.v22_sparkle,"操作回执","本机",true,false);
             cards.detail(confirmation,vm.receipt);
@@ -341,80 +398,78 @@ final class AssistPanel {
                 }));
             } else cards.detail(content,task.notice);
         }
-        if(!vm.busy && !vm.paused && task.preview()==null && task.week==null){
-            String progress=CoachFollow.progress(state(),clock());
+        boolean quiet=!vm.busy && !vm.paused;
+        boolean fresh=quiet && task.preview()==null && task.week==null && task.turns().isEmpty()
+                && task.notice.isBlank() && vm.status.isEmpty();
+        boolean reviewVisible=false;
+        if(quiet && task.preview()==null && task.week==null && (fresh || !vm.receipt.isBlank())){
             var rows=vm.reviews.getValue();
             var r=rows.stream().filter(item->item.day().equals(task.day)).findFirst().orElseGet(()->
                     rows.stream().filter(item->item.ready() && item.nextDay().equals(task.day)).findFirst().orElse(null));
-            var card=cards.card(R.drawable.v22_sparkle,"持续跟进","仅本机",false,false);
-            if(!progress.isEmpty())cards.detail(card,progress);
-            if(r==null)cards.actions(card,"重量换算",this::convert,"本周目标",false,this::manage);
-            else {
+            if(r!=null){
+                reviewVisible=true;
+                var card=cards.card(R.drawable.v22_sparkle,"持续跟进","仅本机",false,false);
                 cards.detail(card,r.day()+" · "+r.summary());
                 if(r.canRetry()){
                     cards.actions(card,"本次反馈",()->review(r),"再试一次 · 看差异",true,()->retry(r));
-                    if(vault.enabled() && task.day.equals(r.nextDay()) && task.focus==null)
-                        cards.detail(card,"可在输入框追问。选择「允许查记录」并确认后，才会发送复查指标供分析。");
-                    State source=state();
-                    action(card,"这周按原计划 · 结束复查",false,()->gym.write(source,s->CoachFollow.stop(s,r.id())));
+                    action(card,"这周按原计划 · 结束复查",false,()->gym.write(state(),s->CoachFollow.stop(s,r.id())));
                 } else action(card,r.ready()?"本次反馈":"管理本次复查",false,()->review(r));
+            }else if(!vm.receipt.isBlank())link(content,"本周目标",this::manage);
+        }
+        if(fresh && vm.direct && !reviewVisible && vm.receipt.isBlank()){
+            cards.message("你可以继续编辑问题，发送前再核对资料。",false);
+        }
+        if((fresh || quiet && !vm.status.isEmpty() && task.turns().isEmpty() && task.preview()==null)
+                && !reviewVisible && vm.receipt.isBlank() && !vm.direct){
+            var plan=task.plan(state());
+            if(!editable(task)){
+                cards.message("这天已经锁定，完成的组会保留。进行中的训练请在本场调整。",false);
+                cards.actions(content,"切换日期",this::chooseDay,"查看当日安排",false,()->Hub.plan(host,task.day));
+            }else if(plan==null || plan.entries.isEmpty()){
+                cards.message("这天还没有动作。你可以直接提问，也可以选一份计划。",false);
+                cards.actions(content,"选择日期",this::chooseDay,"手动排课",false,()->Hub.plan(host,task.day));
+            }else{
+                cards.message("想怎么调整这次训练？可以直接告诉我时间或想保留的动作。",false);
+                cards.actions(content,"其他时长",this::duration,"试排 30 分钟",false,()->propose(30,List.of()));
+                link(content,"查看 "+task.day+" 的 "+plan.entries.size()+" 个动作  ›",this::tools);
             }
         }
-        var plan=task.plan(state());
-        if(!vm.busy && !vm.paused){
-            var box=cards.card(R.drawable.coach22_chart,task.day+" · 周"+
-                    "一二三四五六日".charAt(LocalDate.parse(task.day).getDayOfWeek().getValue()-1),
-                    task.preview()!=null?"未应用":plan==null?"未安排":"正式计划",false,false);
-            if(Planning.locked(state(),task.day) || task.day.compareTo(LocalDate.now().toString())<0){
-                cards.detail(box,"本日计划已锁定。已完成的组保持不变，进行中的训练请在本场调整。");
-                cards.actions(box,"切换日期",this::chooseDay,"查看当日安排",false,()->Hub.plan(host,task.day));
-            } else if(plan!=null && !plan.entries.isEmpty()){
-                StringJoiner names=new StringJoiner("　");
-                int i=0;
-                for(var e:plan.entries)names.add((++i)+" "+e.name+" × "+PlanFill.groupCount(e)+"组");
-                cards.detail(box,names.toString());
-                cards.actions(box,"切换日期",this::chooseDay,"选择动作",false,this::chooseEntry);
-                if(task.focus!=null){
-                    Entry e=State.require(plan.entries,task.focus);
-                    action(box,"编辑或查看趋势 · "+e.name,false,()->edit(e));
-                }
-                cards.actions(box,"其他时长",()->number("总时长上限（分钟）","30",n->propose(n,List.of())),
-                        "试排 30 分钟",true,()->propose(30,List.of()));
-            } else {
-                cards.detail(box,"未绑定可调整的动作，可直接提问或选择已有计划。");
-                cards.actions(box,"选择日期",this::chooseDay,"手动排课",false,()->Hub.plan(host,task.day));
-            }
-            if(vault.enabled())action(box,vm.multi?"范围 · 近四周与本日计划 ›":"范围 · 只发本日计划 ›",false,this::scope);
-            else cards.detail(box,"未联网 · 按钮可直接试算，不会自动发送消息。");
-        }
-        var turns=task.turns();
-        boolean evidenceBeforeReply=!vm.busy && !vm.paused && !vm.usage.isEmpty()
-                && vm.status.isEmpty() && !turns.isEmpty();
-        for(int i=0;i<turns.size();i++) {
-            var t=turns.get(i);
-            cards.message(t.question(),true);
-            if(evidenceBeforeReply && i==turns.size()-1)process(task);
-            cards.message(t.reply(),false);
-        }
-        if(!vm.status.isEmpty())cards.message(vm.status,false);
+        if((reviewVisible || !vm.receipt.isBlank()) && editable(task))
+            link(content,"在计划页手动编辑",()->Hub.plan(host,task.day));
+        if(reviewVisible && vault.enabled())
+            link(content,vm.multi?"范围 · 近四周与本日计划 ›":"范围 · 只发本日计划 ›",this::scope);
         if(vm.busy || vm.paused){
-            var run=cards.card(R.drawable.v22_sparkle,"执行进度",vm.paused?"已暂停":"运行中",false,false);
-            if(!vm.progress.isEmpty())cards.detail(run,vm.progress);
-            if(vm.paused)action(run,"核对并继续原任务",true,()->authorize(vm.suspended()));
+            if(!vm.runningQuestion().isEmpty())cards.message(vm.runningQuestion(),true);
+            cards.detail(content,vm.status);
+            if(vm.paused)action(content,"核对并继续原任务",true,()->authorize(vm.suspended()));
             else {
-                cards.detail(run,"可输入补充内容，再点下方插话，旧结果将被丢弃。");
-                action(run,"插话并重新核对",false,()->{
+                link(content,"插话并重新核对",()->{
                     String text=host.typed().trim();
                     if(text.isEmpty()){host.inform("请先输入新的要求");return;}
                     vm.stop();
                     intercept(text);
                 });
-                if(vm.multi)action(run,"暂停查询",false,vm::pause);
+                if(vm.multi)link(content,"暂停查询",vm::pause);
             }
-            action(run,"停止",false,vm::stop);
+            link(content,"停止",vm::stop);
             return;
         }
-        if(!vm.usage.isEmpty() && !evidenceBeforeReply)process(task);
+        if(!vm.status.isEmpty())cards.message(vm.status,false);
+        if(!vm.usage.isEmpty())process(task);
+        if(task.offersReasons() && vm.status.isEmpty()){
+            var row=new LinearLayout(host.requireContext());
+            for(String answer:List.of("时间不够","后面没力了")){
+                link(row,answer,()->{
+                    if(host.typed().isBlank())host.composeText(answer);
+                    else host.inform("已保留你正在输入的内容");
+                });
+            }
+            content.addView(row,-1,-2);
+        }
+        if(task.focus!=null && task.preview()==null && task.plan(state())!=null){
+            var e=State.require(task.plan(state()).entries,task.focus);
+            link(content,"编辑或查看趋势 · "+e.name,()->edit(e));
+        }
         if(task.week!=null){
             var seed=task.week;
             var box=cards.card(R.drawable.v22_sparkle,"周计划条件","尚未排课",false,false);
@@ -436,29 +491,60 @@ final class AssistPanel {
         if(p!=null) {
             var box=cards.card(R.drawable.v22_sparkle,"调整预览","未应用",false,false);
             cards.detail(box,p.summary());
-            if(p.minutes()>0 && !task.planOnly)action(box,"修改本次重点",false,()->priorities(task,p));
             if(task.blocked){
                 cards.detail(box,"最新要求尚未满足，旧版已暂停提交。可以继续调整。");
                 action(box,"恢复上一次可用预览",false,()->{task.blocked=false;vm.status="";host.refreshAssist();});
             } else {
                 if(task.retryId!=null)cards.detail(box,"确认后将结束上次复查。放弃预览可保留上次复查。");
                 if(!task.planOnly){
-                    cards.detail(box,"复查一次只读取对应训练的完成情况和用时。下周调整需另行确认。");
+                    cards.detail(box,"复查只看本次完成情况和用时。下周调整需另行确认。");
                     action(box,p.changed()?"应用 "+p.day()+" 并复查一次":"保留原计划，仅复查一次",true,()->apply(task,p,true));
-                    if(p.changed())action(box,"只观察原计划",false,()->observe(task,p));
                 }
                 if(p.changed())action(box,"只改 "+p.day(),task.planOnly,()->apply(task,p,false));
             }
-            cards.actions(box,"撤回上一步",()->{task.previous();host.refreshAssist();},"放弃预览",false,()->selectDay(task.day));
+            var row=new LinearLayout(host.requireContext());
+            row.setGravity(android.view.Gravity.CENTER);
+            link(row,"更多调整",()->previewMenu(task,p));
+            link(row,"放弃预览",()->selectDay(task.day));
+            box.addView(row,-1,-2);
         }
-        if(!Planning.locked(state(),task.day) && task.day.compareTo(LocalDate.now().toString())>=0)
-            action(content,"在计划页手动编辑",false,()->Hub.plan(host,task.day));
+    }
+    private void previewMenu(AssistSession task,CoachFollow.Preview p){
+        var menu=host.options("调整预览 · "+p.day());
+        int revision=task.revision;
+        boolean blocked=task.blocked;
+        Consumer<Runnable> run=action->safely(()->{
+            if(!working() || task!=vm.session || task.revision!=revision || task.preview()!=p
+                    || task.blocked!=blocked || vm.busy || vm.paused)
+                throw new IllegalStateException("预览已变化，请重新核对");
+            action.run();
+        });
+        if(p.minutes()>0 && !task.planOnly)menu.option("修改本次重点",()->run.accept(()->priorities(task,p)));
+        menu.option("撤回上一步",()->run.accept(()->{task.previous();host.refreshAssist();}));
+        if(!blocked && !task.planOnly && p.changed())menu.option("只观察原计划",()->run.accept(()->observe(task,p)));
+        menu.show();
+    }
+    private void link(LinearLayout box,String label,Runnable click){
+        var owner=vm.session;
+        int revision=owner.revision;
+        var button=new MaterialButton(host.requireContext(),null,androidx.appcompat.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setOnClickListener(v->safely(()->{
+            if(!working() || owner!=vm.session || revision!=owner.revision || !button.isAttachedToWindow())
+                throw new IllegalStateException("讨论内容已变化，请重新核对");
+            click.run();
+        }));
+        box.addView(button,-2,-2);
     }
     private void process(AssistSession task) {
         var trace=vm.trace;
         var toggle=new MaterialButton(host.requireContext(),null,androidx.appcompat.R.attr.borderlessButtonStyle);
         toggle.setText(host.getString(trace.expanded?R.string.coach_process_open:R.string.coach_process_closed,trace.title()));
         toggle.setAllCaps(false);
+        toggle.setTextSize(12);
+        toggle.setTextColor(host.requireContext().getColor(R.color.muted));
         toggle.setOnClickListener(v->safely(()->{
             if(vm.session!=task || vm.busy || vm.paused || !task.scope.equals(AssistSession.Scope.of(
                     state(),vault.enabled()?vault.version():-1,clock())))
@@ -466,23 +552,50 @@ final class AssistPanel {
             trace.expanded=!trace.expanded;
             host.refreshAssist();
         }));
-        content.addView(toggle,-1,-2);
-        if(trace.expanded)cards.detail(content,vm.progress+"\n"+vm.usage);
+        content.addView(toggle,-2,-2);
+        if(trace.expanded){
+            var details=new LinearLayout(host.requireContext());
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setBackground(com.shilei.gym.ui.ViewStyles.round(host.requireContext(),14,host.requireContext().getColor(R.color.fog)));
+            int pad=Math.round(host.getResources().getDisplayMetrics().density*12);
+            details.setPadding(pad,pad/2,pad,pad);
+            content.addView(details,-1,-2);
+            cards.detail(details,vm.progress);
+            cards.detail(details,vm.usage);
+        }
     }
     private void scope(){
         var menu=host.options("本轮可用范围");
-        menu.option("单次回答 · 本日计划和当前焦点，不查历史",()->{vm.multi=false;host.refreshAssist();});
-        menu.option("受限查询 · 允许查近四周汇总及可比记录",()->{vm.multi=true;host.refreshAssist();});
+        menu.option("单次回答 · 本日计划和当前焦点，不查历史",()->setScope(false));
+        menu.option("受限查询 · 允许查近四周汇总及可比记录",()->setScope(true));
         host.localOption(menu);
         menu.show();
     }
 
     private String awaitingPreview;
+    private int awaitingRevision;
+    private long awaitingForeground;
+    private void setScope(boolean history){
+        vm.forgetGrant();
+        vm.direct=false;
+        vm.multi=history;
+        host.refreshAssist();
+    }
+    void fromComposer(String text,String day){
+        awaitingPreview=text;
+        awaitingRevision=host.referenceRevision();
+        awaitingForeground=CoachForeground.ticket();
+        host.openAssist(day==null?automaticDay():day);
+    }
     void pageShown() {
         String text=awaitingPreview;
         awaitingPreview=null;
-        if(working() && vault.enabled() && text!=null && text.equals(host.typed().trim()))
+        if(working() && vault.enabled() && text!=null && text.equals(host.typed().trim())
+                && awaitingRevision==host.referenceRevision() && CoachForeground.current(awaitingForeground)){
+            vm.direct=true;
+            host.refreshAssist();
             intercept(text);
+        }
     }
 
     boolean intercept(String text) {
@@ -494,8 +607,10 @@ final class AssistPanel {
                 var retry=task.preview()==null && focus==null && task.week==null
                         && vm.reviews.getValue().stream().noneMatch(r->r.day().equals(task.day)) ? vm.reviews.getValue().stream()
                         .filter(r->r.canRetry() && task.day.equals(r.nextDay())).findFirst().orElse(null):null;
-                var p=new AssistProtocol(state(),task.day,task.plan(state()),focus,List.of(),text,task.context(state()),vm.multi,clock(),retry);
-                authorize(new AssistViewModel.Send(task,task.revision,Models.id(),text,vault.model(),vm.multi,p,null));
+                if(host.hasReferences())vm.forgetGrant();
+                boolean history=vm.granted()?vm.historyAllowed():vm.direct || vm.multi;
+                var p=new AssistProtocol(state(),task.day,task.plan(state()),focus,List.of(),text,task.context(state()),history,clock(),retry);
+                authorize(new AssistViewModel.Send(task,task.revision,Models.id(),text,vault.model(),history,p,null));
             });
             return true;
         }
@@ -504,13 +619,7 @@ final class AssistPanel {
             return true;
         }
         if(List.of("home","review","four","planChoice","suggestions").contains(host.page().mode())){
-            host.display(dialog("本次使用哪些资料？").setMessage(text+"\n\n普通问答不附训练数据。训练协助可选计划和动作，核对后才发送。")
-                    .setPositiveButton("训练协助",(d,i)->{
-                        if(!text.equals(host.typed().trim()))return;
-                        awaitingPreview=text;
-                        host.openAssist(null);
-                    })
-                    .setNeutralButton("普通问答",(d,i)->host.ordinary(text)).setNegativeButton("取消",null));
+            fromComposer(text,host.page().day());
             return true;
         }
         return false;
@@ -522,28 +631,116 @@ final class AssistPanel {
         if(!request.protocol().withinTools(skill.tools))
             throw new IllegalStateException("已超出当前任务的可用工具，请重新选择任务");
         int references=host.referenceRevision();
+        if(working() && !vm.paused && !host.hasReferences() && request.question().equals(host.typed().trim())
+                && vm.continueMessage(s,request)){
+            host.composeText("");
+            return;
+        }
         String preview=request.protocol().preview();
         String remaining=vm.offer(request);
-        var confirm=dialog("发送到 DeepSeek？").setMessage(remaining+preview+"\n\n"
-                +"服务商可能收费。")
-                .setPositiveButton("确认发送",(d,i)->safely(()->{
-                    if(s!=state() || owner!=host.page() || references!=host.referenceRevision() || !vm.active(request)
-                            || !vm.paused && !request.question().equals(host.typed().trim())
-                            || request.weekKey()!=null && (host.weekPage()==null || !host.weekPage().matchesAssist(request.weekKey())))
-                        throw new IllegalStateException("对象已变化，请重新选择");
-                    vm.start(s,request);
-                    host.sentReferences();
-                    if(request.question().equals(host.typed().trim()))host.composeText("");
-                })).setNegativeButton("保留输入",(d,i)->{vm.dismiss(request);host.refreshAssist();})
-                .setOnCancelListener(d->{vm.dismiss(request);host.refreshAssist();});
-        if(working() && !vm.paused)confirm.setNeutralButton(request.multi()?"仅本日":"允许查记录",(d,i)->safely(()->{
-            if(s!=state() || owner!=host.page() || references!=host.referenceRevision() || !vm.canConfirm(request))
-                throw new IllegalStateException("发送范围或授权已变化，请重新核对");
-            vm.multi=!request.multi();
-            host.refreshAssist();
+        boolean daily=working() && !vm.paused;
+        boolean reusable=daily && request.protocol().reusable() && !host.hasReferences();
+        Runnable check=()->{
+            if(s!=state() || owner!=host.page() || references!=host.referenceRevision() || !vm.canConfirm(request)
+                    || !vm.paused && !request.question().equals(host.typed().trim())
+                    || request.weekKey()!=null && (host.weekPage()==null || !host.weekPage().matchesAssist(request.weekKey())))
+                throw new IllegalStateException("对象或授权已变化，请重新核对");
+        };
+        Consumer<Boolean> send=remember->safely(()->{
+            check.run();
+            if(reusable && remember)vm.allowConversation(s,request);
+            else vm.start(s,request);
+            host.sentReferences();
+            if(request.question().equals(host.typed().trim()))host.composeText("");
+        });
+        Runnable change=()->safely(()->{
+            check.run();
+            setScope(!request.multi());
             intercept(request.question());
-        }));
-        host.display(confirm);
+        });
+        Runnable dismiss=()->{vm.dismiss(request);host.refreshAssist();};
+        var remember=new CheckBox(host.requireContext());
+        remember.setText("本次对话沿用此范围");
+        if(daily && vm.direct){
+            boolean first=request.session().turns().isEmpty() && request.session().preview()==null;
+            Runnable plain=()->safely(()->{
+                check.run();
+                vm.clear();
+                host.sendQuestionOnly(request.question());
+            });
+            directConsent(request,preview,reusable?remember:null,send,change,first?plain:null,dismiss);
+            return;
+        }
+        var confirm=dialog("发送到 DeepSeek？").setMessage(remaining+preview+"\n\n服务商可能收费。")
+                .setPositiveButton("确认发送",(d,i)->send.accept(remember.isChecked()))
+                .setNegativeButton("保留输入",(d,i)->dismiss.run())
+                .setOnCancelListener(d->dismiss.run());
+        if(reusable){
+            var column=new LinearLayout(host.requireContext());
+            column.setOrientation(LinearLayout.VERTICAL);
+            int pad=Math.round(host.getResources().getDisplayMetrics().density*20);
+            column.setPadding(pad,0,pad,pad/2);
+            conversationOption(column,remember);
+            confirm.setView(column);
+        }
+        if(daily)confirm.setNeutralButton(request.multi()?"仅本日":"允许查记录",(d,i)->change.run());
+        host.showScope(confirm);
+    }
+    private void conversationOption(LinearLayout column,CheckBox remember){
+        remember.setMinHeight(Math.round(host.getResources().getDisplayMetrics().density*48));
+        column.addView(remember,-1,-2);
+        var note=new TextView(host.requireContext());
+        note.setText(host.getString(R.string.coach_conversation_limits,
+                AssistViewModel.CONSENT_MINUTES,AssistViewModel.CONSENT_MESSAGES));
+        note.setTextSize(12);
+        note.setTextColor(host.requireContext().getColor(R.color.muted));
+        column.addView(note);
+    }
+    private void directConsent(AssistViewModel.Send request,String preview,CheckBox remember,
+                               Consumer<Boolean> send,Runnable change,Runnable plain,Runnable cancel){
+        var ctx=host.requireContext();
+        var menu=host.options("发送到 DeepSeek？");
+        menu.findViewById(R.id.coach22_close).setOnClickListener(v->menu.cancel());
+        var column=menu.body();
+        int inset=Math.round(ctx.getResources().getDisplayMetrics().density*6);
+        column.setPadding(inset,0,inset,inset*2);
+        var info=new ChatCards(column);
+        info.detail(column,request.protocol().scopeSummary()+"可能收费。");
+        if(!request.protocol().reusable())info.detail(column,"含上次复查信息，请单独核对。");
+        var more=new MaterialButton(ctx,null,androidx.appcompat.R.attr.borderlessButtonStyle);
+        more.setText("核对或更改资料  ›");
+        column.addView(more);
+        var details=new LinearLayout(ctx);
+        details.setOrientation(LinearLayout.VERTICAL);
+        new ChatCards(details).detail(details,preview);
+        var narrow=new MaterialButton(ctx,null,androidx.appcompat.R.attr.borderlessButtonStyle);
+        narrow.setText(request.multi()?"不查历史，仅发当日资料":"允许查询近 28 天");
+        narrow.setOnClickListener(v->{menu.dismiss();change.run();});
+        details.addView(narrow);
+        column.addView(details);
+        details.setVisibility(request.protocol().reusable()?View.GONE:View.VISIBLE);
+        more.setOnClickListener(v->{
+            boolean show=details.getVisibility()!=View.VISIBLE;
+            details.setVisibility(show?View.VISIBLE:View.GONE);
+            more.setText(show?"收起发送明细  ▴":"核对或更改资料  ›");
+        });
+        if(remember!=null)conversationOption(column,remember);
+        if(plain!=null)info.detail(column,"仅发问题时不附训练资料，问答保存在本机。");
+        var row=new LinearLayout(ctx);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        if(plain!=null){
+            var question=new MaterialButton(ctx,null,androidx.appcompat.R.attr.borderlessButtonStyle);
+            question.setText("仅发问题");
+            question.setOnClickListener(v->{menu.dismiss();plain.run();});
+            row.addView(question,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        var submit=new MaterialButton(ctx);
+        submit.setText("确认发送");
+        submit.setOnClickListener(v->{menu.dismiss();send.accept(remember!=null && remember.isChecked());});
+        row.addView(submit,new LinearLayout.LayoutParams(0,-2,1.5f));
+        menu.pin(row);
+        menu.setOnCancelListener(d->cancel.run());
+        menu.show();
     }
     void update() {
         if(state()==null || host.page()==null)return;

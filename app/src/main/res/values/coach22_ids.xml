@@ -10,6 +10,7 @@
     <string name="coach_review_link">%1$s · 上次调整复查 ›</string>
     <string name="coach_process_closed">"%1$s  ›"</string>
     <string name="coach_process_open">"%1$s  ▴"</string>
+    <string name="coach_conversation_limits">前台 %1$d 分钟内最多 %2$d 条，含同一计划的预览和追问条件。点标题可关闭。</string>
     <color name="coach22_mint">#DDF5F1</color>
     <color name="coach22_green">#007D73</color>
     <color name="coach22_lilac">#EDE8FF</color>

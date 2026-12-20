@@ -26,7 +26,9 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
     private static final String WEEKDAYS = "一二三四五六日";
     private static final String BASE = """
             先理解用户整句、否定、插问和更正。只输出一个JSON对象，不要代码块。无写权限，不能声称已修改、已记忆或已应用。
+            只问建议就简短回答，先说结论再说依据。只追问影响选择的一个未知条件。按当前列表解析“后两项”等指代，不要求重复选择已明确的对象。日期不明、同名或指代冲突先问。
             回答、追问一个必要问题、说明无解分别返回 {"kind":"ANSWER","text":"中文"}、QUESTION、INFEASIBLE。
+            仅当询问未完成的原因是时间不足还是体力不足时，QUESTION 可另带 "questionType":"LIMIT" 供本机提供快捷回复。
             未列出的对象、无权读取、含糊日期/同名动作、仅询问可否修改、复合要求有任一字段无法表达时，不得部分修改，改用回答或追问。
             换算返回输入值和原单位，如 {"kind":"CONVERT","value":"135","unit":"lb"}，单位kg或lb，不必计算。
             新周排课可预填 {"kind":"WEEK","text":"增肌","value":"3","minutes":45,"keep":["1","3","6"]}，
@@ -38,6 +40,7 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
             修改工作组 {"kind":"EDIT","edits":[{"ref":"e1","sets":4,"reps":8,"rest":90}]}。
             每项只给明确指定的绝对组数、次数、休息秒数，未指明字段省略。不能用reps改计时动作。不要修改已完成实绩。
             限时试排 {"kind":"SHORTEN","minutes":30,"keep":["e1","e2"]}，keep是需保护的条目，可附edits，二者不能重叠。
+            用户明确本次可用时长并希望调整时直接试排，不再询问是否试排。需要分析再试排时先取证，最后一次返回完整的SHORTEN。
             仅要求回退当前预览用 {"kind":"PREVIOUS"}。只可引用当前列表，不可复用前序短编号。
             若明确说只改计划不跟进，EDIT或SHORTEN加"planOnly":true。单独拒绝跟进用 {"kind":"PLAN_ONLY"}。
             有预览时“恢复、别减”参照原计划组数，“再减”参照当前预览，基准不明先追问。
@@ -248,6 +251,44 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
         return candidates.get(ref);
     }
 
+    /** Local-only permission ceiling. Never retain prompts, model responses, tool output or the State. */
+    public static final class ReadScope {
+        private final String day,plan,focus;
+        private final long revision;
+        private final Target target;
+        private final Map<String,DayRef> dates;
+        private final Map<String,TrainingStats.Key> permitted=new HashMap<>();
+        private final boolean history;
+        private ReadScope(AssistProtocol source) {
+            day=source.day;
+            plan=source.planId;
+            revision=source.revision;
+            focus=source.focus;
+            history=source.multi;
+            target=source.target;
+            dates=Map.copyOf(source.writable);
+            source.entries.forEach((ref,id)->permitted.put(id,source.metrics.get(ref)));
+        }
+        public boolean covers(AssistProtocol next) {
+            if(!next.reusable() || history!=next.multi || !day.equals(next.day)
+                    || !Objects.equals(plan,next.planId) || revision!=next.revision
+                    || !Objects.equals(target,next.target) || focus!=null && !focus.equals(next.focus)
+                    || !dates.entrySet().containsAll(next.writable.entrySet()))return false;
+            return next.entries.entrySet().stream().allMatch(e->
+                    next.metrics.get(e.getKey()).equals(permitted.get(e.getValue())));
+        }
+    }
+    public boolean reusable(){return retrySource==null && choices.isEmpty();}
+    public ReadScope readScope(){current();check(reusable());return new ReadScope(this);}
+    public String scopeSummary(){
+        current();
+        String planInfo=plan==null?"未附计划":day+" · "+entries.size()+" 项动作、组数及计量方式";
+        if(focus!=null)planInfo+=" · 当前动作 "+State.require(plan.entries,focus).name;
+        return planInfo+(multi?"\n按需查近 28 天训练汇总"+(entries.isEmpty()?"":"和可比动作实绩")
+                +(writable.isEmpty()?"":"，附未来两周可调日期")+"。每条最多 4 次请求、6 次查询。"
+                :"\n仅发一次，不查历史。");
+    }
+
     public String preview() {
         current();
         verifyReview();
@@ -450,7 +491,11 @@ public final class AssistProtocol implements AgentRunner.Tools, AgentRunner.Deco
         List<String> keep = new ArrayList<>();
         switch (kind) {
             case ANSWER, QUESTION, INFEASIBLE -> {
-                keys(raw, "kind", "text");
+                if(kind==Kind.QUESTION && raw.has("questionType")){
+                    keys(raw,"kind","text","questionType");
+                    value=text(raw,"questionType",5);
+                    check("LIMIT".equals(value));
+                }else keys(raw, "kind", "text");
                 message = text(raw, "text", 5000);
             }
             case CONVERT -> {
